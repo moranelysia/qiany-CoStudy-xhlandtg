@@ -103,9 +103,8 @@ export function installAccountEntry(): void {
         <span class="acc-user-avatar">${esc(user.name.slice(0, 1).toUpperCase())}</span>
         <div class="acc-user-meta">
           <div class="acc-user-name">${esc(user.name)}</div>
-          <div class="acc-user-sub">已登录 · 本地账号</div>
         </div>
-        <button type="button" class="acc-logout" data-acc-logout>退出</button>
+        <button type="button" class="acc-logout" data-acc-logout>注销</button>
       </div>`
       : `
       <form class="acc-login-form" data-acc-form>
@@ -173,7 +172,7 @@ export function installAccountEntry(): void {
       writeUser(null)
       renderTrigger()
       renderPanel()
-      window.__toast?.('已退出登录')
+      window.__toast?.('已注销')
     })
 
     panel.querySelectorAll<HTMLButtonElement>('[data-acc-act]').forEach((btn) => {
