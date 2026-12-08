@@ -45,10 +45,35 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     req.setEncoding('utf8')
     req.on('data', (part: string) => { body += part })
     req.on('end', () => {
-      const payload = JSON.parse(body) as { messages: Array<{ content: string }>; stream?: boolean }
+      const payload = JSON.parse(body) as { messages: Array<{ role: string; content: string }>; stream?: boolean }
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
+      if (prompt === '流式同条' || prompt === '流式中断' || prompt === '流式工具接续' || payload.messages.at(-1)?.role === 'tool') {
+        if (!payload.stream) {
+          res.writeHead(422).end()
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        const frame = (delta: object, finish_reason?: string): string =>
+          'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n'
+        if (prompt === '流式同条') {
+          res.write(frame({ content: '先看 [示例] 和 **第一步**。' }))
+          setTimeout(() => res.write(frame({ content: '\n\n然后看第二步。' })), 210)
+          setTimeout(() => res.end(frame({ content: '\n\n最后一步。' }, 'stop')), 460)
+        } else if (prompt === '流式中断') {
+          res.write(frame({ content: '连接中断前收到的正文。' }))
+          setTimeout(() => res.end(), 180)
+        } else if (prompt === '流式工具接续') {
+          res.write(frame({ content: '我先查一下。' }))
+          setTimeout(() => res.end(frame({ tool_calls: [{ index: 0, id: 'clock-1', type: 'function',
+            function: { name: 'get_current_time', arguments: '{}' } }] }, 'tool_calls')), 170)
+        } else {
+          res.write(frame({ content: '时间已查到。' }))
+          setTimeout(() => res.end(frame({ content: '这一步结束。' }, 'stop')), 160)
+        }
+        return
+      }
       if (prompt === '正文恢复回归' && emptyReplies++ < 2) {
         setTimeout(() => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
           choices: [{ message: { content: null, reasoning_content: '只返回推理' }, finish_reason: 'length' }],
@@ -140,6 +165,27 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   async function stop(): Promise<void> {
     await pickButton('暂停并收起')
     await wait('frame destroyed', () => !child())
+  }
+
+  async function verifyStreaming(desktop: boolean): Promise<void> {
+    const before = requests
+    await send('流式同条')
+    await wait('first Markdown chunk', () => host('(() => { const b=document.querySelector(".learn-pending-text"); if(!b?.textContent.includes("[示例]") || b.querySelector("strong")?.textContent !== "第一步") return false; window.__streamingMessage=b.parentElement; return true })()'))
+    await wait('second chunk still streaming', () => host('window.__streamingMessage.querySelector(".learn-pending-text")?.textContent.includes("然后看第二步")'))
+    await wait('same reply finalized', () => host('window.__streamingMessage.isConnected && !window.__streamingMessage.querySelector(".learn-pending-text") && window.__streamingMessage.textContent.includes("最后一步")'))
+    check(requests === before + 1, 'Streaming completed with an unexpected second request')
+    if (desktop) {
+      await send('流式工具接续')
+      await wait('tool update preserves the first chunk', () => host('(() => { const b=document.querySelector(".learn-pending-text"); return b?.textContent.includes("我先查一下") && b.textContent.includes("时间已查到") })()'))
+      await wait('tool reply completed', () => host('!document.querySelector(".learn-pending-text") && document.querySelector(".learn-thread").textContent.includes("这一步结束")'))
+      check(requests === before + 3, 'Tool continuation should use exactly two model requests')
+    }
+    const beforeDisconnect = requests
+    await send('流式中断')
+    await wait('partial response retained', () => host('(() => { const b=document.querySelector(".learn-pending-text"); return b?.textContent.includes("连接中断前收到的正文") && b.parentElement.textContent.includes("输出已中断") })()'))
+    check(requests === beforeDisconnect + 1, 'Interrupted response triggered an automatic regeneration')
+    if (desktop) check(await host('Boolean(document.querySelector(".learn-retry button"))'), 'Interrupted desktop response cannot be retried')
+    else check(await host('document.querySelector(".dock input.input").value === "流式中断"'), 'Interrupted web response did not restore the draft')
   }
 
   try {
@@ -252,6 +298,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('retry shows the response', () => host('!document.querySelector(".learn-retry")'))
     check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
     check(requests === 13, 'Unexpected requests during recovery: ' + requests)
+    await verifyStreaming(true)
+    console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 
     web = new BrowserWindow({
@@ -279,7 +327,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await pickButton('继续演示')
     await widget('web history restored', 'document.querySelector("#info")?.textContent.includes("a = 0")')
     await stop()
-    check(requests === 14 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    await verifyStreaming(false)
+    check(requests === 20 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    console.log('[GENUITEST] PASS continuous web Markdown, same message and interrupted stream')
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
   } finally {
     if (web && !web.isDestroyed()) web.destroy()

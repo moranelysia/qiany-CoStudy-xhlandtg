@@ -17,6 +17,7 @@
  *   由调用方决定退回普通 complete()。这里不吞异常、也不假装成功。
  */
 import type { ChatMessage, CompleteOptions } from './client'
+import { readChatStream, type ChatToolCall } from '../../shared/chat-stream'
 import type { LearnQuiz } from '../../shared/learn-quiz'
 import { takeLearnActivities } from '../learn/quiz'
 import type { GeneratedActivity } from '../../shared/generative-ui'
@@ -39,97 +40,10 @@ export interface ToolsResult {
   error?: string
 }
 
-interface RawToolCall {
-  id?: string
-  type?: string
-  function?: { name?: string; arguments?: string }
-}
-
 interface RawChoice {
   message?: {
     content?: string | null
-    reasoning_content?: string
-    tool_calls?: RawToolCall[]
-  }
-  finish_reason?: string
-}
-
-interface StreamChoice {
-  delta?: {
-    content?: string | null
-    tool_calls?: Array<RawToolCall & { index?: number }>
-  }
-  finish_reason?: string
-}
-
-async function readToolStream(response: Response, onText: (text: string) => void): Promise<{ choices: RawChoice[] }> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('模型没有返回流式正文')
-  const decoder = new TextDecoder()
-  const calls = new Map<number, RawToolCall>()
-  let content = ''
-  let buffer = ''
-  let finished = false
-  let lastUpdate = 0
-  let preview = ''
-  let receivedBytes = 0
-
-  const readLine = (line: string): void => {
-    if (!line.startsWith('data:')) return
-    const data = line.slice(5).trim()
-    if (!data) return
-    if (data === '[DONE]') { finished = true; return }
-
-    const chunk = JSON.parse(data) as { choices?: StreamChoice[]; error?: unknown }
-    if (chunk.error) throw new Error('模型流式请求失败')
-    const choice = chunk.choices?.[0]
-    if (!choice) return
-    if (choice.finish_reason) finished = true
-    for (const part of choice.delta?.tool_calls ?? []) {
-      const index = part.index ?? 0
-      const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } }
-      if (part.id) call.id = part.id
-      if (part.type) call.type = part.type
-      if (part.function && call.function) {
-        call.function.name += part.function.name ?? ''
-        call.function.arguments += part.function.arguments ?? ''
-      }
-      calls.set(index, call)
-    }
-    if (typeof choice.delta?.content !== 'string') return
-    content += choice.delta.content
-    if (calls.size || Date.now() - lastUpdate < 65) return
-    // 控制标记、工具文本和代码由最终正文统一解析。
-    // 流式预览只展示首个协议或代码起始符之前的普通正文。
-    const cut = content.search(/[\[<｛{\x60【〔]/u)
-    const next = content.slice(0, Math.min(cut < 0 ? content.length : cut, 8000)).trim()
-    if (next && next !== preview) {
-      lastUpdate = Date.now()
-      preview = next
-      onText(next)
-    }
-  }
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      receivedBytes += value?.byteLength ?? 0
-      if (receivedBytes > 2_000_000) throw new Error('模型流式输出超出长度限制')
-      buffer += decoder.decode(value, { stream: !done })
-      const lines = buffer.split(/\r?\n/)
-      buffer = lines.pop() ?? ''
-      for (const line of lines) readLine(line)
-      if (done) {
-        readLine(buffer)
-        break
-      }
-      if (finished) break
-    }
-    if (!finished) throw new Error('模型流式连接提前结束')
-    const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call)
-    return { choices: [{ message: { content, tool_calls: toolCalls } }] }
-  } finally {
-    await reader.cancel().catch(() => undefined)
+    tool_calls?: ChatToolCall[]
   }
 }
 
@@ -327,6 +241,8 @@ export async function completeWithTools(
   } = {},
 ): Promise<ToolsResult> {
   const used: Array<{ name: string; args: string; result: string }> = []
+  let earlier = ''
+  const joinReply = (text: string): string => [earlier, text.trim()].filter(Boolean).join('\n\n')
   if (!cfg.apiKey.trim()) return { ok: false, reply: '', used, error: '未配置 API Key' }
   const convo: Array<Record<string, unknown>> = messages.map((m) => ({ role: m.role, content: m.content }))
   // schema 层和执行层必须用同一份权限：否则模型看得见却调不动（2026-11-02 修）
@@ -340,6 +256,7 @@ export async function completeWithTools(
     options.onRound?.()
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), Math.max(5000, cfg.timeoutMs))
+    const deadline = setTimeout(() => controller.abort(), Math.max(150000, cfg.timeoutMs))
     let data: { choices?: RawChoice[] }
     try {
       const requestRound = (stream: boolean) => fetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
@@ -366,9 +283,12 @@ export async function completeWithTools(
         const body = await res.text().catch(() => '')
         return { ok: false, reply: '', used, error: `模型返回 ${res.status}：${body.slice(0, 160)}` }
       }
-      data = options.onText && res.headers.get('content-type')?.includes('text/event-stream')
-        ? await readToolStream(res, options.onText)
-        : (await res.json()) as { choices?: RawChoice[] }
+      if (res.headers.get('content-type')?.includes('text/event-stream')) {
+        const streamed = await readChatStream(res, (text) => options.onText?.(joinReply(text)), () => timer.refresh())
+        data = { choices: [{ message: { content: streamed.content, tool_calls: streamed.toolCalls } }] }
+      } else {
+        data = (await res.json()) as { choices?: RawChoice[] }
+      }
     } catch (err) {
       return {
         ok: false,
@@ -378,6 +298,7 @@ export async function completeWithTools(
       }
     } finally {
       clearTimeout(timer)
+      clearTimeout(deadline)
     }
 
     const message = data.choices?.[0]?.message
@@ -391,6 +312,7 @@ export async function completeWithTools(
       // 替它执行完继续下一轮，别把这段协议文本丢给用户看。
       const textCalls = parseTextCalls(content, toolNames())
       if (textCalls.length) {
+        earlier = joinReply(stripTextCalls(content, toolNames()))
         convo.push({ role: 'assistant', content })
         for (const call of textCalls) {
           options.onTool?.(call.name)
@@ -406,10 +328,11 @@ export async function completeWithTools(
       if (!cleaned && !quiz && !generated) {
         return { ok: false, reply: '', used, error: '模型既没调工具也没给正文' }
       }
-      return { ok: true, reply: cleaned, quiz, generated, used }
+      return { ok: true, reply: joinReply(cleaned), quiz, generated, used }
     }
 
     // 有工具调用：先把这个 assistant 消息（含 tool_calls）原样放回对话
+    earlier = joinReply(stripTextCalls(message?.content ?? '', toolNames()))
     convo.push({
       role: 'assistant',
       content: message?.content ?? '',

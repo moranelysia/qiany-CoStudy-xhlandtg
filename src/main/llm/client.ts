@@ -16,6 +16,7 @@
  *   不动上层逻辑 —— 这才叫可替换。
  */
 import type { AgeRating } from '../character'
+import { readChatStream } from '../../shared/chat-stream'
 
 /** OpenAI 兼容的多模态内容块（视觉模型用） */
 export type ChatContentPart =
@@ -32,6 +33,7 @@ export interface CompleteOptions {
   temperature?: number
   maxTokens?: number
   thinking?: { type: 'disabled' }
+  onText?: (text: string) => void
   /** 要求返回 JSON（部分服务商支持 response_format） */
   json?: boolean
 }
@@ -83,8 +85,9 @@ class OpenAiCompatClient implements LlmClient {
   async complete(messages: ChatMessage[], options: CompleteOptions = {}): Promise<string> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs)
+    const deadline = options.onText ? setTimeout(() => controller.abort(), Math.max(150000, this.config.timeoutMs)) : undefined
     try {
-      const response = await fetch(this.config.baseUrl + '/chat/completions', {
+      const request = (stream: boolean) => fetch(this.config.baseUrl + '/chat/completions', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -96,14 +99,26 @@ class OpenAiCompatClient implements LlmClient {
           temperature: options.temperature ?? 0.7,
           max_tokens: options.maxTokens ?? 2000,
           ...(options.thinking ? { thinking: options.thinking } : {}),
+          ...(stream ? { stream: true } : {}),
           ...(options.json ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: controller.signal,
       })
+      let response = await request(Boolean(options.onText))
+      if (options.onText && [400, 415, 422, 501].includes(response.status)) {
+        await response.body?.cancel().catch(() => undefined)
+        response = await request(false)
+      }
 
       if (!response.ok) {
         const body = await response.text().catch(() => '')
         throw new Error(`模型返回 ${response.status}：${body.slice(0, 200)}`)
+      }
+
+      if (options.onText && response.headers.get('content-type')?.includes('text/event-stream')) {
+        const { content } = await readChatStream(response, options.onText, () => timer.refresh())
+        if (content.trim()) return content
+        throw new Error('模型没有返回可显示的回答')
       }
 
       const data = (await response.json()) as {
@@ -144,6 +159,7 @@ class OpenAiCompatClient implements LlmClient {
       throw new Error('模型返回了空内容（响应里既无 content 也无 reasoning_content）')
     } finally {
       clearTimeout(timer)
+      clearTimeout(deadline)
     }
   }
 }

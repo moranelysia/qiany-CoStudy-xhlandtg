@@ -1,4 +1,4 @@
-import type { LearnProgressEvent, LearnProgressStage } from '../shared/learn-progress'
+import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressStage } from '../shared/learn-progress'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, GeneratedActivity } from '../shared/generative-ui'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
@@ -1983,33 +1983,27 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     const learnModel = thinking ? { ...llmCfg, timeoutMs: Math.max(llmCfg.timeoutMs, 45000) } : llmCfg
     const completion = { maxTokens: thinking || payload.interactive ? 8192 : 4096, temperature: 0.6, thinking }
     const client = createClient(learnModel)
+    const stream = progress ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
+    const failedReply = (reason: string) => {
+      const interrupted = Boolean(stream?.hasText)
+      const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text,
+        interrupted ? '流式输出已中断，等待手动重试' : reason.slice(0, 120), payload.practice, payload.interactive)
+      return { ok: false, queued: true, outboxId: item?.id, sessionId: session.id,
+        error: interrupted ? '回复中途断开，可以重试。' : '模型回复失败，已保留这条消息。' }
+    }
     // 先走"带工具"的循环：模型可以自己查时间这类只读工具。
     beginTurnCharts()
     let reply = ''
     let quiz: LearnQuiz | undefined
     let generated: GeneratedActivity | undefined
     let toolsUsed: Array<{ name: string; args: string; result: string }> = []
-    // 断网重试：只对网络层错误重试（401/400 直接放弃，见 retry.ts）
-    const withTools = await withRetry(
-      () =>
-        completeWithTools(
-          learnModel,
-          [{ role: 'system', content: system }, ...history],
-          {
-            ...completion,
-            // 按模式放权：chat 只给 read，work 才给 write/exec
-            allow: allowedPermissions(readMode(config.dataDir)),
-            onRound: progress ? () => progress('answering') : undefined,
-            onTool: progress ? (name) => progress(/^(draw_|plot_|render_experiment$)/.test(name) ? 'drawing' : 'tool') : undefined,
-            onText: progress ? (text) => progress('answering', text) : undefined,
-          },
-        ),
-      {
-        attempts: 3,
-        baseDelayMs: 700,
-        onRetry: (n, e) => diagAppend({ stage: 'retry', attempt: n, error: e.message.slice(0, 80) }),
-      },
-    )
+    const withTools = await completeWithTools(learnModel, [{ role: 'system', content: system }, ...history], {
+      ...completion,
+      allow: allowedPermissions(readMode(config.dataDir)),
+      onRound: progress ? () => progress('answering') : undefined,
+      onTool: progress ? (name) => progress(/^(draw_|plot_|render_experiment$)/.test(name) ? 'drawing' : 'tool') : undefined,
+      onText: stream?.update,
+    })
     if (withTools.ok) {
       reply = withTools.reply
       quiz = withTools.quiz
@@ -2022,6 +2016,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         diagAppend({ stage: 'tools', used: 'none' })
       }
     } else {
+      // A reply that already appeared in the chat belongs to this request. Never replace it with a second request.
+      if (stream?.hasText) return failedReply(withTools.error ?? '')
       console.log('[TOOLS] fallback: ' + String(withTools.error ?? ''))
       diagAppend({ stage: 'tools-fallback', reason: String(withTools.error ?? '') })
       /* 兜底路径用**纯文本历史**：如果这次的图是因为"模型其实看不了"而被 400 拒掉，
@@ -2030,16 +2026,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       const hasImages = history !== plainHistory
       if (hasImages) diagAppend({ stage: 'image-fallback', reason: '兜底重试时去掉图片' })
       try {
-        reply = await client.complete([{ role: 'system', content: system }, ...plainHistory], completion)
+        reply = await client.complete([{ role: 'system', content: system }, ...plainHistory], { ...completion, onText: stream?.update })
         const structured = takeLearnActivities(reply)
         reply = structured.text
         quiz = structured.quiz
         generated = structured.generated
       } catch (err) {
-        // 重试也没成功：把这条消息存进待发送队列，重启后还能重发
-        const reason = err instanceof Error ? err.message : String(err)
-        const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text, reason.slice(0, 120), payload.practice, payload.interactive)
-        return { ok: false, queued: true, outboxId: item?.id, sessionId: session.id, error: '模型回复失败，已保留这条消息。' }
+        return failedReply(err instanceof Error ? err.message : String(err))
       }
     }
     // 有的模型把工具调用写成正文文本（<tool_call>…</tool_call>）：

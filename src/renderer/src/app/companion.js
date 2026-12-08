@@ -486,7 +486,6 @@ body:has(.v-comp .learn-wrap) {
 .v-comp .quiz-explanation { margin-top: 6px; line-height: 1.65; overflow-wrap: anywhere; }
 .v-comp .learn-quiz .katex-display { max-width: 100%; overflow: auto hidden; }
 .v-comp .learn-pending-status { color: var(--label-2); font-size: var(--fs-subhead); }
-.v-comp .learn-pending-text { white-space: pre-wrap; word-break: break-word; margin-top: 5px; }
 .v-comp .learn-retry { flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end;
   gap: 8px; margin-top: -4px; font-size: 12px; color: var(--label-2); }
 .v-comp .learn-retry .btn { padding: 3px 10px; min-height: 26px; font-size: 12px; }

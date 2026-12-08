@@ -120,6 +120,7 @@ declare global {
       registerGeneratedUi?: (adapter: {
         guide: string
         parse: typeof import('../../shared/genui-protocol').parseWebGeneratedReply
+        readStream: (response: Response, publish: (text: string) => void, onChunk: () => void) => Promise<string>
         transition: typeof import('../../shared/generative-ui').transitionActivity
       }) => void
 

@@ -304,7 +304,7 @@
     return !!base && !/api\.deepseek\.com|api\.openai\.com/.test(base)
   }
 
-  async function callModel(messages, settings, learning = false) {
+  async function callModel(messages, settings, learning = false, onText) {
     var s = settings || S.settings
     if (!s.apiKey && !isProxy(s.baseUrl)) {
       return { ok: false, error: '还没填 API Key。可打开「模型设置」配置后重试。' }
@@ -322,42 +322,68 @@
     var model = s.model || 'deepseek-chat'
     var deepSeek = learning && modelUrl.origin === 'https://api.deepseek.com' &&
       /^deepseek-(?:v4(?:\.1)?-)?(?:flash|pro)$/.test(model)
-    var res
+    var stream = Boolean(onText && generatedAdapter?.readStream)
+    var controller = new AbortController()
+    var idle
+    var timeout = learning ? 45000 : 25000
+    function refreshTimeout() {
+      clearTimeout(idle)
+      idle = setTimeout(function () { controller.abort() }, timeout)
+    }
+    refreshTimeout()
+    var deadline = stream ? setTimeout(function () { controller.abort() }, 150000) : undefined
+    var replyStarted = false
     try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: s.apiKey
-          ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.apiKey }
-          : { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: model, messages: messages, stream: false, temperature: 0.7,
-          ...(deepSeek ? { max_tokens: 8192, thinking: { type: 'disabled' } } : {}) }),
-        signal: AbortSignal.timeout(learning ? 45000 : 25000)
-      })
+      var request = function (streaming) {
+        return fetch(url, {
+          method: 'POST',
+          headers: s.apiKey
+            ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.apiKey }
+            : { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: model, messages: messages, stream: streaming, temperature: 0.7,
+            ...(deepSeek ? { max_tokens: 8192, thinking: { type: 'disabled' } } : {}) }),
+          signal: controller.signal
+        })
+      }
+      var res = await request(stream)
+      if (stream && [400, 415, 422, 501].includes(res.status)) {
+        await res.body?.cancel().catch(function () {})
+        res = await request(false)
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(function () {})
+        var hint = ''
+        if (res.status === 401) hint = '（密钥无效或已删除）'
+        if (res.status === 402) hint = '（账户余额不足）'
+        if (res.status === 404) hint = '（模型名或 Base URL 不对）'
+        if (res.status === 429) hint = '（请求太频繁或额度用尽）'
+        return { ok: false, error: '模型请求失败，HTTP ' + res.status + hint }
+      }
+      var text
+      if (stream && res.headers.get('content-type')?.includes('text/event-stream')) {
+        text = await generatedAdapter.readStream(res, function (snapshot) {
+          replyStarted = true
+          onText(snapshot)
+        }, refreshTimeout)
+      } else {
+        var json = await res.json()
+        text = json.choices?.[0]?.message?.content
+      }
+      return typeof text === 'string' && text.trim()
+        ? { ok: true, reply: text.trim() } : { ok: false, error: '模型没有返回可显示的回答。' }
     } catch (e) {
+      if (replyStarted) return { ok: false, error: '回复中途断开，可以重试。' }
       return {
         ok: false,
-        error: e && e.name === 'TimeoutError'
+        error: controller.signal.aborted
           ? '模型请求超时，请稍后重试。'
-          : '浏览器无法连接模型，请检查模型地址、网络和服务端跨域设置。'
+          : e?.name === 'TypeError'
+            ? '浏览器无法连接模型，请检查模型地址、网络和服务端跨域设置。'
+            : '模型返回的数据格式不正确。'
       }
-    }
-    var body = ''
-    try { body = await res.text() } catch (e) { /* ignore */ }
-    if (!res.ok) {
-      var hint = ''
-      if (res.status === 401) hint = '（密钥无效或已删除）'
-      if (res.status === 402) hint = '（账户余额不足）'
-      if (res.status === 404) hint = '（模型名或 Base URL 不对）'
-      if (res.status === 429) hint = '（请求太频繁或额度用尽）'
-      return { ok: false, error: '模型请求失败，HTTP ' + res.status + hint }
-    }
-    try {
-      var json = JSON.parse(body)
-      var msg = json.choices && json.choices[0] && json.choices[0].message
-      var text = msg && typeof msg.content === 'string' ? msg.content.trim() : ''
-      return text ? { ok: true, reply: text } : { ok: false, error: '模型没有返回可显示的回答。' }
-    } catch (e) {
-      return { ok: false, error: '模型返回的数据格式不正确。' }
+    } finally {
+      clearTimeout(idle)
+      clearTimeout(deadline)
     }
   }
 
@@ -458,6 +484,7 @@
 
   // ---------- 对外接口 ----------
   var generatedAdapter
+  var learnProgress = new Set()
   var activityClock
   var api = {
     // 窗口控制：浏览器里没有意义，做成空操作
@@ -565,6 +592,10 @@
       if (!generatedAdapter && typeof adapter?.guide === 'string' &&
           typeof adapter.parse === 'function' && typeof adapter.transition === 'function') generatedAdapter = adapter
     },
+    onLearnProgress: function (listener) {
+      learnProgress.add(listener)
+      return function () { learnProgress.delete(listener) }
+    },
     learnActivity: async function (sessionId, moduleId, action) {
       var current = findSession(sessionId)
       var item = current?.messages.find(function (message) {
@@ -651,7 +682,13 @@
         }
         var messages = [{ role: 'system', content: instructions }]
           .concat(history, { role: 'user', content: content })
-        var result = await callModel(messages, settings, true)
+        var requestId = payload?.requestId
+        var onText = typeof requestId === 'string' && requestId.length <= 64 ? function (snapshot) {
+          learnProgress.forEach(function (listener) {
+            listener({ requestId: requestId, stage: 'answering', text: snapshot })
+          })
+        } : undefined
+        var result = await callModel(messages, settings, true, onText)
         if (!result.ok) {
           if (included.some(function (item) { return item.mime !== 'text/plain' }) && /HTTP (400|413|415|422)\b/.test(result.error)) {
             return { ok: false, error: result.error + '。请确认模型支持图片或 PDF 输入，也可移除附件后重试。' }

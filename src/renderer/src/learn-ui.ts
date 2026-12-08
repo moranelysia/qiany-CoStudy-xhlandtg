@@ -1,8 +1,9 @@
 import type { WebAttachment } from '../../shared/web-attachment'
+import { readChatStream } from '../../shared/chat-stream'
 import { transitionActivity, type GeneratedActivity } from '../../shared/generative-ui'
 import { GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
-import type { LearnPhaseStatus, LearnProgressStage, QueuedLearnMessage } from '../../shared/learn-progress'
+import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
 /**
  * 学习界面接线（P1 最后一步）。
  *
@@ -132,49 +133,58 @@ function nearThreadBottom(t: HTMLElement): boolean {
   return t.scrollHeight - t.scrollTop - t.clientHeight < 85
 }
 
-function pendingReply(t: HTMLElement): { element: HTMLElement; requestId: string; dispose: () => void } {
+function pendingReply(t: HTMLElement) {
   const requestId = crypto.randomUUID()
   const element = document.createElement('div')
   element.className = 'learn-msg ai'
-  const body = document.createElement('div')
-  body.className = 'learn-bubble learn-pending'
   const status = document.createElement('div')
   status.className = 'learn-pending-status'
   status.setAttribute('role', 'status')
-  status.textContent = isDesktop() ? '正在发送…' : '…'
-  const preview = document.createElement('div')
-  preview.className = 'learn-pending-text'
-  preview.hidden = true
-  body.append(status, preview)
-  element.appendChild(body)
+  status.textContent = '正在发送…'
+  const body = document.createElement('div')
+  body.className = 'learn-bubble learn-pending-text'
+  body.hidden = true
+  element.append(body, status)
+  let retained = false
+  let shown = ''
   const off = window.costudy?.onLearnProgress?.((event) => {
-    if (event.requestId !== requestId || !element.isConnected) return
+    if (event.requestId !== requestId) return
     const current = element.closest<HTMLElement>('.learn-thread') ?? t
-    const follow = nearThreadBottom(current)
+    const follow = element.isConnected && nearThreadBottom(current)
     const label = PROGRESS_LABEL[event.stage]
     if (label && status.textContent !== label) status.textContent = label
-    if (event.text) {
-      const interactiveWire = /^[ \t]*(?:`{3,}|~{3,})[ \t]*costudy-(quiz|ui)\b/im.exec(event.text)
-      preview.textContent = interactiveWire ? event.text.slice(0, interactiveWire.index).trimEnd() : event.text
-      preview.hidden = !preview.textContent
-      if (interactiveWire) status.textContent = interactiveWire[1].toLowerCase() === 'ui' ? '正在生成交互演示…' : '正在准备选择题…'
-    } else if (['preparing', 'searching', 'drawing', 'tool'].includes(event.stage)) {
-      preview.hidden = true
-      preview.textContent = ''
+    if (event.text && shown !== event.text) {
+      shown = event.text
+      setMarkdownContent(body, shown)
+      body.hidden = false
     }
+    status.hidden = Boolean(shown) && event.stage !== 'drawing' && event.stage !== 'tool'
     if (follow) current.scrollTop = current.scrollHeight
   })
   return {
     element,
     requestId,
-    dispose: () => {
+    finish() {
+      retained = true
       off?.()
-      element.remove()
+      return element
+    },
+    interrupt(message: string) {
+      if (!shown) return false
+      retained = true
+      status.textContent = message
+      status.hidden = false
+      off?.()
+      return true
+    },
+    dispose() {
+      off?.()
+      if (!retained) element.remove()
     },
   }
 }
 
-function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement, detail = '这条消息等待重试'): void {
+function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement, detail = '这条消息等待重试', partial?: HTMLElement): void {
   const api = window.costudy
   if (!api?.outboxRetry || message.querySelector('.learn-retry')) return
   const retry = api.outboxRetry
@@ -198,20 +208,24 @@ function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement, de
     busy = true
     button.disabled = true
     status.textContent = '正在重试…'
+    partial?.remove()
     const pending = pendingReply(t)
     activeTurn = { thread: t, sessionId, pending: pending.element }
     message.after(pending.element)
     let resolved = false
     try {
       const result = await retry(id, pending.requestId)
-      if (!result.ok) status.textContent = result.error ?? '重试失败'
-      else {
+      if (!result.ok) {
+        status.textContent = result.error ?? '重试失败'
+        partial = pending.interrupt('输出已中断') ? pending.element : undefined
+      } else {
         resolved = true
         row.remove()
         window.dispatchEvent(new Event('costudy:turn-complete'))
       }
     } catch {
       status.textContent = '重试失败，请稍后再试。'
+      partial = pending.interrupt('输出已中断') ? pending.element : undefined
     } finally {
       pending.dispose()
       button.disabled = false
@@ -390,8 +404,9 @@ interface GeneratedView {
   autoOpen?: boolean
 }
 
-function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView): HTMLElement {
-  const wrap = document.createElement('div')
+function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView, target?: HTMLElement): HTMLElement {
+  const wrap = target ?? document.createElement('div')
+  wrap.replaceChildren()
   wrap.className = 'learn-msg ' + (role === 'user' ? 'me' : 'ai')
 
   // 助手消息里可能带 [画图: {...}]：拆成文字段 + 图表段
@@ -864,7 +879,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
   const showSendError = (message: string, queued = false, requiresModel = false, outboxId?: string, isBusy = false): void => {
     if (queued && outboxId) {
       expireQuiz(t)
-      attachMessageRetry(sent, outboxId, t, message)
+      const partial = pending.interrupt('输出已中断') ? pending.element : undefined
+      attachMessageRetry(sent, outboxId, t, message, partial)
       return
     }
     if (!queued) {
@@ -877,6 +893,10 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
     }
     if (!stillHere()) return
     if (isBusy) {
+      window.__toast?.(message)
+      return
+    }
+    if (pending.interrupt('输出已中断。可以再次发送原消息。')) {
       window.__toast?.(message)
       return
     }
@@ -923,7 +943,6 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
       ...(files.length ? { attachments: files } : {}),
     })
     const follow = nearThreadBottom(t)
-    pending.dispose()
     if (!result.ok) {
       if (result.queued) {
         if (stillHere()) lastMsgCount += 1
@@ -942,7 +961,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
     expireQuiz(t)
     const quiz = isDesktop() ? result.quiz : undefined
     const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
-    const reply = bubble('assistant', result.reply ?? '', undefined, undefined, quiz ? { quiz, origin, open: true } : undefined, generated)
+    const reply = bubble('assistant', result.reply ?? '', undefined, undefined,
+      quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
       const list = document.createElement('ul')
@@ -967,7 +987,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
       note.textContent = '这轮没联网成功：' + result.searchError
       reply.appendChild(note)
     }
-    t.appendChild(reply)
+    if (reply.parentElement !== t) t.appendChild(reply)
     if (follow) t.scrollTop = t.scrollHeight
     // 语音开着就念出来（引擎关着时 speak 会直接返回）
     // 工具调用要可见：用户得知道"这个回答是查过实时数据才给出的"
@@ -1039,6 +1059,10 @@ export function installLearnSession(): void {
     window.costudy?.registerGeneratedUi?.({
       guide: GENERATIVE_UI_GUIDE + '\n网页端的可交互练习统一使用 costudy-ui。',
       parse: parseWebGeneratedReply,
+      readStream: async (response, publish, onChunk) => {
+        const preview = createLearnStreamPreview(publish)
+        return (await readChatStream(response, preview.update, onChunk)).content
+      },
       transition: transitionActivity,
     })
   }
