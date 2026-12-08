@@ -109,7 +109,7 @@ export function installAccountEntry(): void {
       </div>`
       : `
       <form class="acc-login-form" data-acc-form>
-        <input class="acc-input" type="text" data-acc-name placeholder="输入账号或昵称（如：阿明）" maxlength="24" autocomplete="off" />
+        <input class="acc-input" type="text" data-acc-name placeholder="请输入昵称" maxlength="24" autocomplete="off" />
         <button type="submit" class="acc-submit">保存</button>
       </form>`
 
@@ -160,7 +160,7 @@ export function installAccountEntry(): void {
       const name = input?.value?.trim() ?? ''
       if (!name) {
         input?.focus()
-        window.__toast?.('请先输入账号或昵称')
+        window.__toast?.('请输入昵称')
         return
       }
       writeUser({ name, at: Date.now() })
