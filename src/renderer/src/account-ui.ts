@@ -108,13 +108,9 @@ export function installAccountEntry(): void {
         <button type="button" class="acc-logout" data-acc-logout>退出</button>
       </div>`
       : `
-      <div class="acc-login-head">
-        <span class="acc-login-title">登录账号</span>
-        <span class="acc-login-tag">本地保存</span>
-      </div>
       <form class="acc-login-form" data-acc-form>
         <input class="acc-input" type="text" data-acc-name placeholder="输入账号或昵称（如：阿明）" maxlength="24" autocomplete="off" />
-        <button type="submit" class="acc-submit">登录</button>
+        <button type="submit" class="acc-submit">保存</button>
       </form>`
 
     const panel = mask.querySelector<HTMLElement>('.acc-panel')
