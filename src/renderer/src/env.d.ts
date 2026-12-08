@@ -1,4 +1,5 @@
 import type { WebAttachment } from '../../shared/web-attachment'
+import type { LabPreviewRequest, LabPreviewResult } from '../../shared/lab-preview'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../../shared/learn-progress'
 export {}
 
@@ -179,6 +180,7 @@ declare global {
       modelsActivate: (id: string) => Promise<unknown>
       pluginsGet: () => Promise<unknown[]>
       pluginsSet: (id: string, enabled: boolean) => Promise<unknown[]>
+      labPreview?: (request: LabPreviewRequest) => Promise<LabPreviewResult>
       asrProbeLocal: () => Promise<{ ok: boolean; detail: string }>
   asrUseLocal: () => Promise<unknown>
   asrStart: () => Promise<{ ok: boolean; sessionId?: string; error?: string }>

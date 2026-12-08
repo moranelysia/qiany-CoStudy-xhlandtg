@@ -91,7 +91,7 @@ import {
   renderSummaryBlock,
   writeSummary,
 } from './context/compress'
-import { beginTurnCharts, fixChartMarkers, renderLeakedDiagram, rerenderLabChart, turnChartIds } from './tools'
+import { beginTurnCharts, fixChartMarkers, previewLabExperiment, renderLeakedDiagram, rerenderLabChart, turnChartIds } from './tools'
 // readChart 已在下面统一导入
 import { activeModelFor, readModels } from './models'
 // resolveLlmConfig 已在第 23 行导入（含 visionCapable 那一行）
@@ -1080,6 +1080,7 @@ ipcMain.handle('profile:undo', () => undoLastMerge(config.dataDir))
 /* ---------- IPC：插件开关 ---------- */
 ipcMain.handle('plugins:get', () => readPlugins(config.dataDir))
 ipcMain.handle('plugins:set', (_e, id: string, enabled: boolean) => setPlugin(config.dataDir, String(id ?? ''), Boolean(enabled)))
+ipcMain.handle('plugins:lab-preview', (_e, request) => previewLabExperiment(config.dataDir, request))
 
 /* ---------- IPC：ASR 语音输入（引擎搬自 Cyrene-Agent，MIT） ---------- */
 // ⚠ 这三个 handler 以前被写进了 asr:config:set 的回调里，只有界面先保存过配置才会注册，
@@ -4211,6 +4212,41 @@ if (isCardViewTest) {
           check('界面四行都在', ui.rows === 4, ui.names)
           check('四个开关都是开的、没有禁用', ui.on === 4 && ui.disabled === 0, ui)
           check('状态全部「已就绪」', ui.badges.length === 4 && ui.badges.every((b) => b === '已就绪'), ui.badges)
+
+          await run("document.querySelector('[data-lab-open]')?.click()")
+          const showsDiagram = () => waitFor("(() => { const img = document.querySelector('.lab-preview[open] img'); return img && !img.hidden && img.complete && img.naturalWidth > 0 })()")
+          const hasStatus = (text: string) => waitFor("document.querySelector('[data-lab-status]')?.textContent.includes(" + JSON.stringify(text) + ')')
+          check('试做实验能打开，本地引擎生成斜面图', (await hasStatus('静止')) && (await showsDiagram()))
+          await run(`(() => {
+            const angle = document.querySelector('.lab-preview input[type="range"]')
+            angle.value = '40'
+            angle.dispatchEvent(new Event('input', { bubbles: true }))
+          })()`)
+          check('改变倾角后用原引擎重画并提示下滑', (await hasStatus('沿斜面下滑')) && (await showsDiagram()))
+          await run("document.querySelector('[data-lab-kind=circuit]')?.click()")
+          check('伏安法的正确接法可生成并通过校验', (await hasStatus('接法正确')) && (await showsDiagram()))
+          await run(`(() => {
+            const wiring = document.querySelector('.lab-preview select')
+            wiring.value = 'series'
+            wiring.dispatchEvent(new Event('change', { bubbles: true }))
+          })()`)
+          check('串联电压表生成示意图并报告错误', (await hasStatus('不能串在干路里')) && (await showsDiagram()))
+          const previewShotDir = process.env['COSTUDY_UI_SHOT_DIR']
+          if (previewShotDir) {
+            await run("document.getElementById('toasts')?.replaceChildren()")
+            const previewShot = await win.webContents.capturePage()
+            writeFileSync(join(previewShotDir, 'lab-preview.png'), previewShot.toPNG())
+          }
+          await run("document.querySelector('.lab-preview form button').click()")
+          check('关闭实验后返回插件页', await waitFor("!document.querySelector('.lab-preview').open"))
+
+          setPlugin(config.dataDir, 'mcp-open-lab', false)
+          try {
+            const denied = await previewLabExperiment(config.dataDir, { kind: 'forces', theta: 20 })
+            check('关闭实验插件后拒绝生成', !denied.ok)
+          } finally {
+            setPlugin(config.dataDir, 'mcp-open-lab', true)
+          }
 
           try {
             await wait(300)

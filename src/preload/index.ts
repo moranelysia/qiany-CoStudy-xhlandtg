@@ -1,4 +1,5 @@
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
+import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
 import { contextBridge, ipcRenderer } from 'electron'
 
 export interface AppInfo {
@@ -235,6 +236,7 @@ const api = {
   modelsActivate: (id: string): Promise<unknown> => ipcRenderer.invoke('models:activate', id),
   pluginsGet: (): Promise<unknown> => ipcRenderer.invoke('plugins:get'),
   pluginsSet: (id: string, enabled: boolean): Promise<unknown> => ipcRenderer.invoke('plugins:set', id, enabled),
+  labPreview: (request: LabPreviewRequest): Promise<LabPreviewResult> => ipcRenderer.invoke('plugins:lab-preview', request),
   asrStart: (): Promise<{ ok: boolean; sessionId?: string; error?: string }> => ipcRenderer.invoke('asr:start'),
   asrChunk: (base64: string): Promise<boolean> => ipcRenderer.invoke('asr:chunk', base64),
   asrStop: (): Promise<string> => ipcRenderer.invoke('asr:stop'),

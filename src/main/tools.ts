@@ -16,6 +16,7 @@ import type { McpClient } from './mcp-host/client'
 import { createAppMcpClient } from './mcp-host/app-client'
 import { saveChart, saveChartMeta } from './charts'
 import { pluginUsable } from './plugins'
+import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
 import { beginApprovalSession, endApprovalSession } from './workspace-approval'
 import { ensureWorkspace } from './workspace'
 import fs from 'node:fs'
@@ -557,6 +558,52 @@ async function callLab(name: string, args: Record<string, unknown>): Promise<{ o
   const res = await client.callTool(name, args)
   if (!res.ok) return { ok: false, text: '实验服务报错：' + (res.error ?? '未知原因') }
   return { ok: true, text: res.text }
+}
+
+export async function previewLabExperiment(dataDir: string, request: LabPreviewRequest): Promise<LabPreviewResult> {
+  if (!pluginUsable(dataDir, 'mcp-open-lab')) return { ok: false, error: '请先开启实验演示插件。' }
+
+  let tool: string
+  let args: Record<string, unknown>
+  if (request?.kind === 'forces') {
+    if (!Number.isInteger(request.theta) || request.theta < 0 || request.theta > 80) {
+      return { ok: false, error: '倾角应为 0 到 80 度之间的整数。' }
+    }
+    tool = 'draw_forces'
+    args = { kind: 'forces', title: '斜面受力分析', m: 2, mu: 0.5, theta: request.theta }
+  } else if (request?.kind === 'circuit') {
+    if (request.voltmeter !== 'parallel' && request.voltmeter !== 'series') {
+      return { ok: false, error: '请选择电压表的接法。' }
+    }
+    const series = [
+      { id: 'E', type: 'battery', label: '电源 6V' },
+      { id: 'S', type: 'switch', label: 'S' },
+      { id: 'A', type: 'ammeter', label: 'A' },
+      { id: 'R', type: 'rheostat', label: '滑动变阻器' },
+      { id: 'Rx', type: 'resistor', label: 'Rₓ' },
+    ]
+    const voltmeter = { id: 'V', type: 'voltmeter', label: 'V' }
+    const parallel = request.voltmeter === 'parallel' ? [{ ...voltmeter, across: 'Rx' }] : []
+    if (request.voltmeter === 'series') series.push(voltmeter)
+    tool = 'draw_circuit'
+    args = { net: { title: '伏安法测电阻', series, parallel } }
+  } else {
+    return { ok: false, error: '没有找到这个实验。' }
+  }
+
+  try {
+    // 预览只返回图和校验结果，避免把图写进另一条正在进行的学习对话。
+    const result = await callLab(tool, args)
+    if (!result.ok) return { ok: false, error: result.text }
+    const [svg, metadata] = result.text.split('\nVALIDATION:', 2)
+    const validation = JSON.parse(metadata ?? 'null') as { ok?: boolean; issues?: string[]; summary?: string } | null
+    if (!svg.trimStart().startsWith('<svg') || typeof validation?.ok !== 'boolean') {
+      return { ok: false, error: '实验服务没有返回完整的图和校验结果，请重试。' }
+    }
+    return { ok: true, svg, valid: validation.ok, issues: validation.issues ?? [], summary: validation.summary ?? '' }
+  } catch (err) {
+    return { ok: false, error: '实验未能生成：' + (err instanceof Error ? err.message : String(err)) }
+  }
 }
 
 const renderExperiment: ToolDef = {

@@ -13,6 +13,7 @@
  * 并且在聊天模式下给可执行插件挂一条「需切到工作模式」的提示。
  */
 import { getMode, mountModeBar } from './mode-ui'
+import { mountLabPreview } from './lab-preview-ui'
 const STYLE_ID = 'plugins-ui-style'
 
 const CSS = `
@@ -53,7 +54,42 @@ const CSS = `
 .pl-switch[data-on] { background: #34c759; }
 .pl-switch[data-on]::after { transform: translateX(19px); }
 .pl-switch[disabled] { cursor: not-allowed; opacity: .45; }
+.pl-try { flex: none; }
+.lab-preview {
+  box-sizing: border-box; width: min(860px, calc(100% - 28px)); max-height: calc(100% - 28px);
+  padding: clamp(14px, 3vw, 28px); border: 1px solid #d7e1f0; border-radius: 24px;
+  color: #172338; background: #f6f9fe; color-scheme: light; box-shadow: 0 24px 70px #14243c3d;
+}
+.lab-preview::backdrop { background: #13203a55; }
+.lab-preview header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lab-preview h2 { margin: 0; font-size: clamp(22px, 3vw, 28px); }
+.lab-preview p { margin: 6px 0 0; color: #44546e; line-height: 1.55; }
+.lab-preview button { appearance: none; cursor: pointer; padding: 7px 13px; border: 1px solid #cedaec; border-radius: 10px; background: white; color: #183353; font: inherit; }
+.lab-preview [aria-pressed="true"] { background: #dceaff; border-color: #8bb6f6; color: #114993; font-weight: 650; }
+.lab-switcher { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.lab-controls { margin-bottom: 12px; line-height: 1.5; }
+.lab-controls label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 600; }
+.lab-controls output { min-width: 3ch; font-variant-numeric: tabular-nums; }
+.lab-controls input { width: min(300px, 52vw); accent-color: #1664cc; }
+.lab-controls select { font: inherit; max-width: 100%; padding: 4px 8px; }
+.lab-preview img { width: 100%; height: auto; max-height: 52vh; object-fit: contain; border-radius: 12px; background: white; }
+.lab-preview [data-lab-status] { min-height: 1.55em; margin-top: 10px; }
 `
+
+const LAB_DIALOG = [
+  '<dialog class="lab-preview" aria-labelledby="lab-preview-title">',
+  '<header><div><h2 id="lab-preview-title">物理实验</h2><p>用本地插件生成和校验图示，无需连接模型。</p></div>',
+  '<form method="dialog"><button autofocus>关闭</button></form></header>',
+  '<div class="lab-switcher" role="group" aria-label="实验类型">',
+  '<button type="button" data-lab-kind="forces" aria-pressed="true">斜面受力</button>',
+  '<button type="button" data-lab-kind="circuit" aria-pressed="false">伏安法测电阻</button></div>',
+  '<div class="lab-controls" data-lab-forces><label>倾角 <input type="range" min="0" max="80" step="1" value="20"><output>20°</output></label><p>质量 2 kg，摩擦系数 0.5。改变倾角，观察物块何时开始滑动。</p></div>',
+  '<div class="lab-controls" data-lab-circuit hidden><label>电压表接法 <select>',
+  '<option value="parallel">并联在待测电阻两端</option><option value="series">串联在干路中</option>',
+  '</select></label><p>试着换一种接法，查看电路引擎给出的反馈。</p></div>',
+  '<img hidden><p data-lab-status role="status"></p><button type="button" data-lab-retry hidden>重试</button>',
+  '</dialog>',
+].join('')
 
 function ensureStyle(): void {
   if (document.getElementById(STYLE_ID)) return
@@ -86,7 +122,9 @@ export function mountPlugins(stage: HTMLElement): void {
   const api = window.costudy as unknown as {
     pluginsGet?: () => Promise<PluginItem[]>
     pluginsSet?: (id: string, enabled: boolean) => Promise<PluginItem[]>
+    labPreview?: NonNullable<typeof window.costudy>['labPreview']
   } | undefined
+  const preview = web ? undefined : api?.labPreview
 
   stage.innerHTML =
     '<div class="app v-studio v-plugins" style="grid-template-columns:1fr">' +
@@ -97,10 +135,13 @@ export function mountPlugins(stage: HTMLElement): void {
       : '<p class="pl-sub">这个应用的能力都是可插拔的：教法是一种插件，作图、代码、实验也是。关掉就完全不参与对话。</p>') +
     '<div data-mode-slot></div>' +
     '<div data-pl-list><div class="pl-sub">加载中…</div></div>' +
+    (preview ? LAB_DIALOG : '') +
     '</div></div>'
 
   const host = stage.querySelector<HTMLElement>('[data-pl-list]')
   if (!host) return
+  const labDialog = stage.querySelector<HTMLDialogElement>('.lab-preview')
+  const openLab = labDialog && preview ? mountLabPreview(labDialog, preview) : undefined
 
   let last: PluginItem[] = []
 
@@ -136,6 +177,11 @@ export function mountPlugins(stage: HTMLElement): void {
                 '</div><div class="pl-desc">' +
                 esc(p.desc) +
                 '</div></div>' +
+                (openLab && p.id === 'mcp-open-lab'
+                  ? '<button type="button" class="btn ghost pl-try" data-lab-open' +
+                    (p.enabled && p.installed !== false ? '' : ' disabled') +
+                    '>试做实验</button>'
+                  : '') +
                 '<button class="pl-switch" data-pl-id="' +
                 esc(p.id) +
                 '"' +
@@ -168,6 +214,10 @@ export function mountPlugins(stage: HTMLElement): void {
   }
 
   host.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('[data-lab-open]')) {
+      openLab?.()
+      return
+    }
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pl-id]')
     if (!btn || btn.disabled || !api?.pluginsSet) return
     const id = btn.dataset.plId ?? ''
