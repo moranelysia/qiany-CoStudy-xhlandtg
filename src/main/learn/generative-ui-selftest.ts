@@ -1,0 +1,279 @@
+import { createServer } from 'node:http'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, BrowserWindow, type WebFrameMain } from 'electron'
+import { genUiFixtureFor } from './generative-ui-fixtures'
+
+const fence = '\x60\x60\x60'
+
+export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> {
+  let canary = ''
+  const badRequests: string[] = []
+  let retries = 0
+  let requests = 0
+  let web: BrowserWindow | undefined
+  const server = createServer((req, res) => {
+    if (req.url === '/models' && req.method === 'GET' && req.headers.authorization === 'Bearer local-fixture') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"data":[{"id":"mock-genui"}]}')
+      return
+    }
+    const path = (req.url ?? '').split('?')[0]
+    if (req.method === 'GET' && (/^\/(?:app\.html|bridge\.js|build\.json)$/.test(path) ||
+        /^\/assets\/[\w.-]+\.(?:js|css|woff2?|ttf)$/.test(path))) {
+      const format = path.split('.').at(-1) ?? ''
+      const mime: Record<string, string> = { js: 'text/javascript', css: 'text/css', html: 'text/html',
+        json: 'application/json', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf' }
+      try {
+        res.writeHead(200, { 'Content-Type': mime[format] + (['js', 'css', 'html', 'json'].includes(format) ? '; charset=utf-8' : '') })
+          .end(readFileSync(join(app.getAppPath(), 'docs', path.slice(1))))
+      } catch {
+        res.destroy()
+      }
+      return
+    }
+    if (req.method === 'GET' && path === '/favicon.ico') {
+      res.writeHead(204).end()
+      return
+    }
+    if (req.url !== '/chat/completions' || req.method !== 'POST') {
+      badRequests.push(req.method + ' ' + req.url)
+      res.writeHead(404).end()
+      return
+    }
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (part: string) => { body += part })
+    req.on('end', () => {
+      const payload = JSON.parse(body) as { messages: Array<{ content: string }>; stream?: boolean }
+      const prompt = payload.messages.at(-1)?.content ?? ''
+      const guide = payload.messages[0].content
+      const fixture = genUiFixtureFor(prompt, canary, prompt.includes('坏格式') && retries++ > 0)
+      requests++
+      const wire = fixture === 'bad-format' ? fence + 'costudy-ui\n{"version":1}\n' + fence
+        : typeof fixture === 'string' ? fixture
+          : '先观察变化，再动手验证。\n\n' + fence + 'costudy-ui\n' + JSON.stringify(fixture) + '\n' + fence
+      if (!guide.includes('动态交互演示')) {
+        res.writeHead(422).end()
+        return
+      }
+      if (payload.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: wire.slice(0, 30) } }] }) + '\n\n')
+        setTimeout(() => {
+          res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: wire.slice(30) }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n')
+        }, 75)
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: wire } }] }))
+      }
+    })
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Test server not available')
+  const local = 'http://127.0.0.1:' + address.port
+  canary = local + '/blocked-canary'
+  process.env.COSTUDY_LLM_BASE_URL = local
+  process.env.COSTUDY_LLM_MODEL = 'mock-genui'
+  process.env.COSTUDY_LLM_API_KEY = 'local-fixture'
+
+  let surface = win
+  const host = (script: string): Promise<unknown> => surface.webContents.executeJavaScript(script)
+  const check = (ok: unknown, description: string): void => { if (!ok) throw new Error(description) }
+  async function wait<T>(description: string, probe: () => T | Promise<T>): Promise<T> {
+    for (let i = 0; i < 140; i++) {
+      const result = await probe()
+      if (result) return result
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const status = await host('(' + card + ')?.querySelector("[role=status]")?.textContent')
+    throw new Error(description + ' timed out. ' + String(status ?? ''))
+  }
+  const card = '[...document.querySelectorAll(".learn-generated")].at(-1)'
+  const child = (): WebFrameMain | undefined =>
+    surface.webContents.mainFrame.frames.find((frame) => frame.url === 'about:srcdoc' && !frame.detached)
+
+  function inFrame(script: string): Promise<unknown> | undefined {
+    return child()?.executeJavaScript(script)
+  }
+  const widget = (description: string, script: string) => wait(description, () => inFrame(script))
+  function visualClick(action: string): Promise<unknown> | undefined {
+    return inFrame('document.querySelector(' + JSON.stringify('button[data-action="' + action + '"]') + ')?.click()')
+  }
+  async function pickButton(label: string): Promise<void> {
+    await host('(() => { const b = [...(' + card + ').querySelectorAll("button")].find(b => b.textContent === ' +
+      JSON.stringify(label) + ' && !b.hidden); if(!b) throw Error("missing control"); b.click() })()')
+  }
+  async function prompt(text: string, force = false): Promise<void> {
+    const before = Number(await host('document.querySelectorAll(".learn-generated").length'))
+    await host('(() => { const el=document.querySelector(".dock input.input"); el.value=' + JSON.stringify(text) +
+      '; el.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(' +
+      JSON.stringify(force ? '[data-learn-generated]' : '.dock .send') + ').click() })()')
+    if (!text.includes('普通 Markdown')) {
+      await wait('new activity', () => host('document.querySelectorAll(".learn-generated").length > ' + before))
+    }
+  }
+  async function openChat(): Promise<void> {
+    await wait('app ready', () => host('typeof window.__costudySetActive === "function"'))
+    await host('document.querySelector("[data-ob-skip]")?.click(); window.__costudySetActive(2)')
+    await wait('chat ready', () => host('Boolean(document.querySelector(".learn-stage:not([hidden])"))'))
+    await host('document.querySelector("[data-ob-skip]")?.click()')
+  }
+  async function screenshot(name: string): Promise<void> {
+    const directory = process.env.COSTUDY_UI_SHOT_DIR
+    if (!directory) return
+    await host('document.getElementById("toasts")?.replaceChildren(); document.querySelector(".generated-frame iframe")?.scrollIntoView({block:"center",behavior:"instant"})')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    writeFileSync(join(directory, name), (await surface.webContents.capturePage()).toPNG())
+  }
+  async function launch(label = '运行演示'): Promise<void> {
+    await pickButton(label)
+  }
+  async function stop(): Promise<void> {
+    await pickButton('暂停并收起')
+    await wait('frame destroyed', () => !child())
+  }
+
+  try {
+    await openChat()
+    await host('window.costudy.profileSetEnabled(false)')
+    await prompt('生成一个可以逐步演示选择排序过程的交互界面。')
+    check(await host('document.querySelector(".learn-thread .learn-bubble.ai, .learn-msg.ai .learn-bubble") !== null'), 'Explanation missing')
+    await launch()
+    await widget('initial array', 'document.querySelector(".nums")?.textContent === "7351"')
+    check(await host('document.querySelector(".generated-frame iframe").sandbox.value === "allow-scripts"'), 'Wrong iframe sandbox')
+    check(await host('document.querySelector(".generated-frame iframe").contentDocument === null'), 'Frame must have opaque origin')
+    await visualClick('step')
+    await widget('comparison and minimum', 'document.querySelector("#info")?.textContent.includes("当前最小值 3")')
+    await visualClick('play')
+    await widget('animation advances', 'document.querySelector("#info")?.textContent.includes("当前最小值 1")')
+    await visualClick('pause')
+    const paused = await inFrame('document.querySelector("#info").textContent')
+    await new Promise((resolve) => setTimeout(resolve, 370))
+    check(paused === await inFrame('document.querySelector("#info").textContent'), 'Pause failed')
+    for (let i = 0; i < 13; i++) {
+      await visualClick('step')
+      await new Promise((resolve) => setTimeout(resolve, 42))
+    }
+    await widget('sorted array', 'document.querySelector(".nums")?.textContent === "1357" && document.querySelector("#info")?.textContent.includes("排序完成")')
+    await stop()
+    await new Promise<void>((resolve) => {
+      win.webContents.once('did-finish-load', () => resolve())
+      win.webContents.reload()
+    })
+    await openChat()
+    await launch('继续演示')
+    await widget('restored sorting state', 'document.querySelector(".nums")?.textContent === "1357"')
+    await visualClick('reset')
+    await widget('reset sorting', 'document.querySelector(".nums")?.textContent === "7351"')
+    await stop()
+    console.log('[GENUITEST] sorting and history PASS')
+
+    await prompt('生成一个交互式二次函数演示，允许调整 a、b、c 的值。', true)
+    await launch()
+    await widget('initial curve', 'document.querySelector("#info")?.textContent.includes("开口向上")')
+    const before = await inFrame('document.querySelector("polyline").getAttribute("points")')
+    await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
+    await widget('linear case', 'document.querySelector("#info")?.textContent.includes("a = 0")')
+    await inFrame('const b=document.querySelector("#b"); b.value="2"; b.dispatchEvent(new Event("input",{bubbles:true}))')
+    await widget('linear slope', 'document.querySelector("polyline")?.getAttribute("points").startsWith("32,182")')
+    await inFrame('const c=document.querySelector("#c"); c.value="1"; c.dispatchEvent(new Event("input",{bubbles:true}))')
+    await widget('changed intercept', 'document.querySelector("polyline")?.getAttribute("points").split(" ")[20] === "160,101"')
+    check(before !== await inFrame('document.querySelector("polyline").getAttribute("points")'), 'Chart did not update')
+    await host('document.querySelector(".generated-frame iframe").style.width="320px"')
+    await widget('narrow frame', 'innerWidth<=320 && document.documentElement.scrollWidth<=innerWidth')
+    await host('document.querySelector(".generated-frame iframe").style.width=""')
+    await screenshot('genui-function.png')
+    await stop()
+    console.log('[GENUITEST] quadratic and narrow layout PASS')
+
+    await prompt('生成一个包含5道英语词汇题的交互测验。')
+    await launch()
+    await widget('five questions', 'document.querySelectorAll("fieldset").length === 5 && !document.querySelector("#score")')
+    for (const [index, answer] of [0, 1, 2, 0, 3].entries()) {
+      await inFrame('document.querySelector(\'input[name="q' + index + '"][value="' + answer + '"]\').click()')
+      await widget('choice saved', 'document.querySelector(\'input[name="q' + index + '"][value="' + answer + '"]\').checked')
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    await visualClick('submit')
+    await widget('local result and explanation', 'document.querySelector("#score")?.textContent === "自测 5 / 5" && document.body.innerText.includes("解析")')
+    await wait('trusted review', () => host('!document.querySelector(".generated-review").hidden || [...document.querySelectorAll(".generated-review")].some(r=>!r.hidden)'))
+    check(await host(`(async()=>{const id=(await window.costudy.sessionEnsure()).id; const mid=(` + card + `).dataset.generatedId;
+      const offered=await window.costudy.learnActivity(id,mid,{type:'offer',answers:[3,3,3,3,0]});
+      const forged=await window.costudy.learnActivity(id,mid,{type:'finish',answers:[3,3,3,3,0]});
+      return offered.record.pendingAnswers[0]===0 && !forged.ok})()`), 'First offer was overwritten before confirmation')
+    await pickButton('确认并记录成绩')
+    await wait('recorded score', () => host('(' + card + ').innerText.includes("首次有效成绩 5 / 5")'))
+    check(await host('(' + card + ').querySelector("details summary")?.textContent === "查看核验结果"'), 'Missing independently verified explanations')
+    await screenshot('genui-english.png')
+    await visualClick('reset')
+    await widget('reset hides explanation', '!document.querySelector("#score") && !document.querySelector("input:checked")')
+    check(await host(`(async()=>{const id=(await window.costudy.sessionEnsure()).id; const mid=(` + card + `).dataset.generatedId; const r=await window.costudy.learnActivity(id,mid,{type:'finish',answers:[3,3,3,3,0]}); return r.record.score===5 && r.record.answers[0]===0})()`), 'Score changed on resubmission')
+    await stop()
+    console.log('[GENUITEST] vocabulary and score PASS')
+
+    await prompt('坏格式', true)
+    check(await host('(' + card + ').innerText.includes("交互演示未生成")'), 'Missing recovery UI')
+    const beforeRetry = Number(await host('document.querySelectorAll(".learn-generated").length'))
+    await pickButton('重新生成')
+    await wait('retry produced valid module', () => host('document.querySelectorAll(".learn-generated").length > ' + beforeRetry + ' && Boolean((' + card + ').dataset.generatedId)'))
+
+    await prompt('隔离检查', true)
+    await launch()
+    await widget('no host APIs', 'document.querySelector("#probe")?.textContent.split(",").length===8 && document.querySelector("#probe").textContent.split(",").every(s=>s==="undefined")')
+    check(await inFrame('!document.querySelector("#exercise img, #exercise iframe, #exercise script, #exercise a")'), 'Unsafe markup rendered')
+    await host('window.postMessage({type:"finish",score:5}, "*")')
+    check(!(await host('(' + card + ').innerText.includes("已记录完成")')), 'Forged browser message accepted')
+    await stop()
+    check(!badRequests.length, 'Unexpected network egress: ' + badRequests.join(', '))
+    console.log('[GENUITEST] generation retry and isolation PASS')
+
+    for (const issue of ['运行异常', '死循环', '内存限制']) {
+      await prompt(issue, true)
+      await launch()
+      const message = await wait('isolated ' + issue, () => host('(() => { const card = ' + card + '; const status = card.querySelector("[role=status]").textContent; return !card.querySelector("iframe") && /已停止|无法运行|未能启动/.test(status) && status })()'))
+      await wait('destroyed broken frame', () => !child())
+      console.log('[GENUITEST] ' + issue + ' PASS ' + String(message))
+    }
+    await prompt('普通 Markdown')
+    await wait('normal Markdown and code', () => host('document.querySelector(".learn-thread").innerText.includes("正常 Markdown") && document.querySelector(".learn-thread code")?.textContent.includes("const x = 2;")'))
+    check(requests === 10 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
+    console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
+
+    web = new BrowserWindow({
+      show: false, width: 390, height: 820,
+      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, backgroundThrottling: false, offscreen: true },
+    })
+    surface = web
+    await web.loadURL(local + '/app.html')
+    await openChat()
+    await host('window.costudy.settingsSave({baseUrl:' + JSON.stringify(local) + ',model:"mock-genui"})')
+    await prompt('生成一个交互式二次函数演示，允许调整 a、b、c 的值。', true)
+    await launch()
+    await widget('web curve at 390px', 'document.querySelector("#info")?.textContent.includes("开口向上") && document.documentElement.scrollWidth <= innerWidth')
+    await host('document.documentElement.dataset.theme="dark"')
+    await widget('web dark mode', 'document.documentElement.dataset.theme === "dark"')
+    await host('document.documentElement.dataset.theme="light"')
+    await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
+    await widget('web update', 'document.querySelector("#info")?.textContent.includes("a = 0")')
+    await screenshot('genui-web-narrow.png')
+    await stop()
+    await new Promise<void>((resolve) => {
+      surface.webContents.once('did-finish-load', () => resolve())
+      surface.webContents.reload()
+    })
+    await openChat()
+    await launch('继续演示')
+    await widget('web history restored', 'document.querySelector("#info")?.textContent.includes("a = 0")')
+    await stop()
+    check(requests === 11 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
+  } finally {
+    if (web && !web.isDestroyed()) web.destroy()
+    server.close()
+    server.closeAllConnections()
+  }
+}

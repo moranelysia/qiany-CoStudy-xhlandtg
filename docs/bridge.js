@@ -304,7 +304,7 @@
     return !!base && !/api\.deepseek\.com|api\.openai\.com/.test(base)
   }
 
-  async function callModel(messages, settings) {
+  async function callModel(messages, settings, interactive) {
     var s = settings || S.settings
     if (!s.apiKey && !isProxy(s.baseUrl)) {
       return { ok: false, error: '还没填 API Key。可打开「模型设置」配置后重试。' }
@@ -326,7 +326,8 @@
         headers: s.apiKey
           ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.apiKey }
           : { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: s.model || 'deepseek-chat', messages: messages, stream: false, temperature: 0.7 }),
+        body: JSON.stringify({ model: s.model || 'deepseek-chat', messages: messages, stream: false, temperature: 0.7,
+          ...(interactive ? { max_tokens: 8192 } : {}) }),
         signal: AbortSignal.timeout(25000)
       })
     } catch (e) {
@@ -453,6 +454,8 @@
   }
 
   // ---------- 对外接口 ----------
+  var generatedAdapter
+  var activityClock
   var api = {
     // 窗口控制：浏览器里没有意义，做成空操作
     minimize: function () { return Promise.resolve() },
@@ -544,13 +547,47 @@
       var current = id ? findSession(id) : ensureSession()
       if (!current) return { ok: false, removed: 0, error: '找不到这段对话' }
       var previous = current.messages
+      var previousRecords = current.activityRecords
       current.messages = []
+      delete current.activityRecords
       if (!save()) {
         current.messages = previous
+        current.activityRecords = previousRecords
         return { ok: false, removed: 0, error: '浏览器无法保存清空结果。' }
       }
       await removeAttachments(previous.flatMap(function (message) { return message.attachments || [] }))
       return { ok: true, removed: previous.length }
+    },
+    registerGeneratedUi: function (adapter) {
+      if (!generatedAdapter && typeof adapter?.guide === 'string' &&
+          typeof adapter.parse === 'function' && typeof adapter.transition === 'function') generatedAdapter = adapter
+    },
+    learnActivity: async function (sessionId, moduleId, action) {
+      var current = findSession(sessionId)
+      var item = current?.messages.find(function (message) {
+        return message.role === 'assistant' && message.generated?.status === 'ready' && message.generated.module.id === moduleId
+      })?.generated?.module
+      if (!item || !generatedAdapter || !action || !['read', 'start', 'save', 'pause', 'offer', 'finish'].includes(action.type) ||
+          (['offer', 'finish'].includes(action.type) && current.id !== S.currentSessionId)) {
+        return { ok: false, error: '交互演示已不在当前会话。' }
+      }
+      var key = current.id + '/' + moduleId
+      var previous = current.activityRecords
+      var running = activityClock?.key === key
+      try {
+        var next = generatedAdapter.transition(item, previous?.[moduleId], action, running ? activityClock.since : undefined)
+        if (action.type === 'read') return { ok: true, record: next.record }
+        current.activityRecords = Object.assign({}, previous, { [moduleId]: next.record })
+        if (!save()) {
+          current.activityRecords = previous
+          return { ok: false, error: '浏览器无法保存交互记录，请检查存储空间。' }
+        }
+        if (next.activeSince !== undefined) activityClock = { key: key, since: next.activeSince }
+        else if (running) activityClock = undefined
+        return { ok: true, record: next.record }
+      } catch (error) {
+        return { ok: false, error: error.message || '未能保存这次交互记录。' }
+      }
     },
     webAttachmentsValidate: validateAttachments,
     webAttachmentGet: async function (id) {
@@ -568,6 +605,10 @@
       var previousMessages = current.messages
       var recent = previousMessages.slice(-24)
       var instructions = systemPrompt()
+      if (generatedAdapter) {
+        instructions += '\n\n' + generatedAdapter.guide
+        if (payload?.interactive) instructions += '\n本轮请直接生成 costudy-ui 交互演示。'
+      }
       var settings = Object.assign({}, S.settings)
       var provider = endpoint(settings.baseUrl) + '|' + settings.model
       var priorAttachment = !files.length && recent.findLast(function (message) {
@@ -581,7 +622,8 @@
       try {
         var history = recent.map(function (message) {
           var label = attachmentLabels(message.attachments || [])
-          return { role: message.role, content: [message.text, label].filter(Boolean).join('\n') }
+          var topic = message.generated?.status === 'ready' ? '【交互演示】' + message.generated.module.title : ''
+          return { role: message.role, content: [message.text, label, topic].filter(Boolean).join('\n') }
         })
         var content = text
         try {
@@ -606,7 +648,7 @@
         }
         var messages = [{ role: 'system', content: instructions }]
           .concat(history, { role: 'user', content: content })
-        var result = await callModel(messages, settings)
+        var result = await callModel(messages, settings, payload?.interactive)
         if (!result.ok) {
           if (included.some(function (item) { return item.mime !== 'text/plain' }) && /HTTP (400|413|415|422)\b/.test(result.error)) {
             return { ok: false, error: result.error + '。请确认模型支持图片或 PDF 输入，也可移除附件后重试。' }
@@ -620,7 +662,10 @@
           userMessage.attachments = attachments
           userMessage.attachmentProvider = provider
         }
-        current.messages.push(userMessage, { role: 'assistant', text: result.reply, at: at })
+        var structured = generatedAdapter?.parse(result.reply)
+        var generated = structured?.generated || (generatedAdapter && payload?.interactive ? { status: 'invalid' } : undefined)
+        var reply = structured ? structured.text : result.reply
+        current.messages.push(userMessage, { role: 'assistant', text: reply, at: at, generated: generated })
         var today = dayKey(now())
         var previousCount = S.daily[today]
         S.daily[today] = (previousCount || 0) + 1
@@ -632,7 +677,7 @@
         }
         saved = false
         return {
-          ok: true, sessionId: current.id, reply: result.reply, attachments: attachments,
+          ok: true, sessionId: current.id, reply: reply, generated: generated, attachments: attachments,
           searchError: payload?.search ? '网页端暂不支持联网检索' : undefined
         }
       } finally {

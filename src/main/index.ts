@@ -1,5 +1,6 @@
 import type { LearnProgressEvent, LearnProgressStage } from '../shared/learn-progress'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
+import type { ActivityAction, GeneratedActivity } from '../shared/generative-ui'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -52,8 +53,11 @@ import { addSeconds, dayKeyOf, lastWeekMinutes, todayMinutes, todaySeconds } fro
 import { dailyCounts } from './learn/daily-stats'
 import { buildDimHints } from './prompt/layers'
 import { judgeAnswer, type JudgeResult } from './learn/evaluate'
-import { QUIZ_GUIDE, takeLearnQuiz } from './learn/quiz'
+import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
+import { GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
+import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
+import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
 import { buildToolRouterGuide } from './prompt/tool-router'
 import { addMistake, listMistakes } from './learn/mistakes'
 import { learnerBrief, recordSessionOutcome } from './learn/learner'
@@ -128,6 +132,7 @@ const isSmoke = process.argv.includes('--smoke')
 const isSelfTest = process.argv.includes('--selftest')
 const isUiTest = process.argv.includes('--uitest')
 const isQuizTest = process.argv.includes('--quiztest')
+const isGeneratedUiTest = process.argv.includes('--genuitest')
 const isMcpTest = process.argv.includes('--mcptest')
 const isOutboxTest = process.argv.includes('--outboxtest')
 const isMemSearchTest = process.argv.includes('--memsearchtest')
@@ -199,8 +204,8 @@ const isAsrTest = process.argv.includes('--asrtest')
  * 配置在 app 就绪前就要读一部分（应用名要早于窗口创建）。
  * Electron 在 ready 之前就允许调用 getAppPath()。
  */
-if (isQuizTest) {
-  const sandbox = mkdtempSync(join(tmpdir(), 'costudy-quiz-'))
+if (isQuizTest || isGeneratedUiTest) {
+  const sandbox = mkdtempSync(join(tmpdir(), 'costudy-interactions-'))
   app.setPath('userData', sandbox)
   process.env.COSTUDY_WORKSPACE_ROOT = sandbox
   process.env.COSTUDY_CONFIG_FILE = join(sandbox, 'costudy.config.json')
@@ -1658,7 +1663,7 @@ function seedPointFromProfile(session: { id: string; point?: string }): void {
  *   2. 用 phaseGuide 告诉模型"这一步该干什么"
  *   3. 回复落盘
  */
-type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; requestId?: string }
+type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string }
 type LearnProgress = (stage: LearnProgressStage, text?: string) => void
 
 function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgress | undefined {
@@ -1675,7 +1680,11 @@ function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgre
 }
 let learningInFlight = false
 
-function learnMessageText(message: { text: string; quiz?: LearnQuiz }): string {
+function learnMessageText(message: { text: string; quiz?: LearnQuiz; generated?: GeneratedActivity }): string {
+  if (message.generated?.status === 'ready') {
+    const { title, instruction, topic } = message.generated.module
+    return [message.text, '【交互演示】' + title + '｜' + topic + '。' + instruction].filter(Boolean).join('\n\n')
+  }
   return message.quiz ? [message.text, quizQuestionText(message.quiz)].filter(Boolean).join('\n\n') : message.text
 }
 
@@ -1753,6 +1762,28 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
     }
   }
   return { ok: true }
+})
+
+ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, action: ActivityAction) => {
+  if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) ||
+      typeof moduleId !== 'string' || !/^[\da-f-]{36}$/.test(moduleId) || typeof sessionId !== 'string') {
+    return { ok: false, error: '无法访问交互记录。' }
+  }
+  const meta = listSessions(config.dataDir).find((item) => item.id === sessionId)
+  if (!meta || !action || !['read', 'start', 'save', 'pause', 'offer', 'finish'].includes(action.type)) {
+    return { ok: false, error: '交互记录已不可用。' }
+  }
+  const activity = loadMessages(config.dataDir, meta.id).find((message) =>
+    message.role === 'assistant' && message.generated?.status === 'ready' && message.generated.module.id === moduleId,
+  )?.generated
+  if (activity?.status !== 'ready' || (['offer', 'finish'].includes(action.type) && currentSession(config.dataDir)?.id !== sessionId)) {
+    return { ok: false, error: '交互演示已不在当前会话。' }
+  }
+  try {
+    return { ok: true, record: updateActivity(config.dataDir, meta.id, activity.module, action) }
+  } catch {
+    return { ok: false, error: '未能保存这次交互记录，请检查提交内容后重试。' }
+  }
 })
 
 async function runLearnReply(payload: LearnRequest, retryMessages?: ReturnType<typeof loadMessages>, progress?: LearnProgress) {
@@ -1924,6 +1955,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   DIAGRAM_GUIDE,
     MATH_GUIDE,
     QUIZ_GUIDE,
+    GENERATIVE_UI_GUIDE,
+    payload.interactive ? '【本轮明确要求】使用 costudy-ui 协议生成实际可操作的模块。按学习者要求选择控件与布局，优先输出完整模块，省略冗长的开场。' : '',
     '【出题参考】当前科目：' + topic.course + '。当前学习目标：' + (state.goal || topic.goal) + '。如果学习者指定其他主题，以本轮明确要求为准。',
     // 语音输入专名表：只作谐音参考，不改写原文（用户可编辑 记忆/asr-词表.json）
     glossaryPrompt(config.dataDir),
@@ -1951,6 +1984,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     beginTurnCharts()
     let reply = ''
     let quiz: LearnQuiz | undefined
+    let generated: GeneratedActivity | undefined
     let toolsUsed: Array<{ name: string; args: string; result: string }> = []
     // 断网重试：只对网络层错误重试（401/400 直接放弃，见 retry.ts）
     const withTools = await withRetry(
@@ -1960,7 +1994,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
           [{ role: 'system', content: system }, ...history],
           {
             // deepseek-flash 是推理模型：reasoning 和正文共用预算。1200 常常被推理吃光 → 正文为空。
-            maxTokens: 4096,
+            maxTokens: payload.interactive ? 8192 : 4096,
             temperature: 0.6,
             // 按模式放权：chat 只给 read，work 才给 write/exec
             allow: allowedPermissions(readMode(config.dataDir)),
@@ -1978,6 +2012,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     if (withTools.ok) {
       reply = withTools.reply
       quiz = withTools.quiz
+      generated = withTools.generated
       toolsUsed = withTools.used
       if (toolsUsed.length) {
         console.log('[TOOLS] used: ' + toolsUsed.map((t) => t.name).join(','))
@@ -1998,18 +2033,19 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
           () =>
             client.complete(
               [{ role: 'system', content: system }, ...plainHistory],
-          { maxTokens: 4096, temperature: 0.6 },
+          { maxTokens: payload.interactive ? 8192 : 4096, temperature: 0.6 },
             ),
           // 上面已经重试过 2 次，这里只再试 1 次：合计 3 次，别让用户等三分钟
           { attempts: 1 },
         )
-        const structured = takeLearnQuiz(reply)
+        const structured = takeLearnActivities(reply)
         reply = structured.text
         quiz = structured.quiz
+        generated = structured.generated
       } catch (err) {
         // 重试也没成功：把这条消息存进待发送队列，重启后还能重发
         const reason = err instanceof Error ? err.message : String(err)
-        const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text, reason.slice(0, 120), payload.practice)
+        const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text, reason.slice(0, 120), payload.practice, payload.interactive)
         return { ok: false, queued: true, outboxId: item?.id, sessionId: session.id, error: '模型回复失败，已保留这条消息。' }
       }
     }
@@ -2019,7 +2055,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     if (reply.includes('[画图:')) progress?.('drawing')
     const rescued = await renderLeakedDiagram(reply.trim())
     const raw = ensureChartMarkers(stripTextCalls(rescued, toolNames()), toolsUsed)
-    if (!raw && !quiz) {
+    if (!raw && !quiz && !generated && !payload.interactive) {
       // 以前这里直接 return，用户看到的就是"它不理我"——一句解释都没有。
       // 现在写一条落盘的消息，说清楚发生了什么，并给一个可执行的下一步。
       diagAppend({ stage: 'reply-empty', toolsUsed: toolsUsed.map((t) => t.name).join(',') })
@@ -2075,9 +2111,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
     // P4：检验阶段判对错 -> 更新掌握度 / 记错题（让知识点表真的有数据）
     let judged: string | null = null
-    if (state.phase === 'check' && (payload.practice || quiz)) {
+    if (payload.interactive && !generated) {
+      generated = { status: 'invalid' }
+      quiz = undefined
+    }
+    if (state.phase === 'check' && !generated && (payload.practice || quiz)) {
       state = { ...state, lastQuestion: (quiz?.question ?? clean).slice(0, 600), lastCheck: undefined }
-    } else if (session.phase === 'check') {
+    } else if (session.phase === 'check' && !generated) {
       progress?.('checking')
       const lastAssistant = allMessages
         .filter((m) => m.role === 'assistant')
@@ -2098,8 +2138,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
     // 由程序决定是否推进阶段：事件齐了就走，没齐就停在原地。
     // 模型不再有机会自己说"我们进入下一步"。
-    let nextPhase = payload.practice || quiz ? null : decideNextPhase(state)
-    if (!nextPhase && !payload.practice && !quiz) {
+    let nextPhase = payload.practice || quiz || generated ? null : decideNextPhase(state)
+    if (!nextPhase && !payload.practice && !quiz && !generated) {
       // 兜底：模型忘了给 [目标:] 时，用学生原话当目标（仅在学习请求且目标为空时生效）
       const inferred = inferGoal(state, text)
       if (inferred !== state) {
@@ -2109,7 +2149,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), quiz ? { quiz } : undefined)
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据
@@ -2123,6 +2163,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       phase: session.phase,
       reply: clean,
       quiz,
+      generated,
       recalled,
       judged,
       memorized: items.length,
@@ -2153,7 +2194,7 @@ ipcMain.handle('outbox:retry', async (event, id: string, requestId?: string) => 
     return { ok: true, skipped: true }
   }
   const reply = await runLearnReply(
-    { sessionId: session.id, text: item.text, practice: item.practice },
+    { sessionId: session.id, text: item.text, practice: item.practice, interactive: item.interactive },
     messages.slice(0, last + 1),
     progressFor(event, requestId),
   )
@@ -4218,6 +4259,14 @@ if (isCardViewTest) {
       setTimeout(() => {
         void runQuizSelfTest(win).then(() => app.exit(0)).catch((err) => {
           console.error('[QUIZTEST] FAIL ' + String(err))
+          app.exit(1)
+        })
+      }, 1200)
+    }
+    if (isGeneratedUiTest) {
+      setTimeout(() => {
+        void runGeneratedUiSelfTest(win).then(() => app.exit(0)).catch((err) => {
+          console.error('[GENUITEST] FAIL ' + String(err))
           app.exit(1)
         })
       }, 1200)

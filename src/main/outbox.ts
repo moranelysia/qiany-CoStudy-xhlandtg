@@ -17,6 +17,7 @@ export interface OutboxItem {
   text: string
   at: string
   practice?: boolean
+  interactive?: boolean
   /** 上次失败原因，界面上直接显示 */
   error?: string
 }
@@ -47,7 +48,7 @@ function write(dataDir: string, items: OutboxItem[]): void {
   }
 }
 
-export function pushOutbox(dataDir: string, sessionId: string, text: string, error?: string, practice?: boolean): OutboxItem {
+export function pushOutbox(dataDir: string, sessionId: string, text: string, error?: string, practice?: boolean, interactive?: boolean): OutboxItem {
   const item: OutboxItem = {
     id: 'o-' + randomUUID().replace(/-/g, '').slice(0, 10),
     sessionId,
@@ -55,6 +56,7 @@ export function pushOutbox(dataDir: string, sessionId: string, text: string, err
     at: new Date().toISOString(),
     error,
     ...(practice ? { practice } : {}),
+    ...(interactive ? { interactive } : {}),
   }
   const items = listOutbox(dataDir)
   items.push(item)

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { LearnQuiz } from '../../shared/learn-quiz'
+import type { GeneratedActivity } from '../../shared/generative-ui'
+import { parseGeneratedUi, splitActivityFences } from '../../shared/genui-protocol'
 
 export const QUIZ_GUIDE = [
   '【可交互单选题】学生请你出选择题，或当前确实需要用单选题检验一个知识点时，用下列结构。学生明确要做单选题时，即使还没进入阶段检验，也可以直接练习。每次只出一道，等作答再继续。',
   '使用完整的 costudy-quiz 围栏代码块和合法 JSON。question 写题干，options 是 2 到 6 项不带字母的不同选项，correctIndex 是从 0 开始的正确选项下标，explanation 是提交后才显示的简短解析。只出有一个明确答案的题。',
-  'JS、HTML 或 CSS 不能用于控件。题干或选项中的 LaTeX 用 $...$、$$...$$，JSON 内的反斜杠要写成双反斜杠。',
+  '单选题字段使用文本和 LaTeX，不放 HTML 或脚本。题干或选项中的 LaTeX 用 $...$、$$...$$，JSON 内的反斜杠要写成双反斜杠。',
   '示例格式（出题时换成不同题目）：',
   '```costudy-quiz',
   '{"question":"方程 $x^2-5x+6=0$ 的两个根是什么？","options":["2 和 3","1 和 6","−2 和 −3","−1 和 −6"],"correctIndex":0,"explanation":"左边可以写成 $(x-2)(x-3)$。令两个因式分别为零，得到 2 和 3。"}',
@@ -31,32 +33,20 @@ function parseQuiz(input: string): LearnQuiz | undefined {
   }
 }
 
-export function takeLearnQuiz(reply: string): { text: string; quiz?: LearnQuiz } {
-  const lines = reply.split('\n')
-  const display: string[] = []
+export function takeLearnActivities(reply: string): { text: string; quiz?: LearnQuiz; generated?: GeneratedActivity } {
+  const { text, blocks } = splitActivityFences(reply, ['costudy-ui', 'costudy-quiz'])
   let quiz: LearnQuiz | undefined
   let seen = false
+  let generated: GeneratedActivity | undefined
 
-  for (let index = 0; index < lines.length; index++) {
-    const opening = /^ {0,3}(`{3,}|~{3,})([^`~]*)$/.exec(lines[index])
-    if (!opening) {
-      display.push(lines[index])
-      continue
-    }
-    const fence = opening[1]
-    const endFence = new RegExp('^ {0,3}' + fence[0] + '{' + fence.length + ',}[ \\t\\r]*$')
-    let end = index + 1
-    while (end < lines.length && !endFence.test(lines[end])) end += 1
-
-    if (opening[2].trim().toLowerCase() === 'costudy-quiz') {
+  for (const block of blocks) {
+    if (block.tag === 'costudy-quiz') {
       seen = true
-      if (!quiz && end < lines.length) quiz = parseQuiz(lines.slice(index + 1, end).join('\n'))
-    } else {
-      display.push(...lines.slice(index, end + 1))
+      if (!quiz && block.wire !== undefined) quiz = parseQuiz(block.wire)
+    } else if (!generated) {
+      generated = parseGeneratedUi(block.wire ?? '')
     }
-    index = end
   }
-
-  const text = display.join('\n').trim()
-  return { text: seen && !quiz ? [text, '这道选择题没生成完整，请让我再出一道。'].filter(Boolean).join('\n\n') : text, quiz }
+  return { text: seen && !quiz && !generated ? [text, '这道选择题没生成完整，请让我再出一道。'].filter(Boolean).join('\n\n') : text,
+    quiz: generated ? undefined : quiz, generated }
 }

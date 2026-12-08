@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
+import type { GeneratedActivity } from '../../shared/generative-ui'
 import { loadSessionState, moveTo, PHASE_LABEL, saveSession, type Phase } from './session'
 
 export interface SessionMeta {
@@ -44,6 +45,7 @@ export interface Message {
   tools?: string[]
   quiz?: LearnQuiz
   quizAnswer?: QuizSubmission
+  generated?: GeneratedActivity
 }
 
 export function chatDir(dataDir: string): string {
@@ -156,10 +158,10 @@ export function appendMessage(
   role: Message['role'],
   text: string,
   tools?: string[],
-  interactive?: Pick<Message, 'quiz' | 'quizAnswer'>,
+  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated'>,
 ): { ok: boolean; meta?: SessionMeta; error?: string } {
   const trimmed = text.trim()
-  if (!trimmed && !interactive?.quiz) return { ok: false, error: '空消息' }
+  if (!trimmed && !interactive?.quiz && !interactive?.generated) return { ok: false, error: '空消息' }
 
   const index = readIndex(dataDir)
   const meta = index.items.find((s) => s.id === id)

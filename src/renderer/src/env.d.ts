@@ -1,5 +1,6 @@
 import type { WebAttachment } from '../../shared/web-attachment'
 import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
+import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../../shared/lab-preview'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../../shared/learn-progress'
 export {}
@@ -95,7 +96,7 @@ declare global {
       outboxRetry?: (id: string, requestId?: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
       webAttachmentsValidate?: (files: File[]) => string | null
       webAttachmentGet?: (id: string) => Promise<Blob | null>
-      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; attachments?: File[] }) => Promise<{
+      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[] }) => Promise<{
         ok: boolean
         queued?: boolean
         outboxId?: string
@@ -105,6 +106,7 @@ declare global {
         attachments?: WebAttachment[]
         reply?: string
         quiz?: LearnQuiz
+        generated?: GeneratedActivity
         client?: string
         error?: string
         /** 开了联网搜索时，这轮回答引用到的网页 */
@@ -113,6 +115,12 @@ declare global {
         searchError?: string
       }>
       learnQuizAnswer?: (sessionId: string, answer: QuizSubmission) => Promise<{ ok: boolean; error?: string; warning?: string }>
+      learnActivity?: (sessionId: string, moduleId: string, action: ActivityAction) => Promise<{ ok: boolean; record?: ActivityRecord; error?: string }>
+      registerGeneratedUi?: (adapter: {
+        guide: string
+        parse: typeof import('../../shared/genui-protocol').parseWebGeneratedReply
+        transition: typeof import('../../shared/generative-ui').transitionActivity
+      }) => void
 
       /** 抓网页正文（M3 的资料补充） */
       webFetch?: (url: string) => Promise<{

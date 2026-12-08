@@ -4,3 +4,7 @@ declare module '*.scss'
 declare module '*.png'
 declare module '*.jpg'
 declare module '*.svg'
+declare module '*?worker&inline' {
+  const factory: new () => Worker
+  export default factory
+}

@@ -1,4 +1,6 @@
 import type { WebAttachment } from '../../shared/web-attachment'
+import { transitionActivity, type GeneratedActivity } from '../../shared/generative-ui'
+import { GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import type { LearnPhaseStatus, LearnProgressStage, QueuedLearnMessage } from '../../shared/learn-progress'
 /**
@@ -32,12 +34,14 @@ interface Msg {
   attachments?: WebAttachment[]
   quiz?: LearnQuiz
   quizAnswer?: QuizSubmission
+  generated?: GeneratedActivity
 }
 
 import { renderChart, splitCharts } from './chart-ui'
 import { openMemoryLibrary } from './memory-ui'
 import { setMarkdownContent } from './markdown'
 import { renderLearnQuiz } from './learn-quiz-ui'
+import { renderGeneratedActivity } from './genui/card'
 import { openSettings } from './settings-ui'
 import { bindWebAttachmentPicker, pendingFiles, removeSentFiles, renderAttachmentList, showAttachmentComposer } from './web-attachments'
 
@@ -154,10 +158,10 @@ function pendingReply(t: HTMLElement): { element: HTMLElement; requestId: string
     const label = PROGRESS_LABEL[event.stage]
     if (label && status.textContent !== label) status.textContent = label
     if (event.text) {
-      const quizWire = /^[ \t]*(?:`{3,}|~{3,})[ \t]*costudy-quiz\b/im.exec(event.text)
-      preview.textContent = quizWire ? event.text.slice(0, quizWire.index).trimEnd() : event.text
+      const interactiveWire = /^[ \t]*(?:`{3,}|~{3,})[ \t]*costudy-(quiz|ui)\b/im.exec(event.text)
+      preview.textContent = interactiveWire ? event.text.slice(0, interactiveWire.index).trimEnd() : event.text
       preview.hidden = !preview.textContent
-      if (quizWire) status.textContent = '正在准备选择题…'
+      if (interactiveWire) status.textContent = interactiveWire[1].toLowerCase() === 'ui' ? '正在生成交互演示…' : '正在准备选择题…'
     } else if (['preparing', 'searching', 'drawing', 'tool'].includes(event.stage)) {
       preview.hidden = true
       preview.textContent = ''
@@ -381,7 +385,13 @@ interface QuizView {
   saved?: number
 }
 
-function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView): HTMLElement {
+interface GeneratedView {
+  activity: GeneratedActivity
+  origin: string
+  request: string
+}
+
+function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'learn-msg ' + (role === 'user' ? 'me' : 'ai')
 
@@ -410,7 +420,7 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
   const segments = role === 'assistant' ? splitCharts(cleanText) : [{ type: 'text' as const, text: cleanText }]
   for (const seg of segments) {
     if (seg.type === 'text') {
-      if (!seg.text && (attachments?.length || activity)) continue
+      if (!seg.text && (attachments?.length || activity || generated)) continue
       const b = document.createElement('div')
       b.className = 'learn-bubble'
       // 文字段走 KaTeX：分数上下堆叠、指数上标，和课本一致
@@ -511,6 +521,12 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
     const { quiz, origin, open, saved } = activity
     const submit = open ? (optionIndex: number) => submitQuiz(origin, { quizId: quiz.id, optionIndex }) : undefined
     wrap.appendChild(renderLearnQuiz(quiz, submit, saved))
+  }
+  if (generated) {
+    wrap.appendChild(renderGeneratedActivity(generated.activity, generated.origin, () => {
+      if (generated.origin !== sessionId || !wrap.isConnected) return
+      void send(generated.request || '请重新生成交互演示。', undefined, false, true)
+    }))
   }
   appendToolTag(wrap, tools)
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
@@ -625,12 +641,17 @@ async function renderHistory(): Promise<void> {
       for (const message of messages) {
         if (message.quizAnswer) answers.set(message.quizAnswer.quizId, message.quizAnswer.optionIndex)
       }
+      let previousRequest = ''
       messages.forEach((message, index) => {
         if (isDesktop() && message.quizAnswer && quizzes.has(message.quizAnswer.quizId)) return
+        if (message.role === 'user') previousRequest = message.text
         const activity = isDesktop() && message.role === 'assistant' && message.quiz
           ? { quiz: message.quiz, origin: meta.id, open: index === messages.length - 1, saved: answers.get(message.quiz.id) }
           : undefined
-        const element = bubble(message.role, message.text, message.tools, message.attachments, activity)
+        const generated = api.learnActivity && message.role === 'assistant' && message.generated
+          ? { activity: message.generated, origin: meta.id, request: previousRequest }
+          : undefined
+        const element = bubble(message.role, message.text, message.tools, message.attachments, activity, generated)
         const retry = retryIds.get(index)
         if (retry) attachMessageRetry(element, retry, t)
         content.appendChild(element)
@@ -802,7 +823,7 @@ function expireQuiz(t: HTMLElement): void {
   t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
 }
 
-async function send(text: string, input?: HTMLInputElement, practice = false): Promise<void> {
+async function send(text: string, input?: HTMLInputElement, practice = false, interactive = false): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!t) return
@@ -873,7 +894,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
         if (busy || !stillHere()) return
         error.remove()
         const original = composer(t)
-        void send(text, original?.value.trim() === text ? original : undefined, practice)
+        void send(text, original?.value.trim() === text ? original : undefined, practice, interactive)
       })
       error.querySelector('.learn-bubble')?.appendChild(retry)
     } else if (!isDesktop() && files.length) {
@@ -895,7 +916,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
 
   try {
     const result = await api.learnReply({
-      sessionId: origin, text, search: !practice && searchOn(), requestId: pending.requestId, practice,
+      sessionId: origin, text, search: !practice && searchOn(), requestId: pending.requestId, practice, interactive,
       ...(files.length ? { attachments: files } : {}),
     })
     const follow = nearThreadBottom(t)
@@ -917,7 +938,8 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
     if (!stillHere() && (isDesktop() || origin)) return
     expireQuiz(t)
     const quiz = isDesktop() ? result.quiz : undefined
-    const reply = bubble('assistant', result.reply ?? '', undefined, undefined, quiz ? { quiz, origin, open: true } : undefined)
+    const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text } : undefined
+    const reply = bubble('assistant', result.reply ?? '', undefined, undefined, quiz ? { quiz, origin, open: true } : undefined, generated)
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
       const list = document.createElement('ul')
@@ -1010,6 +1032,13 @@ function paintSearchToggle(): void {
 let learnInstalled = false
 
 export function installLearnSession(): void {
+  if (!isDesktop() && window.isSecureContext) {
+    window.costudy?.registerGeneratedUi?.({
+      guide: GENERATIVE_UI_GUIDE + '\n网页端的可交互练习统一使用 costudy-ui。',
+      parse: parseWebGeneratedReply,
+      transition: transitionActivity,
+    })
+  }
   // 只装一次：重复调用会让 dock 上多出一份「0% / 忆 / Σ」，并成倍放大观察器开销
   if (learnInstalled) return
   learnInstalled = true
@@ -1168,6 +1197,13 @@ export function installLearnSession(): void {
       })
     }
     const comp = current.closest('.v-comp')
+    if (window.costudy?.learnActivity) {
+      comp?.querySelector('[data-learn-generated]')?.addEventListener('click', () => {
+        const field = composer(current)
+        const text = field?.value.trim()
+        void send(text || '围绕当前学习目标，生成一个能亲手操作的交互演示。', text ? field ?? undefined : undefined, false, true)
+      })
+    }
     if (comp && !isDesktop()) bindWebAttachmentPicker(comp)
     const dock = comp?.querySelector('.dock')
     mathPad.hidden = true

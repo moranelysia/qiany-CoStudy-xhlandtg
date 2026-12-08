@@ -18,7 +18,8 @@
  */
 import type { ChatMessage } from './client'
 import type { LearnQuiz } from '../../shared/learn-quiz'
-import { takeLearnQuiz } from '../learn/quiz'
+import { takeLearnActivities } from '../learn/quiz'
+import type { GeneratedActivity } from '../../shared/generative-ui'
 import { runTool, toolNames, toolSchemas, type ToolPermission } from '../tools'
 
 export interface ToolsConfig {
@@ -32,6 +33,7 @@ export interface ToolsResult {
   ok: boolean
   reply: string
   quiz?: LearnQuiz
+  generated?: GeneratedActivity
   /** 这一轮实际调用了哪些工具（给界面显示"正在查时间…"用） */
   used: Array<{ name: string; args: string; result: string }>
   error?: string
@@ -70,6 +72,7 @@ async function readToolStream(response: Response, onText: (text: string) => void
   let finished = false
   let lastUpdate = 0
   let preview = ''
+  let receivedBytes = 0
 
   const readLine = (line: string): void => {
     if (!line.startsWith('data:')) return
@@ -110,6 +113,8 @@ async function readToolStream(response: Response, onText: (text: string) => void
   try {
     for (;;) {
       const { done, value } = await reader.read()
+      receivedBytes += value?.byteLength ?? 0
+      if (receivedBytes > 2_000_000) throw new Error('模型流式输出超出长度限制')
       buffer += decoder.decode(value, { stream: !done })
       const lines = buffer.split(/\r?\n/)
       buffer = lines.pop() ?? ''
@@ -378,7 +383,7 @@ export async function completeWithTools(
 
     // 没有结构化工具调用
     if (!calls.length) {
-      const { text: content, quiz } = takeLearnQuiz(typeof message?.content === 'string' ? message.content : '')
+      const { text: content, quiz, generated } = takeLearnActivities(typeof message?.content === 'string' ? message.content : '')
 
       // 但正文里可能有 `<tool_call>…</tool_call>` —— 有的模型只会这么调工具。
       // 替它执行完继续下一轮，别把这段协议文本丢给用户看。
@@ -396,10 +401,10 @@ export async function completeWithTools(
       }
 
       const cleaned = ensureChartMarkers(stripTextCalls(content, toolNames()), used)
-      if (!cleaned && !quiz) {
+      if (!cleaned && !quiz && !generated) {
         return { ok: false, reply: '', used, error: '模型既没调工具也没给正文' }
       }
-      return { ok: true, reply: cleaned, quiz, used }
+      return { ok: true, reply: cleaned, quiz, generated, used }
     }
 
     // 有工具调用：先把这个 assistant 消息（含 tool_calls）原样放回对话

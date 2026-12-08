@@ -1,5 +1,6 @@
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
 import type { LearnQuiz, QuizSubmission } from '../shared/learn-quiz'
+import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
 import { contextBridge, ipcRenderer } from 'electron'
 
@@ -141,7 +142,7 @@ const api = {
     ipcRenderer.invoke('session:clear', id),
 
   /** P1：一轮学习对话（落盘 + 调模型） */
-  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean }): Promise<{
+  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean }): Promise<{
     ok: boolean
     queued?: boolean
     outboxId?: string
@@ -150,6 +151,7 @@ const api = {
     phase?: string
     reply?: string
     quiz?: LearnQuiz
+    generated?: GeneratedActivity
     client?: string
     error?: string
     /** 开了联网搜索时，这次回答引用了哪些网页 */
@@ -159,6 +161,8 @@ const api = {
   }> => ipcRenderer.invoke('learn:reply', payload),
   learnQuizAnswer: (sessionId: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string }> =>
     ipcRenderer.invoke('learn:quiz-answer', sessionId, answer),
+  learnActivity: (sessionId: string, moduleId: string, action: ActivityAction): Promise<{ ok: boolean; record?: ActivityRecord; error?: string }> =>
+    ipcRenderer.invoke('learn:activity', sessionId, moduleId, action),
 
   /** 抓网页正文（M3 的资料补充） */
   webFetch: (url: string): Promise<{

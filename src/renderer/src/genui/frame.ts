@@ -1,0 +1,159 @@
+import { UI_LIMITS, type UiInput } from '../../../shared/generative-ui'
+
+// This function is bundled application code, serialized into the opaque iframe.
+// Model HTML and CSS arrive only through the port. No model JS is run here.
+function frameBootstrap(id: string, token: string, maxHtml: number, maxCss: number): void {
+  const root = document.getElementById('exercise')!
+  const sheet = document.getElementById('model-style')!
+  const allowedHtml = new Set('div section article p br h1 h2 h3 h4 ol ul li strong em span small code pre table thead tbody tr th td label button input select option textarea output fieldset legend details summary hr'.split(' '))
+  const allowedSvg = new Set('svg g line path circle ellipse rect polygon polyline text tspan title desc'.split(' '))
+  const attributes = new Set('id class title role tabindex hidden open type min max step value checked selected disabled readonly placeholder name for data-action aria-label aria-labelledby aria-describedby aria-pressed aria-live aria-valuetext viewbox width height x y x1 x2 y1 y2 cx cy r rx ry d points fill fill-opacity stroke stroke-width stroke-opacity stroke-dasharray transform text-anchor opacity style'.split(' '))
+  const inputTypes = new Set(['button', 'checkbox', 'radio', 'range', 'number', 'text'])
+  let port: MessagePort | undefined
+  let identityListener: ((event: MessageEvent) => void) | undefined
+
+  function post(message: object): void {
+    port?.postMessage({ id, token, ...message })
+  }
+
+  function render(html: string): void {
+    const template = document.createElement('template')
+    template.innerHTML = html
+    const active = document.activeElement
+    const focusId = active?.getAttribute('id')
+    const focusAction = active?.getAttribute('data-action')
+    const focusValue = active?.getAttribute('value')
+    let count = 0
+
+    function safeCopy(source: Node, depth: number): Node | null {
+      if (++count > 1000 || depth > 30) return null
+      if (source.nodeType === Node.TEXT_NODE) return document.createTextNode(source.textContent || '')
+      if (!(source instanceof Element)) return null
+      const tag = source.localName
+      const svg = source.namespaceURI === 'http://www.w3.org/2000/svg'
+      if (!(svg ? allowedSvg : allowedHtml).has(tag)) return null
+      const target = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag)
+      for (const attribute of source.attributes) {
+        const name = attribute.name.toLowerCase()
+        if (!attributes.has(name) || attribute.value.length > 6000) continue
+        if (name === 'data-action' && !/^[\w.:-]{1,64}$/.test(attribute.value)) continue
+        if (name === 'tabindex' && !['0', '-1'].includes(attribute.value)) continue
+        if (name === 'type' && tag === 'input' && !inputTypes.has(attribute.value.toLowerCase())) continue
+        target.setAttribute(attribute.name, attribute.value)
+      }
+      if (target instanceof HTMLButtonElement) target.type = 'button'
+      for (const child of source.childNodes) {
+        const safe = safeCopy(child, depth + 1)
+        if (safe) target.appendChild(safe)
+        if (count > 1000) break
+      }
+      return target
+    }
+
+    const parts = document.createDocumentFragment()
+    for (const child of template.content.childNodes) {
+      const safe = safeCopy(child, 0)
+      if (safe) parts.appendChild(safe)
+      if (count > 1000) break
+    }
+    root.replaceChildren(parts)
+    const replacement = (focusId && document.getElementById(focusId)) ||
+      (focusAction && Array.from(root.querySelectorAll('[data-action]')).find((node) =>
+        node.getAttribute('data-action') === focusAction && node.getAttribute('value') === focusValue))
+    if (replacement instanceof HTMLElement && root.contains(replacement)) replacement.focus({ preventScroll: true })
+  }
+
+  identityListener = (event: MessageEvent): void => {
+    const data = event.data
+    if (event.source !== parent || !data || data.type !== 'bind' || data.id !== id || data.token !== token ||
+        event.ports.length !== 1 || port) return
+    // The controller owns the opposite port. The opaque frame does not accept
+    // further window messages from the host or from any other frame.
+    window.removeEventListener('message', identityListener!)
+    port = event.ports[0]
+    port.onmessage = ({ data: packet }: MessageEvent): void => {
+      if (!packet || packet.id !== id || packet.token !== token || packet.type !== 'view' ||
+          typeof packet.html !== 'string' || packet.html.length > maxHtml) return
+      if (typeof packet.css === 'string' && packet.css.length <= maxCss) sheet.textContent = packet.css
+      if (typeof packet.dark === 'boolean') document.documentElement.dataset.theme = packet.dark ? 'dark' : 'light'
+      render(packet.html)
+    }
+    post({ type: 'bound' })
+    new ResizeObserver(() => {
+      post({ type: 'size', height: Math.ceil(root.getBoundingClientRect().height) })
+    }).observe(root)
+  }
+  window.addEventListener('message', identityListener)
+
+  for (const type of ['click', 'input', 'change'] as const) {
+    root.addEventListener(type, (event) => {
+      const control = (event.target as Element | null)?.closest?.('[data-action]')
+      if (!(control instanceof HTMLElement) || !root.contains(control)) return
+      if (type === 'click' && !(control instanceof HTMLButtonElement)) return
+      if (type === 'input' && control instanceof HTMLInputElement && ['radio', 'checkbox'].includes(control.type)) return
+      const action = control.dataset.action
+      if (!action) return
+      let value = ''
+      if ('value' in control && typeof control.value === 'string') value = control.value.slice(0, 300)
+      if (control instanceof HTMLInputElement && control.type === 'checkbox') value = String(control.checked)
+      post({ type: 'event', event: { type, action, value } })
+    })
+  }
+}
+
+export function openActivityFrame(
+  id: string,
+  title: string,
+  onInput: (event: UiInput) => void,
+  onBound: () => void,
+): { element: HTMLIFrameElement; view: (html: string, css?: string) => void; dispose: () => void } {
+  const token = crypto.randomUUID()
+  const channel = new MessageChannel()
+  const frame = document.createElement('iframe')
+  frame.title = title
+  frame.sandbox.add('allow-scripts')
+  frame.referrerPolicy = 'no-referrer'
+  frame.allow = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; payment 'none'"
+  let closed = false
+  frame.addEventListener('load', () => {
+    if (!closed) frame.contentWindow?.postMessage({ id, token, type: 'bind' }, '*', [channel.port2])
+  }, { once: true })
+  channel.port1.onmessage = ({ data }: MessageEvent): void => {
+    if (closed || !data || data.id !== id || data.token !== token) return
+    if (data.type === 'bound') onBound()
+    else if (data.type === 'size' && Number.isFinite(data.height)) {
+      const height = Math.min(620, Math.max(120, data.height + 2))
+      if (frame.height !== String(height)) frame.height = String(height)
+    } else if (data.type === 'event') {
+      const input = data.event
+      if (input && ['click', 'input', 'change'].includes(input.type) && typeof input.action === 'string' &&
+          /^[\w.:-]{1,64}$/.test(input.action) && typeof input.value === 'string' && input.value.length <= 300) {
+        onInput({ type: input.type, action: input.action, value: input.value })
+      }
+    }
+  }
+  const csp = "default-src 'none'; script-src 'nonce-" + token + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'"
+  frame.srcdoc = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
+    '<style>html{color-scheme:light;background:#fff;color:#142139;--line:#cbd7e7;--panel:#f4f7fc}html[data-theme=dark]{color-scheme:dark;background:#1d2430;color:#edf3ff;--line:#53647c;--panel:#293546}' +
+    'body{font:15px/1.5 system-ui,sans-serif;margin:0}#exercise{display:flow-root;padding:12px;overflow-wrap:anywhere}' +
+    '*,*::before,*::after{box-sizing:border-box}button,input,select,textarea{font:inherit}svg{max-width:100%}' +
+    'fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 9px;min-inline-size:0}legend{font-weight:650;padding:0 4px}' +
+    'button{border:1px solid var(--line);padding:7px 12px;border-radius:8px;color:inherit;background:var(--panel);cursor:pointer}button:disabled{opacity:.55;cursor:default}' +
+    'input{accent-color:#356ed2}input[type=range]{max-width:min(42vw,200px)}label{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin-right:6px}' +
+    ':focus-visible{outline:2px solid #487de1;outline-offset:2px}' +
+    '@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style>' +
+    '<style id="model-style"></style><main id="exercise"></main>' +
+    '<script nonce="' + token + '">(' + frameBootstrap.toString() + ')(' + [id, token, UI_LIMITS.html, UI_LIMITS.css].map((value) => JSON.stringify(value)).join(',') + ')</script>'
+  return {
+    element: frame,
+    view: (html, css) => channel.port1.postMessage({ id, token, type: 'view', html, css,
+      dark: document.documentElement.dataset.theme === 'dark' }),
+    dispose: () => {
+      closed = true
+      channel.port1.close()
+      channel.port2.close()
+      frame.remove()
+    },
+  }
+}
