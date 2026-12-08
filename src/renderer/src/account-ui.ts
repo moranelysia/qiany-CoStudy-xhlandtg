@@ -1,0 +1,216 @@
+import { openSettings } from './settings-ui'
+import { openOverview } from './overview'
+import { openModelsPanel } from './models-ui'
+import { openVoiceSettings } from './voice-ui'
+
+interface LocalAccount {
+  name: string
+  at: number
+}
+
+const STORE_KEY = 'costudy.account.v1'
+
+function readUser(): LocalAccount | null {
+  try {
+    const raw = window.localStorage.getItem(STORE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<LocalAccount>
+    return parsed && typeof parsed.name === 'string' && parsed.name.trim()
+      ? { name: parsed.name.trim(), at: Number(parsed.at) || Date.now() }
+      : null
+  } catch {
+    return null
+  }
+}
+
+function writeUser(user: LocalAccount | null): void {
+  try {
+    if (user) window.localStorage.setItem(STORE_KEY, JSON.stringify(user))
+    else window.localStorage.removeItem(STORE_KEY)
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+function esc(value: string): string {
+  return String(value ?? '').replace(/[&<>"]/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+  })[ch] ?? ch)
+}
+
+/**
+ * 全局左上角「登录」入口与账号/配置浮层（全四大模块常驻）。
+ * 面板内置：本地账号登录、API Key、学习者画像、模型、语音。
+ */
+export function installAccountEntry(): void {
+  if (document.querySelector('[data-acc-trigger]')) return
+
+  const trigger = document.createElement('button')
+  trigger.type = 'button'
+  trigger.className = 'acc-trigger'
+  trigger.setAttribute('data-acc-trigger', '')
+  trigger.setAttribute('aria-haspopup', 'dialog')
+  trigger.setAttribute('aria-expanded', 'false')
+  document.body.appendChild(trigger)
+
+  let hasApiKey = false
+  let mask: HTMLDivElement | null = null
+
+  const renderTrigger = (): void => {
+    const user = readUser()
+    const avatarHtml = user
+      ? `<span class="acc-avatar is-in">${esc(user.name.slice(0, 1).toUpperCase())}</span>`
+      : '<span class="acc-avatar"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.2c.9-2.2 2.7-3.2 5-3.2s4.1 1 5 3.2"/></svg></span>'
+    const label = user ? esc(user.name) : '登录'
+    trigger.innerHTML = `${avatarHtml}<span class="acc-trigger-label">${label}</span><span class="acc-trigger-dot${hasApiKey ? ' is-on' : ''}"></span>`
+  }
+
+  const syncKeyStatus = async (): Promise<void> => {
+    try {
+      const info = await window.costudy?.settingsGet?.()
+      hasApiKey = Boolean(info?.hasKey)
+    } catch {
+      hasApiKey = false
+    }
+    renderTrigger()
+    const dot = mask?.querySelector<HTMLElement>('[data-acc-api-dot]')
+    const stateText = mask?.querySelector<HTMLElement>('[data-acc-api-state]')
+    if (dot) dot.classList.toggle('is-on', hasApiKey)
+    if (stateText) stateText.textContent = hasApiKey ? '已配置' : '未配置'
+  }
+
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') closeMenu()
+  }
+
+  const closeMenu = (): void => {
+    if (!mask) return
+    mask.remove()
+    mask = null
+    trigger.setAttribute('aria-expanded', 'false')
+    document.removeEventListener('keydown', onKey)
+  }
+
+  const renderPanel = (): void => {
+    if (!mask) return
+    const user = readUser()
+    const authHtml = user
+      ? `
+      <div class="acc-user-row">
+        <span class="acc-user-avatar">${esc(user.name.slice(0, 1).toUpperCase())}</span>
+        <div class="acc-user-meta">
+          <div class="acc-user-name">${esc(user.name)}</div>
+          <div class="acc-user-sub">已登录 · 本地账号</div>
+        </div>
+        <button type="button" class="acc-logout" data-acc-logout>退出</button>
+      </div>`
+      : `
+      <div class="acc-login-head">
+        <span class="acc-login-title">登录账号</span>
+        <span class="acc-login-tag">本地保存</span>
+      </div>
+      <form class="acc-login-form" data-acc-form>
+        <input class="acc-input" type="text" data-acc-name placeholder="输入账号或昵称（如：阿明）" maxlength="24" autocomplete="off" />
+        <button type="submit" class="acc-submit">登录</button>
+      </form>`
+
+    const panel = mask.querySelector<HTMLElement>('.acc-panel')
+    if (!panel) return
+    panel.innerHTML = `
+      <div class="acc-auth">${authHtml}</div>
+      <div class="acc-sec-label">账号与配置</div>
+      <div class="acc-list">
+        <button type="button" class="acc-item" data-acc-act="api">
+          <span class="acc-item-ico"><span class="acc-api-dot${hasApiKey ? ' is-on' : ''}" data-acc-api-dot></span></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">API Key</span>
+            <span class="acc-item-desc">配置模型接口密钥</span>
+          </span>
+          <span class="acc-item-badge" data-acc-api-state>${hasApiKey ? '已配置' : '未配置'}</span>
+          <span class="acc-item-arr">→</span>
+        </button>
+        <button type="button" class="acc-item" data-acc-act="profile">
+          <span class="acc-item-ico acc-ico-blue"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13c1-2.1 2.7-3 5-3s4 .9 5 3"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">学习者画像</span>
+            <span class="acc-item-desc">查看学习进度、薄弱点与档案</span>
+          </span>
+          <span class="acc-item-arr">→</span>
+        </button>
+        <button type="button" class="acc-item" data-acc-act="models">
+          <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6 6h4v4H6z"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">模型</span>
+            <span class="acc-item-desc">切换与管理多模型配置</span>
+          </span>
+          <span class="acc-item-arr">→</span>
+        </button>
+        <button type="button" class="acc-item" data-acc-act="voice">
+          <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5.8" y="2" width="4.4" height="7.2" rx="2.2"/><path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3V14.5"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">语音</span>
+            <span class="acc-item-desc">配置朗读（TTS）与语音输入</span>
+          </span>
+          <span class="acc-item-arr">→</span>
+        </button>
+      </div>`
+
+    panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {
+      ev.preventDefault()
+      const input = panel.querySelector<HTMLInputElement>('[data-acc-name]')
+      const name = input?.value?.trim() ?? ''
+      if (!name) {
+        input?.focus()
+        window.__toast?.('请先输入账号或昵称')
+        return
+      }
+      writeUser({ name, at: Date.now() })
+      renderTrigger()
+      renderPanel()
+      window.__toast?.('欢迎回来，' + name)
+    })
+
+    panel.querySelector('[data-acc-logout]')?.addEventListener('click', () => {
+      writeUser(null)
+      renderTrigger()
+      renderPanel()
+      window.__toast?.('已退出登录')
+    })
+
+    panel.querySelectorAll<HTMLButtonElement>('[data-acc-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.accAct
+        closeMenu()
+        if (act === 'api') void openSettings()
+        else if (act === 'profile') void openOverview()
+        else if (act === 'models') void openModelsPanel()
+        else if (act === 'voice') void openVoiceSettings()
+      })
+    })
+  }
+
+  const openMenu = (): void => {
+    if (mask) {
+      closeMenu()
+      return
+    }
+    mask = document.createElement('div')
+    mask.className = 'acc-mask'
+    mask.innerHTML = '<div class="acc-panel" role="dialog" aria-label="账号与配置"></div>'
+    mask.addEventListener('click', (ev) => {
+      if (ev.target === mask) closeMenu()
+    })
+    document.body.appendChild(mask)
+    trigger.setAttribute('aria-expanded', 'true')
+    document.addEventListener('keydown', onKey)
+    renderPanel()
+    void syncKeyStatus()
+  }
+
+  trigger.addEventListener('click', openMenu)
+  renderTrigger()
+  void syncKeyStatus()
+}

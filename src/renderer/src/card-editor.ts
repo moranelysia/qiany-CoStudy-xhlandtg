@@ -14,7 +14,7 @@
  * 避免同一个字段有两个真相。
  */
 import { readStudioRolePatch } from './studio-role'
-import { syncCardsToRail, syncDimsFromCard, syncIdentityInputs } from './cards-ui'
+import { syncCardsToRail, syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
 
 export interface CardDetailLike {
   id: string
@@ -174,11 +174,21 @@ export async function mountCardEditor(): Promise<boolean> {
       </label>
       ${field('性格特质', 'personality', card?.personality ?? '', '写行为倾向，别堆形容词')}
       ${field('来历 / 背景', 'description', card?.description ?? '')}
-      ${field('情境', 'scenario', card?.scenario ?? '')}
-      ${field('说话风格', 'style', card?.style ?? '')}
-      ${field('伴学守则', 'rules', card?.rules ?? '')}
-      ${field('在场的样子', 'behavior', card?.behavior ?? '')}
       ${field('开场白', 'opening', card?.opening ?? '')}
+    </div>
+    <div class="ce-adv" data-ce-adv>
+      <button type="button" class="ce-adv-toggle" data-ce-adv-toggle aria-expanded="false">
+        <span class="ce-adv-title"><strong data-ce-adv-label>展开高级设定</strong><span class="ce-adv-sep">·</span><span class="ce-adv-desc">情境 / 说话风格 / 伴学守则 / 在场的样子</span></span>
+        <svg class="ce-adv-chev" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+      </button>
+      <div class="ce-adv-body">
+        <div class="ce-grid ce-adv-grid">
+          ${field('情境', 'scenario', card?.scenario ?? '')}
+          ${field('说话风格', 'style', card?.style ?? '')}
+          ${field('伴学守则', 'rules', card?.rules ?? '')}
+          ${field('在场的样子', 'behavior', card?.behavior ?? '')}
+        </div>
+      </div>
     </div>
     <div class="ce-status" data-ce-status aria-live="polite"></div>
   `
@@ -238,6 +248,38 @@ export async function mountCardEditor(): Promise<boolean> {
     section.querySelectorAll<HTMLTextAreaElement>('textarea[data-ce]').forEach(autoSizeTextarea)
   })
 
+  const advBox = section.querySelector<HTMLElement>('[data-ce-adv]')
+  const advToggle = section.querySelector<HTMLButtonElement>('[data-ce-adv-toggle]')
+  const advLabel = section.querySelector<HTMLElement>('[data-ce-adv-label]')
+  if (advBox && advToggle) {
+    const applyAdv = (open: boolean): void => {
+      advBox.classList.toggle('is-open', open)
+      advToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+      if (advLabel) advLabel.textContent = open ? '收起高级设定' : '展开高级设定'
+      if (open) {
+        window.requestAnimationFrame(() => {
+          advBox.querySelectorAll<HTMLTextAreaElement>('textarea[data-ce]').forEach(autoSizeTextarea)
+        })
+      }
+    }
+    let initOpen = false
+    try {
+      initOpen = window.localStorage.getItem('costudy:ce-adv-open') === '1'
+    } catch {
+      /* ignore */
+    }
+    applyAdv(initOpen)
+    advToggle.addEventListener('click', () => {
+      const next = !advBox.classList.contains('is-open')
+      try {
+        window.localStorage.setItem('costudy:ce-adv-open', next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      applyAdv(next)
+    })
+  }
+
   const refresh = async (): Promise<void> => {
     if (window.costudy?.rolePromptPreview) {
       await syncCardsToRail()
@@ -247,22 +289,12 @@ export async function mountCardEditor(): Promise<boolean> {
       await mountCardEditor()
       return
     }
-    const next = await cards.list()
-    const active = (next.find((c) => c.isActive) ?? next[0])?.id ?? ''
-    const fresh = active ? await cards.get(active) : null
-    // 名字/称呼走「身份」面板原有的输入框，这里一并同步
-    const nameInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
-    const nickInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="nickname"]')
-    if (fresh && nameInput) {
-      nameInput.value = fresh.name
-      nameInput.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    if (fresh && nickInput) {
-      nickInput.value = fresh.address
-      nickInput.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    // 重挂编辑器（字段要跟着换卡）
+    await syncCardsToRail()
+    await syncIdentityInputs()
+    await syncDimsFromCard()
+    await syncPreviewReplyName()
     section.remove()
+    window.dispatchEvent(new CustomEvent('costudy:card-changed'))
     await mountCardEditor()
   }
 

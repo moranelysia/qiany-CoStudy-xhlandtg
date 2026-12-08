@@ -184,6 +184,7 @@ export async function syncCardsToRail(): Promise<boolean> {
       // 必须掐住，否则会冒泡到角色行，把"删除"当成"切换角色"
       ev.preventDefault()
       ev.stopPropagation()
+      ev.stopImmediatePropagation()
       const id = el.dataset.cardDel ?? ''
       if (!id) return
 
@@ -193,7 +194,7 @@ export async function syncCardsToRail(): Promise<boolean> {
         el.classList.add('is-armed')
         el.textContent = '删?'
         window.clearTimeout(armedTimer)
-        armedTimer = window.setTimeout(() => disarmAll(), 3000)
+        armedTimer = window.setTimeout(() => disarmAll(), 4000)
         return
       }
 
@@ -210,6 +211,9 @@ export async function syncCardsToRail(): Promise<boolean> {
         }
         // 主进程会把当前卡指针挪到剩下第一张，重画一次让列表和编辑器跟上
         await syncCardsToRail()
+        await syncIdentityInputs()
+        await syncDimsFromCard()
+        await syncPreviewReplyName()
         window.dispatchEvent(new CustomEvent('costudy:card-changed'))
         window.__toast?.('已删除「' + rowName + '」')
       })()
@@ -217,7 +221,8 @@ export async function syncCardsToRail(): Promise<boolean> {
   })
 
   rail.querySelectorAll<HTMLElement>('[data-card]').forEach((el) => {
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest('[data-card-del]')) return
       const id = el.dataset.card ?? ''
       if (!id) return
       void (async () => {

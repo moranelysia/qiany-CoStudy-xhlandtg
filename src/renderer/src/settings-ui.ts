@@ -375,30 +375,21 @@ export function installSettingsEntry(): void {
   ensureStyle()
 
   const paint = (): void => {
-    const footer = document.querySelector<HTMLElement>('.v-studio .footer-bar')
-    if (!footer) return
-    if (footer.querySelector('.set-entry-btn')) return
+    const foot = document.querySelector<HTMLElement>('.v-studio .rail-foot')
+    if (!foot) return
+    if (foot.querySelector('.set-entry-btn')) return
 
-    const goLearn = footer.querySelector('[data-golearn]')
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'set-entry-btn'
+    btn.dataset.apiEntry = ''
     btn.title = '配置模型 API Key'
     btn.innerHTML = '<span class="set-entry-dot"></span>API Key'
 
     btn.addEventListener('click', () => void openSettings())
-    // 按需求调换顺序：API Key 放到「去学习」左边。
-    // 顺带做成一组 —— footer 在窄栏里会换行，不绑成一团的话两个按钮会被拆到两行去。
-    const goLearn2 = goLearn
-    if (goLearn2?.parentElement === footer) {
-      const pair = document.createElement('span')
-      pair.className = 'footer-pair'
-      footer.insertBefore(pair, goLearn2)
-      pair.appendChild(btn)
-      pair.appendChild(goLearn2)
-    } else {
-      footer.appendChild(btn)
-    }
+    const prof = foot.querySelector('[data-profile]')
+    if (prof) foot.insertBefore(btn, prof)
+    else foot.appendChild(btn)
 
     // 顺手把状态点刷成真实的"配没配"
     void (async () => {

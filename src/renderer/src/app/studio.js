@@ -418,7 +418,6 @@ function renderEditor(root) {
     <aside class="rail">
       <div class="rail-head">
         <span class="rail-title">我的角色</span>
-        <button class="btn ghost" style="height:26px;padding:0 8px;font-size:12px" data-new>+ 新建</button>
       </div>
       <div data-cards></div>
       <div class="rail-foot">
@@ -516,10 +515,6 @@ function renderEditor(root) {
       </div>` : ''}
 
       <div class="prev-compiled">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-          <span class="small" style="font-weight:600">编译后的提示词</span>
-          <button class="btn ghost" style="height:24px;padding:0 8px;font-size:11px" data-recompile>重新编译</button>
-        </div>
         <div class="compiled-text" data-compiled></div>
       </div>
 
@@ -791,7 +786,7 @@ function renderEditor(root) {
     window.__toast?.('「' + state.name + '」已保存');
   });
 
-  root.querySelector('[data-recompile]').addEventListener('click', refreshPreview);
+  root.querySelector('[data-recompile]')?.addEventListener('click', refreshPreview);
   if (web) {
     root.querySelector('[data-studio-settings]').addEventListener('click', () => void openSettings());
     root.querySelectorAll('[data-studio-jump]').forEach((button) => {
@@ -830,7 +825,7 @@ function renderEditor(root) {
     });
   }
   root.querySelector('[data-ai]')?.addEventListener('click', () => window.__toast?.('AI 写卡：给三个关键词就能生成整张卡'));
-  root.querySelector('[data-new]').addEventListener('click', () => window.__toast?.('新建角色卡'));
+  root.querySelector('[data-new]')?.addEventListener('click', () => window.__toast?.('新建角色卡'));
   root.querySelector('[data-discard]')?.addEventListener('click', () => window.__toast?.('已放弃本次修改'));
   root.querySelector('[data-golearn]').addEventListener('click', () => {
     state.view = 'learn';

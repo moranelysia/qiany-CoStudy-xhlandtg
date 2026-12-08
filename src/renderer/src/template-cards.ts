@@ -83,7 +83,8 @@ export function installTemplateCards(): void {
     (ev) => {
       const target = ev.target as HTMLElement | null
       if (!target) return
-      const item = target.closest('.v-studio .card-item')
+      if (target.closest('[data-card-del]')) return
+      const item = target.closest('.v-studio [data-templates] .card-item')
       if (!item) return
       // studio.js 前 3 个模板用 data-card（值也是模板 id），其余用 data-template；
       // 真实卡片的 data-card 是 role-xxx，按 id 区分，别误伤

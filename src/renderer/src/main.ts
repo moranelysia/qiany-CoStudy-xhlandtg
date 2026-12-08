@@ -1,5 +1,6 @@
 import { installInteractions } from './interactions'
 import { installSettingsEntry } from './settings-ui'
+import { installAccountEntry } from './account-ui'
 import { openOverview } from './overview'
 import { showOnboarding } from './onboarding'
 import { installPolishEntry } from './polish-ui'
@@ -20,29 +21,11 @@ import { installModePill } from './mode-ui'
 import { installChartZoom } from './chart-zoom'
 import { mountPlugins } from './plugins-ui'
 import { syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
-// 入口：把界面装进 Electron 渲染进程
-// 样式顺序必须和原型一致，否则透明会失效：
-//   tokens     设计变量 + 基础组件
-//   liquid-glass 玻璃材质（注意它里面有 body { background: var(--ground) }，会把外壳涂白）
-//   transparent  外壳透明 + 背景层（必须排在 liquid-glass 之后才能覆盖掉那层白）
-//   gradient-type 标题渐变
-//   panel-gradient 面板渐变与玻璃光晕
-//   liquid-input  文字框的液态玻璃
-//   squircle      连续曲率圆角 + 去白边（必须最后，它会覆盖前面的圆角与边框）
+// 样式入口：tokens（基础设计变量与控件） + window-controls（自绘窗口按钮）
+// + minimal-redesign（方案 B 冷钛极简、全宽双白卡、纯胶囊滑条、全局登录菜单与切屏零闪烁规则）
 import './styles/tokens.css'
-import './styles/liquid-glass.css'
-import './styles/transparent.css'
-import './styles/gradient-type.css'
-import './styles/panel-gradient.css'
-import './styles/liquid-input.css'
-import './styles/squircle.css'
-import './styles/studio-rail.css'
 import './styles/window-controls.css'
-// 纯白面板：必须排在 squircle 之后 —— 它要把玻璃渐变/高光/背景图整层清成白色
-import './styles/white-surface.css'
-// 首页胶囊（灵动岛左侧）：是全局层级的东西，不能写进变体样式里 ——
-// 变体样式在切换时会被整批清掉，胶囊会瞬间变成裸按钮。
-import './styles/home.css'
+import './styles/minimal-redesign.css'
 
 // 原型是纯 JS 模块，这里按值导入；类型交给 allowJs，不做 checkJs
 import { mount as mountStudio } from './app/studio.js'
@@ -478,6 +461,7 @@ function boot(): void {
 
   ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = () => void openOverview()
   installSettingsEntry()
+  installAccountEntry()
   installPolishEntry()
   installProfileEntry()
   installM3Entry()

@@ -1,0 +1,1849 @@
+/* ==========================================================
+   纯净画布、基础控件与顶部胶囊（无旧版液态玻璃/彩虹/水滴色散残留）
+   关键：使用 :is(#stage, .page-ghost) 同步覆盖切屏退场幽灵层，彻底杜绝闪现旧版界面
+   ========================================================== */
+
+html,
+body {
+  background-color: #ffffff;
+}
+#stage,
+.app {
+  background: transparent;
+}
+
+/* 顶部透明栏与滚动细边 */
+:is(#stage, .page-ghost) .nav {
+  background: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  box-shadow: none;
+}
+:is(#stage, .page-ghost) .nav[data-scrolled] {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom-color: #e2e7ee;
+}
+
+/* 顶部悬浮胶囊（保持原位置与 JS 驱动高亮，材质干净克制） */
+.proto-picker-highlight {
+  transition: none !important;
+}
+.proto-picker {
+  top: calc(var(--titlebar-overlay, 42px) + 8px);
+  bottom: auto;
+  padding: 4px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  background: #f1f4f8;
+  border: 1px solid #e2e7ee;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.proto-picker-item {
+  height: 32px;
+  padding: 0 14px;
+  color: #475569;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.proto-picker-item:hover {
+  color: #0f172a;
+}
+.proto-picker-item[data-active] {
+  color: #0f172a;
+  font-weight: 600;
+}
+.proto-picker-highlight {
+  height: 32px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.proto-picker-divider {
+  background: #cbd5e1;
+}
+.proto-picker-status {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 320px;
+  opacity: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  padding-left: 12px;
+  padding-right: 10px;
+}
+.proto-picker-status-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #2563eb;
+  letter-spacing: 0.01em;
+}
+.proto-picker-status-sub {
+  max-width: 0;
+  opacity: 0;
+  padding-left: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+  letter-spacing: 0.01em;
+}
+.proto-picker[data-expanded] .proto-picker-status-sub {
+  max-width: 200px;
+  opacity: 1;
+  padding-left: 2px;
+}
+
+.home-pill {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid #e2e7ee;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #f1f4f8;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out;
+  -webkit-app-region: no-drag;
+}
+.home-pill:hover {
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+.home-pill:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.home-pill[data-active] {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  border-color: #cbd5e1;
+}
+@media (max-width: 980px) {
+  .home-pill {
+    font-size: 12.5px;
+    padding: 0 11px;
+  }
+}
+
+/* 通用 DOM 滑条与进度条（干净极简，无拟物冰块） */
+.bar,
+.v-wiz .bar,
+.v-comp .bar,
+.v-studio .bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e7ee;
+  overflow: hidden;
+}
+.bar > i,
+.v-wiz .bar > i,
+.v-comp .bar > i,
+.v-studio .bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #2563eb;
+  transition: width var(--dur-modal) var(--ease-out);
+}
+.ice-range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  margin-top: 3px;
+}
+.ice-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background: #edf1f7;
+  overflow: hidden;
+  transition: background-color 140ms ease;
+}
+.ice-range:hover .ice-track {
+  background: #e5ebf4;
+}
+.ice-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6b7c93 0%, #4b5b70 100%);
+  transition: filter 140ms ease;
+}
+.ice-range:hover .ice-fill {
+  filter: brightness(0.94);
+}
+.ice-thumb {
+  display: none;
+}
+.ice-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 3;
+}
+
+/* 学段 6 项换行兼容 */
+.v-studio [data-stage] .segmented-item {
+  padding: 5px 9px;
+  font-size: var(--fs-caption);
+}
+.v-studio [data-stage] .segmented {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 2px;
+}
+
+/* ---------- 方案 B · 冷钛精密全局配色统一（同时覆盖 #stage 与 .page-ghost 退场层） ---------- */
+:is(#stage, .page-ghost) h1,
+:is(#stage, .page-ghost) h2,
+:is(#stage, .page-ghost) h3,
+:is(#stage, .page-ghost) .hero-title,
+:is(#stage, .page-ghost) .v-home .hm-title,
+:is(#stage, .page-ghost) .v-plugins .pl-title,
+:is(#stage, .page-ghost) .v-comp .learn-top h1 {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  color: #0f172a;
+  text-shadow: none;
+}
+
+:is(#stage, .page-ghost) .btn.primary,
+:is(#stage, .page-ghost) .v-home .hm-cta,
+:is(#stage, .page-ghost) .v-comp .dock-btn.send {
+  background: #2563eb;
+  background-image: none;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+@media (hover: hover) {
+  :is(#stage, .page-ghost) .btn.primary:hover,
+  :is(#stage, .page-ghost) .v-home .hm-cta:hover,
+  :is(#stage, .page-ghost) .v-comp .dock-btn.send:hover {
+    background: #1d4ed8;
+  }
+}
+
+/* 首页 / 伴学纯白面板与冷钛边框 */
+:is(#stage, .page-ghost) .v-home .hm-card,
+:is(#stage, .page-ghost) .v-home .hm-stat,
+:is(#stage, .page-ghost) .v-home .hm-bottom > .hm-card,
+:is(#stage, .page-ghost) .v-comp .dock,
+:is(#stage, .page-ghost) .v-comp .gen,
+:is(#stage, .page-ghost) .v-wiz .steps {
+  background: #ffffff;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid #e2e7ee;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:is(#stage, .page-ghost) .v-home .hm-card::before,
+:is(#stage, .page-ghost) .v-home .hm-card::after,
+:is(#stage, .page-ghost) .v-home .hm-stat::before,
+:is(#stage, .page-ghost) .v-home .hm-stat::after {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-home .hm-stat-v,
+:is(#stage, .page-ghost) .v-home .hm-card-t,
+:is(#stage, .page-ghost) .v-home .hm-plan-goal {
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-home .hm-stat-k,
+:is(#stage, .page-ghost) .v-home .hm-plan-k,
+:is(#stage, .page-ghost) .v-home .hm-plan-d,
+:is(#stage, .page-ghost) .v-home .hm-progress-n {
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-home .hm-progress {
+  background: #e2e7ee;
+}
+
+/* 插件页冷钛配色 */
+:is(#stage, .page-ghost) .v-plugins .pl-switch[data-on] {
+  background: #16a34a;
+}
+:is(#stage, .page-ghost) .v-plugins .pl-row {
+  border-top-color: #e2e7ee;
+}
+:is(#stage, .page-ghost) .v-plugins .pl-name {
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-plugins .pl-desc,
+:is(#stage, .page-ghost) .v-plugins .pl-sub,
+:is(#stage, .page-ghost) .v-plugins .pl-group-title {
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-plugins .mode-bar {
+  border-color: #e2e7ee;
+  background: #f1f4f8;
+}
+:is(#stage, .page-ghost) .v-plugins .mode-seg {
+  background: #e2e7ee;
+}
+
+/* 伴学页冷钛配色 */
+:is(#stage, .page-ghost) .v-comp .goal-mini {
+  background: #eff6ff;
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-comp .goal-mini strong,
+:is(#stage, .page-ghost) .v-comp .goal-mini b,
+:is(#stage, .page-ghost) .v-comp .learn-top .btn.ghost {
+  color: #2563eb;
+}
+:is(#stage, .page-ghost) .v-comp .dock .input,
+:is(#stage, .page-ghost) .v-comp .dock .input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(#stage, .page-ghost) .set-entry-dot {
+  background: #16a34a;
+}
+
+/* ==========================================================
+   角色工坊（.v-studio.studio-editor）全屏极简双栏 + 方案 B 冷钛精密
+   使用 :is(#stage, .page-ghost) 确保切屏进出全程零闪烁、零旧版残影
+   ========================================================== */
+
+body:has(#stage .v-studio.studio-editor) {
+  background-color: #f6f8fb;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor {
+  max-width: none;
+  width: 100%;
+  min-height: calc(100vh - var(--titlebar-overlay, 42px));
+  background: #f6f8fb;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
+  row-gap: 0;
+  align-items: start;
+  padding: 6px clamp(24px, 2.5vw, 44px) 28px;
+}
+
+/* 顶部第 1 行左：单行主标题（放大加粗） */
+:is(#stage, .page-ghost) .v-studio.studio-editor .hero {
+  grid-column: 1 / -1;
+  padding: 2px 0 10px 0;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .hero-title {
+  font-size: 29px;
+  line-height: 1.24;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .hero-title br {
+  display: none;
+}
+
+/* 顶部第 2 行：左「我的角色 + 胶囊 + 新建」｜ 右「模板起步白底胶囊」；第 1 行右「画像 | 模型 语音」 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail {
+  grid-column: 1 / -1;
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 4px 0 16px;
+  margin-bottom: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail-head {
+  display: contents;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail .rail-title {
+  order: 1;
+  margin: 0 3px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] {
+  order: 2;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item {
+  width: auto;
+  height: 42px;
+  padding: 0 17px;
+  gap: 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid transparent;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item:hover {
+  background: #e7eef6;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item.is-on {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08), 0 1px 1px rgba(15, 23, 42, 0.04);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item.is-on::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3b82f6;
+  flex: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item .avatar,
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item .card-line {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-name {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: #334155;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item.is-on .card-name {
+  color: #09090b;
+  font-weight: 700;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item .card-del {
+  color: #94a3b8;
+  opacity: 0.65;
+  cursor: pointer;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item:hover .card-del {
+  opacity: 1;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item .card-del:hover,
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item.is-on .card-del:hover {
+  background: #fef2f2;
+  color: #dc2626;
+  opacity: 1;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item .card-del.is-armed,
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-cards] .card-item.is-on .card-del.is-armed {
+  width: auto;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  opacity: 1;
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot {
+  order: 4;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot > p {
+  margin: 0 !important;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot > [data-templates] {
+  display: inline-flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px !important;
+  padding: 4px 7px;
+  background: #ffffff;
+  border: 1px solid #e6ecf2;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-item {
+  width: auto;
+  padding: 6px 11px !important;
+  border-radius: 8px;
+  background: transparent;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-item:hover {
+  background: #f1f5f9;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-name {
+  font-size: 15.5px !important;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+/* 右上角四个重复入口已统一收拢至全局左上角「登录」菜单内，此处隐藏 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot > button {
+  display: none !important;
+}
+
+/* 左栏编辑区：两张纯净白底微浮大卡（上卡：身份+角色卡｜下卡：性格维度+教学取向） */
+:is(#stage, .page-ghost) .v-studio.studio-editor main {
+  min-height: 0;
+  padding: 0;
+  border-right: 0;
+  display: flex;
+  flex-direction: column;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card {
+  background: #ffffff;
+  border: 1px solid #e6ecf2;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 20px 24px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card:nth-child(1) {
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  padding: 20px 24px 18px;
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.06);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card:nth-child(2) {
+  margin-top: 0;
+  border-top: 1px solid #eef2f6;
+  border-radius: 0 0 16px 16px;
+  padding: 18px 24px 20px;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.07);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card:nth-child(3) {
+  margin-top: 16px;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  padding: 18px 24px 16px;
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.06);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card:nth-child(3)[data-params-collapsed] {
+  border-bottom: 1px solid #e6ecf2;
+  border-radius: 16px;
+  padding-bottom: 18px;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.07);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor main > section.panel.card:nth-child(4) {
+  margin-top: 0;
+  border-top: 1px solid #eef2f6;
+  border-radius: 0 0 16px 16px;
+  padding: 16px 24px 20px;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.07);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .panel-head {
+  padding-top: 0;
+  margin-bottom: 13px;
+  gap: 12px;
+}
+/* 极简纯黑加粗板块标题（22px 醒目大方） */
+:is(#stage, .page-ghost) .v-studio.studio-editor .panel-name,
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-title,
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-compiled > div > span.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 22px !important;
+  font-weight: 800 !important;
+  line-height: 1.26;
+  letter-spacing: -0.022em;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .panel-name::before,
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-title::before,
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-compiled > div > span.small::before {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .panel-head > .small.muted,
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-head > .small.muted {
+  font-size: 15px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+/* 01 身份 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields {
+  grid-template-columns: 1fr 1fr 1.25fr !important;
+  gap: 16px 22px !important;
+  margin-top: 0 !important;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields label > .small.muted {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields > div {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields > div > .small.muted {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields > div > [data-stage] {
+  margin-top: 0 !important;
+}
+
+/* 白卡内的轻雾细边输入框（放大至 17.5px，宽屏阅读极其舒展） */
+:is(#stage, .page-ghost) .v-studio.studio-editor .input,
+:is(#stage, .page-ghost) .v-studio.studio-editor .textarea,
+:is(#stage, .page-ghost) .v-studio.studio-editor select.input,
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-row textarea {
+  background: #f9fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: none;
+  color: #0f172a;
+  font-size: 17.5px;
+  font-weight: 500;
+  line-height: 1.56;
+  padding: 10px 15px;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .input:hover,
+:is(#stage, .page-ghost) .v-studio.studio-editor select.input:hover,
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-row textarea:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .input:focus,
+:is(#stage, .page-ghost) .v-studio.studio-editor .textarea:focus,
+:is(#stage, .page-ghost) .v-studio.studio-editor select.input:focus,
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-row textarea:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+/* 分段控件（浅灰底槽 + 浮起纯白细边选中框） */
+:is(#stage, .page-ghost) .v-studio.studio-editor .segmented {
+  background: #f1f5f9;
+  border: 1px solid #e6ecf4;
+  border-radius: 11px;
+  padding: 3px;
+  gap: 3px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .segmented-item {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .segmented-item:hover {
+  background: rgba(255, 255, 255, 0.55);
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .segmented-item.is-on {
+  background: #ffffff;
+  color: #09090b;
+  font-weight: 700;
+  border-color: #d8e1ec;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09), 0 1px 1px rgba(15, 23, 42, 0.04);
+}
+
+/* 02 角色卡 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="new"] { order: 1; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="dup"] { order: 2; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="import"] { order: 3; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="export"] { order: 4; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="del"] { order: 5; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="save"] { order: 6; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm {
+  height: 36px;
+  padding: 0 11px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  color: #475569;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm:hover {
+  background: #f1f4f8;
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm[data-ce-act="del"] {
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm[data-ce-act="del"]:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm.primary {
+  height: 38px;
+  padding: 0 20px;
+  margin-left: 4px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 700;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm.primary:hover {
+  background: #1d4ed8;
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 22px;
+  margin-top: 2px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-row > span {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 6px;
+}
+/* 核心 4 项：第 1 行 适龄 | 开场白，第 2 行 性格特质 | 来历/背景 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(1) { order: 1; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(4) { order: 2; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(2) { order: 3; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(3) { order: 4; }
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-row textarea {
+  min-height: 60px;
+  font-size: 17.5px;
+  font-weight: 500;
+  line-height: 1.56;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(1) select.input {
+  height: 46px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(4) textarea {
+  min-height: 46px;
+  height: 46px !important;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(2) textarea,
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(3) textarea {
+  height: 76px;
+}
+
+/* 角色卡「展开高级设定」简约折叠条 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv {
+  margin-top: 15px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-toggle {
+  width: 100%;
+  height: 52px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  color: #0f172a;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-toggle:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv.is-open .ce-adv-toggle {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-title {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-title strong {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-sep {
+  color: #94a3b8;
+  font-weight: 600;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-desc {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-chev {
+  flex: none;
+  color: #64748b;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-toggle:hover .ce-adv-chev {
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv.is-open .ce-adv-chev {
+  transform: rotate(180deg);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-body {
+  display: none;
+  padding-top: 16px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv.is-open .ce-adv-body {
+  display: block;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-adv-grid > .ce-row textarea {
+  min-height: 52px;
+  height: 56px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-expand {
+  margin-top: 4px;
+  background: transparent;
+  color: #2563eb;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0 4px;
+  height: 26px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ce-status {
+  margin-top: 10px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+/* 03 性格维度 + 折叠控制 */
+:is(#stage, .page-ghost) .v-studio.studio-editor section.panel[data-params-collapsed] .dims {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor section.panel[data-params-collapsed]::after {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor section.panel:has([data-dims])[data-params-collapsed] + section.panel {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor [data-neutral],
+:is(#stage, .page-ghost) .v-studio.studio-editor [data-params-toggle] {
+  background: transparent;
+  border: 0;
+  color: #334155;
+  font-size: 16px !important;
+  font-weight: 600;
+  padding: 2px 10px !important;
+  height: 36px !important;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor [data-neutral]:hover,
+:is(#stage, .page-ghost) .v-studio.studio-editor [data-params-toggle]:hover {
+  color: #09090b;
+  background: #f1f4f8;
+  border-radius: 8px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 30px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .dim {
+  padding: 4px 0;
+  border-top: 0;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .dim::before {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-wrap {
+  grid-column: auto;
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-wrap:has(.more-body.is-open) {
+  grid-column: 1 / -1;
+  align-items: stretch;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-btn {
+  height: 40px;
+  padding: 0 20px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 15.5px;
+  font-weight: 600;
+  width: fit-content;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-body {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 30px;
+  width: 100%;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-body.is-open {
+  margin-top: 16px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dim-head {
+  gap: 9px;
+  margin-bottom: 6px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dim-name,
+:is(#stage, .page-ghost) .v-studio.studio-editor .teach-label {
+  min-width: auto;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 700;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dim-poles {
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 500;
+  color: #64748b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dim-val {
+  min-width: 30px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dim-hint {
+  margin: 4px 0 0 0;
+  font-size: 14.5px;
+  color: #64748b;
+}
+
+/* 04 教学取向 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .teach-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 18px 26px;
+  align-items: start;
+  margin-top: 16px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .teach-grid > .dim {
+  grid-column: auto;
+  padding: 0;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .teach-line {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* 右栏预览与底部按钮整体隐藏（API Key 已独立移至顶部「学习者画像」左侧） */
+:is(#stage, .page-ghost) .v-studio.studio-editor > aside.preview {
+  display: none !important;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-tabs {
+  order: 0;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  background: #f1f5f9;
+  border: 1px solid #e6ecf4;
+  border-radius: 11px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-tab {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-tab:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.55);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-tab.is-on {
+  background: #ffffff;
+  color: #09090b;
+  font-weight: 700;
+  border-color: #d8e1ec;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 1px rgba(15, 23, 42, 0.04);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-head {
+  order: 1;
+  margin-bottom: 12px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-head .prev-title {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-wrap {
+  order: 2;
+  margin-bottom: 14px;
+  flex: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .bubble-ask {
+  background: #334155;
+  color: #ffffff;
+  border-radius: 14px 14px 4px 14px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.56;
+  padding: 12px 17px;
+  box-shadow: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .reply {
+  order: 3;
+  flex: none;
+  background: #ffffff;
+  border: 1px solid #e6ecf2;
+  border-radius: 6px 14px 14px 14px;
+  padding: 15px 17px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.72;
+  color: #0f172a;
+  min-height: 92px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .reply .reply-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #09090b;
+  margin-bottom: 6px;
+}
+/* 快捷测试面板：沉底贴合操作区上方，消除大块空洞 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-picker {
+  order: 4;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: auto 0 14px;
+  padding: 12px 14px;
+  gap: 8px;
+  background: #f9fafc;
+  border: 1px solid #e6ecf2;
+  border-radius: 12px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-picker::before {
+  content: "快捷测试";
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-chip {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 7px 12px;
+  color: #334155;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-chip:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .ask-chip.is-on {
+  background: #ffffff;
+  border-color: #94a3b8;
+  color: #09090b;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+  font-weight: 700;
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .prev-compiled {
+  order: 5;
+  flex: 1 1 0;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  margin-top: 0;
+  margin-bottom: 14px;
+  padding-top: 0;
+  border-top: 0;
+  overflow: hidden;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .compiled-text {
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 180px;
+  overflow-y: auto;
+  background: #f9fafc;
+  border: 1px solid #e6ecf2;
+  border-radius: 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.76;
+  color: #1e293b;
+  padding: 15px 17px;
+}
+
+/* 右栏标签页显隐控制 */
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="preview"] .prev-compiled {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="compiled"] .prev-head,
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="compiled"] .ask-wrap,
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="compiled"] .reply,
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="compiled"] .ask-picker,
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview[data-prev-tab="compiled"] .web-model-preview {
+  display: none;
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar {
+  order: 6;
+  flex: none;
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid #eef2f6;
+  gap: 8px;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar .grow {
+  display: none;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar .footer-pair {
+  display: contents;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar button {
+  order: 1;
+  flex: 1 1 auto;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  color: #334155;
+  justify-content: center;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar button:hover {
+  background: #f1f5f9;
+  color: #09090b;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar button[data-golearn] {
+  order: 2;
+  flex: 1 0 100%;
+  height: 46px;
+  border-radius: 10px;
+  background: #2563eb;
+  border: 0;
+  color: #ffffff;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .footer-bar button[data-golearn]:hover {
+  background: #1d4ed8;
+}
+
+@media (max-width: 1120px) {
+  :is(#stage, .page-ghost) .v-studio.studio-editor {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  :is(#stage, .page-ghost) .v-studio.studio-editor .studio-identity-fields,
+  :is(#stage, .page-ghost) .v-studio.studio-editor .dims,
+  :is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-body,
+  :is(#stage, .page-ghost) .v-studio.studio-editor .teach-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ==========================================================
+   自绘窗口按钮（最小化 / 关闭）
+   窗口是 frame:false，没有系统标题栏，这两个按钮只能自己画。
+   关闭按钮 hover 变红 —— 和 Windows 原生窗口的肌肉记忆一致。
+   ========================================================== */
+.win-btn {
+  -webkit-app-region: no-drag;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(58, 70, 86, 0.72);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.win-btn:hover {
+  background: rgba(120, 148, 178, 0.16);
+  color: #10151c;
+}
+
+.win-btn:active {
+  background: rgba(120, 148, 178, 0.24);
+}
+
+.win-btn.win-close:hover {
+  background: #e5484d;
+  color: #fff;
+}
+
+/* ---------- 无边框窗口的可拖拽区域 ---------- */
+/* 标题栏没了之后，用户没法移动窗口。这里把顶栏与学习界面的头部
+   声明为拖拽区，再把里面的交互控件排除掉。 */
+.nav,
+.v-comp .learn-top {
+  -webkit-app-region: drag;
+}
+
+.nav button,
+.nav input,
+.nav select,
+.nav .proto-picker,
+.v-comp .learn-top button,
+.proto-picker,
+.win-btn {
+  -webkit-app-region: no-drag;
+}
+/* ==========================================================
+   窗口控制条（右上角常驻）
+   做成 fixed 而不是挂进导航栏：学习界面没有 .nav，
+   挂导航栏的话那两屏就没有关闭按钮了。
+   ========================================================== */
+.winbar {
+  position: fixed;
+  top: 8px;
+  right: 10px;
+  z-index: 2147483646;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  box-shadow: 0 1px 3px rgba(92, 118, 152, 0.16);
+  -webkit-app-region: no-drag;
+}
+
+/* ==========================================================
+   整窗可拖动（2026-10-23）
+   窗口是 frame:false，没有系统标题栏。原来只声明了
+   .nav 与 .v-comp .learn-top 两处拖拽区 —— 结果「问答」那一屏
+   和几块面板完全没有可拖的地方，窗口挪不动。
+
+   做法：body 整体可拖，再把**需要点击/输入/选中文字**的元素
+   逐个排除（no-drag）。这样空白处、面板留白、栏间间隙都能拖，
+   而按钮、输入框、滑条、可选文字仍然正常。
+   ========================================================== */
+body {
+  -webkit-app-region: no-drag;
+}
+
+button,
+input,
+textarea,
+select,
+a,
+label,
+summary,
+[contenteditable],
+[data-winbar],
+.proto-picker,
+.win-btn,
+.thread,
+.msg,
+.bubble,
+.bubble-ask,
+.reply,
+.compiled-text,
+.learn-thread,
+.learn-bubble,
+.dock,
+.dim,
+.teach-grid,
+.ice-range,
+.ice-input,
+.switch,
+details,
+pre,
+code,
+kbd,
+::selection {
+  -webkit-app-region: no-drag;
+}
+
+/* 顶部 12px 拖拽条：保证任何界面都能挪窗口，且不覆盖可点内容 */
+.drag-strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 2147483647;
+  -webkit-app-region: drag;
+}
+
+body {
+  padding-top: var(--titlebar-overlay);
+  -webkit-app-region: no-drag;
+}
+
+/* 顶栏右侧给按钮留空 */
+.nav-inner {
+  padding-right: var(--titlebar-buttons);
+}
+
+/* 顶部 42px 是系统拖拽区：放一个透明层，避免内容伸进去 */
+.titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: var(--titlebar-buttons, 150px);
+  height: var(--titlebar-overlay, 42px);
+  z-index: 2147483646;
+  -webkit-app-region: drag;
+}
+
+
+/* ==========================================================
+   禁止选中非输入区文字
+   ----------------------------------------------------------
+   只有输入框里的文字能被选中。界面上的标题、面板文字、提示语
+   一律 user-select: none —— 拖动窗口时不会顺手把文字刷蓝，
+   也不会出现"选中了一半界面"的尴尬状态。
+
+   注意：输入框/textareas/可编辑区必须显式放开，
+   否则连打字时的选区都没有了。
+   ========================================================== */
+html,
+body,
+#stage,
+.app,
+.panel,
+.card,
+.rail,
+.preview,
+.nav,
+.hero,
+.thread,
+.msg,
+.bubble,
+.learn-thread,
+.learn-bubble,
+.compiled-text,
+.ov-panel,
+.dock,
+button,
+summary,
+details,
+span,
+p,
+h1,
+h2,
+h3,
+h4,
+li,
+label,
+div {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 真正能写字的地方放开 */
+input,
+textarea,
+select,
+option,
+[contenteditable="true"],
+[contenteditable=""],
+.ce-row input,
+.ce-row textarea,
+.dock input,
+.compiled-text[contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+
+/* ==========================================================
+   Motion 打磨（按 emil-design-eng 的规则）
+   ----------------------------------------------------------
+   1. 入场动画一律 @starting-style + ease-out，不用 keyframes
+      （keyframes 被打断会从 0 重来，transition 能平滑改道）
+   2. 起点绝不 scale(0) —— 现实里没有东西从"无"里长出来，用 0.96 + opacity
+   3. 时长压在 300ms 内；退出比进入快（系统响应要利落）
+   4. transform / opacity 之外的属性不做动画（不触发布局与重绘）
+   ========================================================== */
+
+/* 浮层：模态居中，按 skill 的例外条款保留 origin: center */
+.ov-mask {
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@starting-style {
+  .ov-mask { opacity: 0; }
+}
+
+.ov-panel {
+  opacity: 1;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    opacity 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@starting-style {
+  .ov-panel {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Toast：之前完全没有过渡，弹出/消失都是硬切 */
+#toasts .toast {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@starting-style {
+  #toasts .toast {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* 减少动效：保留透明度（帮助理解），去掉位移 */
+@media (prefers-reduced-motion: reduce) {
+  .ov-mask,
+  .ov-panel,
+  #toasts .toast {
+    transition-duration: 1ms;
+  }
+  @starting-style {
+    .ov-panel { transform: none; }
+    #toasts .toast { transform: none; }
+  }
+}
+
+
+/* ==========================================================
+   四大模块主标题 · 极简纯黑加粗（无多余角标）
+   - 仅作用于首页 / 角色工坊 / 插件 / 伴学四个模块大标题
+   - 纯正深黑 #09090B + 锐利 Noto Sans SC 粗体 + 紧凑负字距
+   ========================================================== */
+:is(#stage, .page-ghost) .v-home .hm-title,
+:is(#stage, .page-ghost) .v-studio.studio-editor .hero-title,
+:is(#stage, .page-ghost) .v-plugins .pl-title,
+:is(#stage, .page-ghost) .v-comp .learn-top h1 {
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-weight: 800;
+  color: #09090b;
+  letter-spacing: -0.03em;
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+:is(#stage, .page-ghost) .v-studio.studio-editor .hero-title {
+  font-size: clamp(42px, 2.95vw, 50px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.042em;
+  color: #09090b;
+  text-shadow: 0 3px 16px rgba(15, 23, 42, 0.08);
+}
+
+/* ==========================================================
+   全局左上角登录入口与账号/配置浮层（全四大模块常驻）
+   ========================================================== */
+.acc-trigger {
+  position: fixed;
+  top: 6px;
+  left: 18px;
+  z-index: 2147483647;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.acc-trigger:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.acc-trigger[aria-expanded="true"] {
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+.acc-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.acc-avatar.is-in {
+  background: #eff6ff;
+  color: #2563eb;
+}
+.acc-trigger-label {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-trigger-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  flex: none;
+}
+.acc-trigger-dot.is-on {
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16);
+}
+
+.acc-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background: rgba(15, 23, 42, 0.12);
+  -webkit-app-region: no-drag;
+  opacity: 1;
+  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@starting-style {
+  .acc-mask { opacity: 0; }
+}
+
+.acc-panel {
+  position: fixed;
+  top: 44px;
+  left: 18px;
+  width: 360px;
+  max-width: calc(100vw - 36px);
+  padding: 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.18), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  -webkit-app-region: no-drag;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transform-origin: top left;
+  transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@starting-style {
+  .acc-panel {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.acc-auth {
+  padding-bottom: 15px;
+  margin-bottom: 13px;
+  border-bottom: 1px solid #eef2f6;
+}
+.acc-login-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.acc-login-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #09090b;
+}
+.acc-login-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.acc-login-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.acc-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.acc-input:focus {
+  background: #ffffff;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+.acc-submit {
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.acc-submit:hover {
+  background: #1d4ed8;
+}
+
+.acc-user-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.acc-user-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  color: #2563eb;
+  font-size: 16px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.acc-user-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.acc-user-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #09090b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-user-sub {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+.acc-logout {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.acc-logout:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.acc-sec-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+.acc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.acc-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.acc-item:hover {
+  background: #f8fafc;
+  border-color: #e6ecf2;
+}
+.acc-item-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  color: #334155;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.acc-item-ico.acc-ico-blue {
+  background: #eff6ff;
+  color: #2563eb;
+}
+.acc-api-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+.acc-api-dot.is-on {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
+}
+.acc-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.acc-item-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #09090b;
+  line-height: 1.25;
+}
+.acc-item-desc {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #64748b;
+  margin-top: 2px;
+}
+.acc-item-badge {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.acc-item-arr {
+  flex: none;
+  font-size: 14px;
+  color: #94a3b8;
+  transition: transform 140ms ease, color 140ms ease;
+}
+.acc-item:hover .acc-item-arr {
+  color: #0f172a;
+  transform: translateX(2px);
+}
