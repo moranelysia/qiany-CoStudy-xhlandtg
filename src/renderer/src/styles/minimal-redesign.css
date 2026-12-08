@@ -254,8 +254,7 @@ body {
 
 /* 首页 / 伴学纯白面板与冷钛边框 */
 :is(#stage, .page-ghost) .v-home .hm-card,
-:is(#stage, .page-ghost) .v-home .hm-stat,
-:is(#stage, .page-ghost) .v-home .hm-bottom > .hm-card,
+:is(#stage, .page-ghost) .v-home .hm-stats,
 :is(#stage, .page-ghost) .v-comp .dock,
 :is(#stage, .page-ghost) .v-comp .gen,
 :is(#stage, .page-ghost) .v-wiz .steps {
@@ -268,6 +267,8 @@ body {
 }
 :is(#stage, .page-ghost) .v-home .hm-card::before,
 :is(#stage, .page-ghost) .v-home .hm-card::after,
+:is(#stage, .page-ghost) .v-home .hm-stats::before,
+:is(#stage, .page-ghost) .v-home .hm-stats::after,
 :is(#stage, .page-ghost) .v-home .hm-stat::before,
 :is(#stage, .page-ghost) .v-home .hm-stat::after {
   display: none;

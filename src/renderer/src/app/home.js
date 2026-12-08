@@ -18,287 +18,8 @@
 const CSS_ID = 'home-variant-style'
 
 const CSS = `
-.v-home { min-height: 100vh; box-sizing: border-box; padding: 92px 40px 44px; }
-/* 全局 tokens.css 里 .app 有 max-width: var(--content)（1440），会把首页卡住，
-   用户要求"放大到整个屏幕"，所以这里显式放开 —— 变体样式是后注入的，能压过 tokens.css */
+.v-home { min-height: 100vh; box-sizing: border-box; padding: 56px clamp(24px, 2.6vw, 44px) 28px; font-size: 15px; }
 .v-home.app { max-width: none; }
-/* 不设宽度上限：内容跟着窗口宽度铺开 */
-.hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 18px; }
-
-/* ---------- 大标语 ---------- */
-/* 一行话：「欢迎回来，{称呼}，今天也一起进步」—— 原来拆成"小欢迎语 + 大标题"两行，
-   用户要求直接并成这一句。右侧是待复习 chip + 开始学习。 */
-.hm-hero { display: grid; gap: 6px; padding: 2px 2px 4px; }
-.hm-hero-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.hm-hero-l { min-width: 0; }
-.hm-title {
-  margin: 0;
-  font-size: clamp(28px, 2.45vw, 52px);
-  line-height: 1.15; font-weight: 800; letter-spacing: -0.03em;
-  background-image: linear-gradient(96deg, #0a63c8 0%, #4a4bdc 42%, #7b3fe4 72%, #c43aa8 100%);
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent; color: #0a63c8;
-  width: fit-content; max-width: 100%;
-}
-.hm-hero-r { display: flex; align-items: center; gap: 10px; flex: none; padding-bottom: 4px; }
-.hm-chip {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 16px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
-  color: rgba(40, 52, 66, 0.86); background: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(92, 118, 152, 0.08);
-  cursor: pointer; border: 0; font-family: inherit;
-}
-.hm-chip svg { width: 15px; height: 15px; color: rgba(10, 122, 230, 0.9); }
-.hm-cta {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 12px 22px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 15px; font-weight: 650; color: #fff;
-  background: linear-gradient(180deg, #2f9bff, #0a7ae6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 10px 24px rgba(10, 122, 230, 0.3);
-}
-.hm-cta svg { width: 16px; height: 16px; }
-.hm-cta:active { transform: scale(0.98); }
-
-/* ---------- 四张指标卡 ----------
-   2026-11-02：这些是**指标**，不是按钮 —— 用户要求去掉点击交互。
-   所以标签从 <button> 换成 <div>，并去掉 cursor:pointer / hover / active 三件套。
-   （键盘 Tab 也不会再聚焦到它们身上，因为不再是可聚焦元素。） */
-.hm-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.hm-stat {
-  display: flex; align-items: center; gap: 14px;
-  padding: 16px 18px; border-radius: 20px;
-  background: rgba(255, 255, 255, 0.74);
-  border: 1px solid rgba(120, 148, 178, 0.14);
-  text-align: left; font: inherit; color: inherit;
-  cursor: default; user-select: none;
-}
-.hm-stat-i {
-  width: 46px; height: 46px; flex: none; border-radius: 14px; display: grid; place-items: center;
-  background: rgba(10, 132, 255, 0.12); color: #0a7ae6;
-}
-.hm-stat-i svg { width: 23px; height: 23px; }
-.hm-stat-i[data-tone='violet'] { background: rgba(96, 92, 235, 0.13); color: #5450db; }
-.hm-stat-i[data-tone='green'] { background: rgba(16, 168, 122, 0.13); color: #0f9c72; }
-.hm-stat-i[data-tone='orange'] { background: rgba(255, 149, 40, 0.15); color: #d9760d; }
-.hm-stat-k { display: block; font-size: 12.5px; color: rgba(58, 70, 86, 0.66); }
-.hm-stat-v {
-  display: block; margin-top: 3px;
-  font-size: 28px; font-weight: 750; letter-spacing: -0.03em; color: #10151c;
-  font-variant-numeric: tabular-nums; line-height: 1.15;
-}
-.hm-stat-v small { font-size: 12.5px; font-weight: 500; color: rgba(58, 70, 86, 0.6); margin-left: 3px; }
-
-/* ---------- 两栏 ---------- */
-.hm-grid { display: grid; grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-/* 卡片按内容定高：等分高度会把"只有一行"的卡撑成一大块空白，比不对齐更难看 */
-.hm-col { display: grid; gap: 16px; min-width: 0; align-content: start; }
-
-/* ---------- 卡片 ---------- */
-.hm-card {
-  background: rgba(255, 255, 255, 0.74);
-  border: 1px solid rgba(120, 148, 178, 0.14);
-  border-radius: 22px;
-  padding: 18px 20px;
-  min-width: 0;
-}
-.hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.hm-card-t { display: inline-flex; align-items: center; gap: 8px; font-size: 16.5px; font-weight: 700; letter-spacing: -0.012em; color: #10151c; }
-.hm-card-t svg { width: 17px; height: 17px; color: rgba(10, 122, 230, 0.9); }
-.hm-card-a {
-  display: inline-flex; align-items: center; gap: 5px;
-  border: 0; background: transparent; cursor: pointer; font: inherit;
-  font-size: 12.5px; color: rgba(10, 92, 196, 0.85); padding: 3px 6px; border-radius: 9px; flex: none;
-}
-.hm-card-a:hover { background: rgba(10, 132, 255, 0.1); }
-.hm-card-a svg { width: 13px; height: 13px; }
-
-/* 今日学习计划 */
-.hm-plan { display: flex; align-items: center; gap: 18px; }
-.hm-plan-b { flex: 1; min-width: 0; display: grid; gap: 9px; }
-.hm-plan-k { font-size: 12px; color: rgba(58, 70, 86, 0.62); }
-.hm-plan-goal { display: flex; align-items: flex-start; gap: 8px; font-size: 15.5px; font-weight: 650; color: #10151c; line-height: 1.45; }
-.hm-plan-goal i { width: 7px; height: 7px; border-radius: 50%; background: #0a84ff; margin-top: 8px; flex: none; }
-.hm-plan-d { font-size: 12.5px; color: rgba(58, 70, 86, 0.66); line-height: 1.6; }
-.hm-progress { height: 8px; border-radius: 999px; background: rgba(120, 148, 178, 0.16); overflow: hidden; }
-.hm-progress i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4aa8ff, #0a7ae6); }
-.hm-progress-row { display: flex; align-items: center; gap: 10px; }
-.hm-progress-row .hm-progress { flex: 1; }
-.hm-progress-n { font-size: 12px; color: rgba(58, 70, 86, 0.66); flex: none; font-variant-numeric: tabular-nums; }
-
-/* 列表行（复习 / 最近记录） */
-.hm-rowlist { display: grid; gap: 8px; }
-.hm-row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 11px 12px; border-radius: 16px;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(120, 148, 178, 0.1);
-}
-.hm-row-i {
-  width: 34px; height: 34px; flex: none; border-radius: 11px; display: grid; place-items: center;
-  background: rgba(96, 92, 235, 0.12); color: #5450db;
-}
-.hm-row-i svg { width: 17px; height: 17px; }
-.hm-row-b { flex: 1; min-width: 0; }
-.hm-row-n { font-size: 13.5px; font-weight: 600; color: #10151c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hm-row-s { font-size: 11.5px; color: rgba(58, 70, 86, 0.62); margin-top: 2px; }
-.hm-tag {
-  flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
-  background: rgba(10, 132, 255, 0.12); color: #0a52a8;
-}
-.hm-tag[data-tone='done'] { background: rgba(16, 168, 122, 0.14); color: #0b7d5b; }
-.hm-tag[data-tone='due'] { background: rgba(255, 149, 40, 0.16); color: #b26205; }
-.hm-row-btn {
-  flex: none; padding: 7px 14px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 12.5px; font-weight: 600;
-  background: rgba(10, 132, 255, 0.1); color: #0a5cc4;
-}
-.hm-row-btn:hover { background: rgba(10, 132, 255, 0.18); }
-.hm-empty { font-size: 12.5px; color: rgba(58, 70, 86, 0.6); padding: 6px 2px; }
-
-/* 我的伴学角色 */
-.hm-role { display: flex; align-items: center; gap: 16px; }
-.hm-role-ava {
-  width: 84px; height: 84px; flex: none; border-radius: 26px; display: grid; place-items: center;
-  font-size: 38px;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.9), rgba(198, 226, 250, 0.5));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(92, 118, 152, 0.12);
-}
-.hm-role-b { flex: 1; min-width: 0; }
-.hm-role-n { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: #10151c; }
-.hm-role-d {
-  margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: rgba(58, 70, 86, 0.66);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.hm-role-btn {
-  margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;
-  padding: 9px 16px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 13px; font-weight: 650; color: #0a5cc4;
-  background: rgba(10, 132, 255, 0.12);
-}
-.hm-role-btn svg { width: 14px; height: 14px; }
-
-/* 本周趋势：曲线（不是柱状图） */
-.hm-chart { position: relative; height: 152px; }
-.hm-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.hm-chart text { font-family: inherit; font-size: 11.5px; fill: rgba(58, 70, 86, 0.55); font-variant-numeric: tabular-nums; }
-.hm-chart text[data-val] { font-size: 10.5px; font-weight: 650; fill: #0a7ae6; }
-.hm-chart text[data-today-label] { fill: #0a5cc4; font-weight: 650; }
-
-/* 底部一行：连续学习（拉长）+ 今日观察，两块底部对齐 */
-.hm-bottom { display: grid; grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: stretch; }
-.hm-stat-wide { width: 100%; height: 100%; }
-/* ---------- 整体放大 + 撑满到底端（追加在最后，压过前面的规则） ---------- */
-/* ---------- 液态玻璃（纯 CSS，不引库） ----------
-   参考的是 yzrt 那套「纯 CSS 液态玻璃」的做法：不靠 SVG 位移滤镜，而是
-   ① 半透明白 + backdrop-filter 模糊/提饱和  ② 顶部一道高光（模拟折射的亮边）
-   ③ 底部一点内阴影（模拟厚度）  ④ 大圆角 + 很轻的外阴影。真机上看是"玻璃片"，不是"白色卡片"。 */
-.v-home .hm-card,
-.v-home .hm-stat,
-.v-home .hm-bottom > .hm-card {
-  /* 完全透明：不留白色底板。玻璃感全靠 backdrop-filter 的模糊+提饱和，
-     以及边缘光/高光那几层 —— 跟"水滴"一致：玻璃本身不该有颜色。 */
-  background: transparent;
-  border: 1px solid rgba(255,255,255,0.55);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255,255,255,0.95),
-    inset 0 -1px 0 rgba(255,255,255,0.35),
-    0 14px 34px rgba(24,42,74,0.13),
-    0 1px 2px rgba(24,42,74,0.08);
-  -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.06);
-  backdrop-filter: blur(26px) saturate(190%) brightness(1.06);
-  position: relative;
-  overflow: hidden;
-  transition: transform .18s ease, box-shadow .18s ease;
-}
-/* 顶部折射高光条：一条很淡的横向光带 */
-.v-home .hm-card::before,
-.v-home .hm-stat::before {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 6px;
-  height: 42%;
-  border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255,255,255,0.30), rgba(255,255,255,0));
-  pointer-events: none;
-  opacity: .45;
-}
-/* 鼠标悬停像玻璃被轻推一下（只给可点的 .hm-card；指标卡已经不可点，不参与） */
-.v-home .hm-card:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.95),
-    inset 0 -1px 0 rgba(255,255,255,0.30),
-    0 14px 36px rgba(24,42,74,0.14),
-    0 1px 2px rgba(24,42,74,0.06);
-}
-/* 不支持 backdrop-filter 的老环境：退回到稍厚一点的白色，保证文字可读 */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .v-home .hm-card, .v-home .hm-stat { background: rgba(255,255,255,0.82); }
-}
-/* ---------- 玻璃进阶：边缘光 + 镜面高光 + 边缘折射（用遮罩模拟） ----------
-   说明：真正的"逐像素折射"需要把背景画进 WebGL 纹理再做位移采样（就是那个仓库干的事），
-   CSS 层做不到。这里用三招逼近：
-     ① 边缘光：conic-gradient 描边 + 内侧亮线
-     ② 镜面高光：跟随鼠标的光斑（CSS 变量 --gx/--gy 由 JS 写）
-     ③ 边缘折射：外圈 2px 的遮罩层单独用更强的 backdrop-filter，形成"边缘被压弯"的观感 */
-.v-home .hm-card::after,
-.v-home .hm-stat::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  /* 跟随鼠标的镜面高光 */
-  background:
-    radial-gradient(220px 160px at var(--gx, 50%) var(--gy, 0%),
-      rgba(255,255,255,0.55), rgba(255,255,255,0.10) 45%, rgba(255,255,255,0) 70%);
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity .22s ease;
-}
-.v-home .hm-card:hover::after { opacity: 1; }
-
-/* 边缘光：一圈会随角度变化的细边 */
-.v-home .hm-card > .hm-edge,
-.v-home .hm-stat > .hm-edge { display: none; }
-
-/* 用 <div class="hm-glass-edge"> 由 JS 注入，专门做"边缘折射"层 */
-.hm-glass-edge {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  padding: 2px;
-  background: conic-gradient(from 210deg,
-    rgba(255,255,255,0.85), rgba(255,255,255,0.15) 25%,
-    rgba(255,255,255,0.55) 50%, rgba(255,255,255,0.12) 72%,
-    rgba(255,255,255,0.85));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 1;
-}
-.hm-glass-edge::after {
-  content: '';
-  position: absolute;
-  inset: 2px;
-  border-radius: inherit;
-  -webkit-backdrop-filter: blur(34px) saturate(210%);
-  backdrop-filter: blur(34px) saturate(210%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  padding: 6px;
-  opacity: .55;
-}
-/* ---------- 背景：纯白 ----------
-   2026-11-02：用户要求"背景板全部换成纯白，和苹果官网产品展示同色"。
-   原来这里铺的是四块彩色光斑 + 32px 细网格，专门给液态玻璃当"折射内容"；
-   纯白之后玻璃没东西可模糊，卡片的边界改由边框 + 阴影交代（见下面 hm-card）。 */
 .v-home::before {
   content: '';
   position: fixed;
@@ -307,80 +28,196 @@ const CSS = `
   pointer-events: none;
   background: #ffffff;
 }
-.v-home::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  display: none;
-}
-.v-home > .hm-shell { position: relative; z-index: 1; }
-/* 放大但不拉伸：卡片保持自然高度，只把字号/内边距/间距放大，底部留一点白 */
-.v-home { padding: 68px 40px 28px; }
-.v-home .hm-card { padding: 22px 24px; min-height: 188px; }
-.v-home .hm-shell { gap: 26px; }
-.v-home .hm-grid { align-items: stretch; gap: 26px; }
-/* 右栏最后一卡（本周学习趋势）长高，把下面的空白吃掉；曲线区跟着拉伸 */
-.v-home .hm-col > .hm-card:last-child { display: flex; flex-direction: column; }
-.v-home .hm-col:nth-child(2) > .hm-card:last-child .hm-chart { flex: 1 1 auto; height: auto; min-height: 170px; }
-.v-home .hm-bottom { margin-top: 26px; }
+.v-home::after { display: none; }
+.hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 16px; position: relative; z-index: 1; }
 
-/* 字体整体放大一档 */
-.v-home { font-size: 15px; }
-.v-home .hm-stat-k { font-size: 13.5px; }
-.v-home .hm-stat-v { font-size: 30px; }
-.v-home .hm-stat-v small { font-size: 14px; }
-.v-home .hm-card-t { font-size: 17px; }
-.v-home .hm-card-a { font-size: 13.5px; }
-.v-home .hm-plan-l { font-size: 13.5px; }
-.v-home .hm-plan-goal { font-size: 16px; }
-.v-home .hm-plan-d, .v-home .hm-empty, .v-home .hm-observe-t { font-size: 14px; }
-.v-home .hm-row-n { font-size: 14.5px; }
-.v-home .hm-role-n { font-size: 17px; }
-.v-home .hm-role-d, .v-home .hm-progress-n { font-size: 13px; }
-.v-home .hm-role-btn { font-size: 14px; }
-.v-home .hm-chart text { font-size: 12.5px; }
-@media (max-width: 1180px) { .hm-bottom { grid-template-columns: 1fr; } }
-.hm-observe { display: flex; gap: 12px; align-items: flex-start; }
-.hm-observe-i {
-  width: 34px; height: 34px; flex: none; border-radius: 11px; display: grid; place-items: center;
-  background: rgba(10, 132, 255, 0.12); color: #0a7ae6;
+/* ---------- 大标语 ---------- */
+.hm-hero { display: grid; gap: 6px; padding: 4px 2px 2px; }
+.hm-hero-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.hm-hero-l { min-width: 0; }
+.hm-title {
+  margin: 0;
+  font-size: clamp(28px, 2.35vw, 40px);
+  line-height: 1.15; font-weight: 800; letter-spacing: -0.03em;
+  color: #0f172a;
+  width: fit-content; max-width: 100%;
 }
-.hm-observe-i svg { width: 17px; height: 17px; }
-.hm-observe-t { font-size: 13px; line-height: 1.7; color: rgba(40, 52, 66, 0.88); }
-.hm-observe-t b { color: #0a52a8; font-weight: 650; }
+.hm-hero-r { display: flex; align-items: center; gap: 10px; flex: none; }
+.hm-cta {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 44px; padding: 0 24px; border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 600; color: #ffffff;
+  background: #2563eb;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+.hm-cta:hover { background: #1d4ed8; }
+.hm-cta svg { width: 15px; height: 15px; }
+.hm-cta:active { transform: scale(0.98); }
 
-/* ---------- 窄窗口 ---------- */
+/* ---------- 顶部五合一指标条 ---------- */
+.hm-stats {
+  display: flex; align-items: stretch;
+  background: #ffffff;
+  border: 1px solid #e2e7ee;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+.hm-stat {
+  flex: 1 1 0; min-width: 0;
+  display: flex; align-items: center; gap: 14px;
+  padding: 18px 24px;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  text-align: left; font: inherit; color: inherit;
+  cursor: default; user-select: none;
+}
+.hm-stat:not([hidden]) ~ .hm-stat:not([hidden]) { border-left: 1px solid #eef2f6; }
+.hm-stat-i {
+  width: 38px; height: 38px; flex: none; border-radius: 999px; display: grid; place-items: center;
+  background: #f3f5f8; color: #64748b;
+}
+.hm-stat-i svg { width: 18px; height: 18px; }
+.hm-stat-k { display: block; font-size: 13px; font-weight: 500; color: #64748b; }
+.hm-stat-v {
+  display: block; margin-top: 3px;
+  font-size: 25px; font-weight: 800; letter-spacing: -0.03em; color: #0f172a;
+  font-variant-numeric: tabular-nums; line-height: 1.15;
+}
+.hm-stat-v small { font-size: 13px; font-weight: 500; color: #64748b; margin-left: 3px; }
+
+/* ---------- 三行两列主网格（左右对齐） ---------- */
+.hm-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+
+/* ---------- 卡片 ---------- */
+.hm-card {
+  background: #ffffff;
+  border: 1px solid #e2e7ee;
+  border-radius: 16px;
+  padding: 20px 24px;
+  min-width: 0;
+  display: flex; flex-direction: column;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.hm-card-t { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.012em; color: #0f172a; }
+.hm-card-t svg { width: 16px; height: 16px; color: #64748b; }
+
+/* 今日学习计划 */
+.hm-plan { display: flex; flex: 1; }
+.hm-plan-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.hm-plan-k {
+  display: inline-flex; align-items: center; width: fit-content;
+  padding: 3px 10px; border-radius: 999px;
+  background: #f1f5f9; color: #475569;
+  font-size: 12px; font-weight: 600;
+}
+.hm-plan-goal { display: flex; align-items: flex-start; gap: 8px; font-size: 15.5px; font-weight: 700; color: #0f172a; line-height: 1.45; }
+.hm-plan-goal i { width: 5px; height: 5px; border-radius: 50%; background: #334155; margin-top: 9px; flex: none; }
+.hm-plan-d { font-size: 13px; color: #64748b; line-height: 1.55; }
+.hm-progress-row { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 10px; }
+.hm-progress { flex: 1; height: 5px; border-radius: 999px; background: #eef2f6; overflow: hidden; }
+.hm-progress i { display: block; height: 100%; min-width: 5px; border-radius: 999px; background: #3f6b5c; transition: width 260ms ease; }
+.hm-progress-n { font-size: 12.5px; color: #64748b; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 8px; }
+.hm-progress-n b { color: #0f172a; font-weight: 700; }
+
+/* 我的伴学角色 */
+.hm-role { display: flex; align-items: center; gap: 18px; flex: 1; }
+.hm-role-ava {
+  width: 68px; height: 68px; flex: none; border-radius: 999px; display: grid; place-items: center;
+  font-size: 30px;
+  background: #fdf2f4;
+  border: 1px solid #fae3e7;
+}
+.hm-role-b { flex: 1; min-width: 0; }
+.hm-role-n { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: #0f172a; }
+.hm-role-d {
+  margin-top: 4px; font-size: 13px; line-height: 1.5; color: #64748b;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.hm-role-btn {
+  margin-top: 12px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 16px; border: 1px solid #d8e1ec; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: #0f172a;
+  background: #ffffff;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.hm-role-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+.hm-role-btn svg { width: 13px; height: 13px; color: #475569; }
+
+/* 列表行（接下来要复习 / 最近学习记录） */
+.hm-rowlist { display: grid; gap: 0; }
+.hm-rowlist.has-rows { border: 1px solid #edf1f6; border-radius: 12px; overflow: hidden; }
+.hm-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 16px;
+  background: #ffffff;
+}
+.hm-row + .hm-row { border-top: 1px solid #f1f5f9; }
+.hm-row-i {
+  width: 32px; height: 32px; flex: none; border-radius: 8px; display: grid; place-items: center;
+  background: #f4f6f9; color: #64748b;
+}
+.hm-row-i svg { width: 15px; height: 15px; }
+.hm-row-b { flex: 1; min-width: 0; }
+.hm-row-n { font-size: 14px; font-weight: 700; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-row-s { font-size: 12.5px; color: #64748b; margin-top: 2px; }
+.hm-tag {
+  flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0;
+}
+.hm-tag[data-tone='done'] { background: #f0f7f4; color: #2f6b56; border-color: #d7ebe3; }
+.hm-tag[data-tone='due'] { background: #faf6ee; color: #8c6d46; border-color: #ede4d3; }
+.hm-row-btn {
+  flex: none; padding: 6px 14px; border: 1px solid #d8e1ec; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 600;
+  background: #ffffff; color: #0f172a;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.hm-row-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+.hm-empty { font-size: 13.5px; color: #64748b; padding: 4px 2px; line-height: 1.6; }
+
+/* 本周学习趋势 */
+.hm-chart { position: relative; flex: 1 1 auto; min-height: 150px; }
+.hm-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.hm-chart text { font-family: inherit; font-size: 11.5px; fill: #94a3b8; font-variant-numeric: tabular-nums; }
+.hm-chart text[data-val] { font-size: 11px; font-weight: 600; fill: #3f6b5c; }
+.hm-chart text[data-today-label] { fill: #334155; font-weight: 700; }
+.hm-chart-foot {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin-top: 8px; font-size: 12.5px; color: #64748b;
+}
+.hm-chart-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex: none; }
+
+/* 今日观察 & 底部行 */
+.hm-card-compact { min-height: 108px; }
+.hm-observe { display: flex; gap: 9px; align-items: baseline; padding: 2px 0; }
+.hm-observe-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex: none; transform: translateY(-1px); }
+.hm-observe-t { font-size: 13.5px; line-height: 1.65; color: #334155; }
+.hm-observe-t b { color: #0f172a; font-weight: 700; }
+
+/* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
   .hm-grid { grid-template-columns: minmax(0, 1fr); }
-  .hm-stats { grid-template-columns: repeat(2, 1fr); }
+  .hm-stats { flex-wrap: wrap; }
+  .hm-stat { flex: 1 1 33%; border-top: 1px solid #eef2f6; }
+  .hm-stat:nth-child(-n+3) { border-top: 0; }
 }
 @media (max-width: 820px) {
-  .v-home { padding: 88px 16px 32px; }
+  .v-home { padding: 56px 16px 28px; }
   .hm-hero-row { flex-direction: column; align-items: flex-start; gap: 14px; }
-  .hm-plan { flex-direction: column; align-items: stretch; }
-  .hm-stats { grid-template-columns: 1fr; }
+  .hm-stat { flex: 1 1 50%; }
 }
-/* 窗口矮的时候整体收一档（默认 1180×800 就是这种），别把小窗口挤爆 */
-@media (max-height: 900px) {
-  .v-home { padding: 78px 28px 20px; }
-  .hm-shell { gap: 10px; }
-  .hm-hero { gap: 6px; }
-  .hm-title { font-size: clamp(23px, 1.9vw, 34px); }
-  .hm-stat { padding: 11px 14px; }
-  .hm-stat-v { font-size: 20px; }
-  .hm-stat-i { width: 34px; height: 34px; border-radius: 11px; }
-  .hm-card { padding: 13px 16px; }
+@media (max-height: 860px) {
+  .v-home { padding: 50px clamp(20px, 2.2vw, 36px) 20px; }
+  .hm-shell, .hm-grid { gap: 12px; }
+  .hm-title { font-size: clamp(24px, 2vw, 34px); }
+  .hm-stat { padding: 13px 18px; }
+  .hm-stat-v { font-size: 22px; }
+  .hm-card { padding: 16px 20px; }
   .hm-card-h { margin-bottom: 10px; }
-  .hm-card-t { font-size: 14.5px; }
-  .hm-chart { height: 84px; }
-  .hm-col, .hm-grid { gap: 10px; }
-  .hm-row { padding: 9px 10px; }
-  .hm-plan { gap: 14px; }
-  .hm-role { gap: 12px; }
-  .hm-role-ava { width: 58px; height: 58px; border-radius: 18px; font-size: 26px; }
-  .hm-role-n { font-size: 15.5px; }
+  .hm-chart { min-height: 120px; }
+  .hm-card-compact { min-height: 88px; }
 }
 `
 
@@ -405,8 +242,9 @@ const S = (inner) =>
 
 const ICON = {
   arrow: S('<path d="M5 12h13M13 6l6 6-6 6"/>'),
+  chat: S('<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/>'),
   calendar: S('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'),
-  clock: S('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+  clock: S('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9.5 3h5M12 3v2"/>'),
   refresh: S('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/>'),
   books: S('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H11v16H6.5A2.5 2.5 0 0 0 4 22.5z"/><path d="M13 4h4.5A2.5 2.5 0 0 1 20 6.5v13a2.5 2.5 0 0 0-2.5-2.5H13z"/>'),
   flame: S('<path d="M12 3s5 4.2 5 9a5 5 0 0 1-10 0c0-2 1-3.4 2-4.5.4 1.6 1.3 2.5 2.2 2.5 1.1 0 1.6-1.1 1.3-2.6C12.3 5.6 12 4.3 12 3z"/>'),
@@ -414,6 +252,15 @@ const ICON = {
   list: S('<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>'),
   sparkle: S('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z"/>'),
   user: S('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.3 3.1-6 7-6s7 2.7 7 6"/>'),
+  sakura:
+    '<svg viewBox="0 0 48 48" width="42" height="42" fill="none" aria-hidden="true">' +
+    '<g fill="#f6bcc3" stroke="#e48b97" stroke-width="1.2">' +
+    '<path d="M24 23c-4.5-6.5-5-14 0-17 5 3 4.5 10.5 0 17z"/>' +
+    '<path d="M25 23.5c4.5-6.5 12-9 16.5-4.5-.8 5.8-8 8.2-16.5 4.5z"/>' +
+    '<path d="M24.8 24.8c7.5 1.5 13 7 10.5 13-5.8 1-10.5-4.8-10.5-13z"/>' +
+    '<path d="M23.2 24.8c0 8.2-4.7 14-10.5 13-2.5-6 3-11.5 10.5-13z"/>' +
+    '<path d="M23 23.5c-8.5 3.7-15.7 1.3-16.5-4.5 4.5-4.5 12-2 16.5 4.5z"/>' +
+    '</g><circle cx="24" cy="24" r="3.2" fill="#e58a96"/><circle cx="24" cy="24" r="1.4" fill="#fff5f6"/></svg>',
 }
 
 function setActiveIndex(i) {
@@ -467,99 +314,93 @@ export function mount(stage) {
 
       <section class="hm-stats">
         <div class="hm-stat">
-          <span class="hm-stat-i">${ICON.clock}</span>
+          <span class="hm-stat-i">${ICON.chat}</span>
           <span><span class="hm-stat-k">${web ? '今日问答' : '今日对话'}</span><span class="hm-stat-v" data-hm-today>— <small>${web ? '轮' : '条'}</small></span></span>
         </div>
         <div class="hm-stat" ${web ? 'hidden' : ''}>
-          <span class="hm-stat-i" data-tone="violet">${ICON.refresh}</span>
+          <span class="hm-stat-i">${ICON.refresh}</span>
           <span><span class="hm-stat-k">待复习</span><span class="hm-stat-v" data-hm-due>— <small>条</small></span></span>
         </div>
         <div class="hm-stat" ${web ? 'hidden' : ''}>
-          <span class="hm-stat-i" data-tone="green">${ICON.books}</span>
+          <span class="hm-stat-i">${ICON.books}</span>
           <span><span class="hm-stat-k">知识点</span><span class="hm-stat-v" data-hm-points>— <small>个</small></span></span>
         </div>
         <div class="hm-stat">
-          <span class="hm-stat-i" data-tone="orange">${ICON.flame}</span>
+          <span class="hm-stat-i">${ICON.flame}</span>
           <span><span class="hm-stat-k">连续学习</span><span class="hm-stat-v" data-hm-streak>— <small>天</small></span></span>
+        </div>
+        <div class="hm-stat">
+          <span class="hm-stat-i">${ICON.clock}</span>
+          <span><span class="hm-stat-k">今日学习</span><span class="hm-stat-v" data-hm-minutes>— <small>分</small></span></span>
         </div>
       </section>
 
       <div class="hm-grid">
-        <div class="hm-col">
-          <section class="hm-card">
-            <div class="hm-card-h">
-              <span class="hm-card-t">${ICON.calendar}${web ? '当前学习目标' : '今日学习计划'}</span>
-            </div>
-            <div class="hm-plan">
-              <div class="hm-plan-b">
-                ${web ? '' : '<div class="hm-plan-k">当前学习目标</div>'}
-                <div class="hm-plan-goal"><i></i><span data-hm-goal>还没定</span></div>
-                <div class="hm-plan-d" data-hm-plan-note>进学习页说一句想学什么，目标就会定下来。</div>
-                <div class="hm-progress-row" ${web ? 'hidden' : ''}>
-                  <span class="hm-progress"><i data-hm-progress style="width:0%"></i></span>
-                  <span class="hm-progress-n" data-hm-progress-n>—</span>
-                </div>
-              </div>
-          </section>
-
-          <section class="hm-card" ${web ? 'hidden' : ''}>
-            <div class="hm-card-h">
-              <span class="hm-card-t">${ICON.refresh}接下来要复习</span>
-            </div>
-            <div class="hm-rowlist" data-hm-due-list>
-              <div class="hm-empty">还没有到期的知识点。</div>
-            </div>
-          </section>
-
-          <section class="hm-card">
-            <div class="hm-card-h">
-              <span class="hm-card-t">${ICON.list}最近学习记录</span>
-            </div>
-            <div class="hm-rowlist" data-hm-recent>
-              <div class="hm-empty">还没有学习记录。</div>
-            </div>
-          </section>
-        </div>
-
-        <div class="hm-col">
-          <section class="hm-card">
-            <div class="hm-card-h">
-              <span class="hm-card-t">${ICON.user}我的伴学角色</span>
-            </div>
-            <div class="hm-role">
-              <div class="hm-role-ava" data-hm-emoji>✧</div>
-              <div class="hm-role-b">
-                <div class="hm-role-n" data-hm-name>—</div>
-                <div class="hm-role-d" data-hm-role-d>—</div>
-                <button class="hm-role-btn" type="button" data-hm-role>角色工坊${ICON.arrow}</button>
-              </div>
-            </div>
-          </section>
-
-          <section class="hm-card">
-            <div class="hm-card-h">
-              <span class="hm-card-t">${ICON.chart}本周学习趋势</span>
-            </div>
-            <div class="hm-chart" data-hm-chart></div>
-            <div class="hm-empty" data-hm-chart-foot style="display:none"></div>
-          </section>
-
-        </div>
-      </div>
-
-      <section class="hm-bottom">
-        <div class="hm-stat hm-stat-wide">
-          <span class="hm-stat-i" data-tone="green">${ICON.clock}</span>
-          <span><span class="hm-stat-k">今日学习</span><span class="hm-stat-v" data-hm-minutes>— <small>分</small></span></span>
-        </div>
         <section class="hm-card">
+          <div class="hm-card-h">
+            <span class="hm-card-t">${ICON.calendar}${web ? '当前学习目标' : '今日学习计划'}</span>
+          </div>
+          <div class="hm-plan">
+            <div class="hm-plan-b">
+              ${web ? '' : '<div class="hm-plan-k">当前学习目标</div>'}
+              <div class="hm-plan-goal"><i></i><span data-hm-goal>还没定</span></div>
+              <div class="hm-plan-d" data-hm-plan-note>进学习页说一句想学什么，目标就会定下来。</div>
+              <div class="hm-progress-row" ${web ? 'hidden' : ''}>
+                <span class="hm-progress"><i data-hm-progress style="width:0%"></i></span>
+                <span class="hm-progress-n" data-hm-progress-n><b>0%</b> 还没开始</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="hm-card">
+          <div class="hm-card-h">
+            <span class="hm-card-t">${ICON.user}我的伴学角色</span>
+          </div>
+          <div class="hm-role">
+            <div class="hm-role-ava" data-hm-emoji>${ICON.sakura}</div>
+            <div class="hm-role-b">
+              <div class="hm-role-n" data-hm-name>—</div>
+              <div class="hm-role-d" data-hm-role-d>—</div>
+              <button class="hm-role-btn" type="button" data-hm-role>角色工坊${ICON.arrow}</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="hm-card" ${web ? 'hidden' : ''}>
+          <div class="hm-card-h">
+            <span class="hm-card-t">${ICON.refresh}接下来要复习</span>
+          </div>
+          <div class="hm-rowlist" data-hm-due-list>
+            <div class="hm-empty">还没有到期的知识点。</div>
+          </div>
+        </section>
+
+        <section class="hm-card">
+          <div class="hm-card-h">
+            <span class="hm-card-t">${ICON.chart}本周学习趋势</span>
+          </div>
+          <div class="hm-chart" data-hm-chart></div>
+          <div class="hm-chart-foot" data-hm-chart-foot style="display:none"></div>
+        </section>
+
+        <section class="hm-card hm-card-compact">
+          <div class="hm-card-h">
+            <span class="hm-card-t">${ICON.list}最近学习记录</span>
+          </div>
+          <div class="hm-rowlist" data-hm-recent>
+            <div class="hm-empty">还没有学习记录。</div>
+          </div>
+        </section>
+
+        <section class="hm-card hm-card-compact">
           <div class="hm-card-h"><span class="hm-card-t">${ICON.sparkle}今日观察</span></div>
           <div class="hm-observe">
-            <span class="hm-observe-i">${ICON.sparkle}</span>
+            <i class="hm-observe-dot"></i>
             <div class="hm-observe-t" data-hm-observe>正在看今天的数据…</div>
           </div>
         </section>
-      </section>
+      </div>
     </div>
   </div>`
 
@@ -821,11 +662,12 @@ async function fill(stage, signal) {
   const prog = stage.querySelector('[data-hm-progress]')
   const progN = stage.querySelector('[data-hm-progress-n]')
   if (phaseIdx >= 0) {
-    if (prog) prog.style.width = Math.round(((phaseIdx + 1) / PHASE_ORDER.length) * 100) + '%'
-    if (progN) progN.textContent = PHASE_CN[phase] + ' ' + (phaseIdx + 1) + '/' + PHASE_ORDER.length
+    const pct = Math.round(((phaseIdx + 1) / PHASE_ORDER.length) * 100)
+    if (prog) prog.style.width = pct + '%'
+    if (progN) progN.innerHTML = '<b>' + pct + '%</b> ' + esc(PHASE_CN[phase]) + ' ' + (phaseIdx + 1) + '/' + PHASE_ORDER.length
   } else {
     if (prog) prog.style.width = '0%'
-    if (progN) progN.textContent = '还没开始'
+    if (progN) progN.innerHTML = '<b>0%</b> 还没开始'
   }
 
   /* ---------- 接下来要复习 ---------- */
@@ -836,7 +678,7 @@ async function fill(stage, signal) {
     const rows = due.length
       ? due.slice(0, 3).map((d) => ({
           name: d.name,
-          sub: (d.subject || '') + ' · 掌握度 ' + Math.round((d.mastery || 0) * 100) + '%',
+          sub: (d.subject ? d.subject + ' · ' : '') + '掌握度 ' + Math.round((d.mastery || 0) * 100) + '%',
           tag: '待复习',
           tone: 'due',
           btn: '开始复习',
@@ -848,6 +690,7 @@ async function fill(stage, signal) {
           tone: 'due',
           btn: '去练一下',
         }))
+    dueHost.classList.toggle('has-rows', rows.length > 0)
     dueHost.innerHTML = rows.length
       ? rows
           .map(
@@ -867,6 +710,7 @@ async function fill(stage, signal) {
   const recentHost = stage.querySelector('[data-hm-recent]')
   if (recentHost) {
     const rows = (stats.sessions || []).filter((s) => s.count > 0)
+    recentHost.classList.toggle('has-rows', rows.length > 0)
     recentHost.innerHTML = rows.length
       ? rows
           .map(
@@ -884,7 +728,11 @@ async function fill(stage, signal) {
   const emojiEl = stage.querySelector('[data-hm-emoji]')
   const nameEl = stage.querySelector('[data-hm-name]')
   const roleD = stage.querySelector('[data-hm-role-d]')
-  if (emojiEl && card && card.emoji) emojiEl.textContent = card.emoji
+  if (emojiEl) {
+    const em = String((card && card.emoji) || '').trim()
+    if (em && em !== '✧' && em !== '🌸') emojiEl.textContent = em
+    else emojiEl.innerHTML = ICON.sakura
+  }
   if (nameEl) nameEl.textContent = (card && card.name) || '还没有角色卡'
   if (roleD) {
     const p = String((card && card.personality) || '').trim()
@@ -964,12 +812,18 @@ function drawWeek(stage, stats, signal) {
       line + ' L ' + pts[pts.length - 1].x.toFixed(1) + ' ' + baseY.toFixed(1) +
       ' L ' + pts[0].x.toFixed(1) + ' ' + baseY.toFixed(1) + ' Z'
 
+    const gridLines = [0.25, 0.5, 0.75]
+      .map((f) => {
+        const y = (padT + ih * f).toFixed(1)
+        return '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#f1f5f9" stroke-width="1"/>'
+      })
+      .join('')
     const dots = pts
       .map(
         (p) =>
           '<circle data-dot cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' +
-          (p.today ? 4.2 : 3.2) + '" fill="' + (p.today ? '#0a7ae6' : '#ffffff') +
-          '" stroke="#2f8ef0" stroke-width="2"><title>' + esc(p.key + '：' + p.n + ' 条') + '</title></circle>',
+          (p.today ? 3.8 : 3) + '" fill="' + (p.today ? '#3f6b5c' : '#ffffff') +
+          '" stroke="#3f6b5c" stroke-width="1.8"><title>' + esc(p.key + '：' + p.n + ' 条') + '</title></circle>',
       )
       .join('')
     const vals = pts
@@ -984,19 +838,20 @@ function drawWeek(stage, stats, signal) {
       .map(
         (p) =>
           '<text' + (p.today ? ' data-today-label' : '') + ' x="' + p.x.toFixed(1) + '" y="' +
-          (baseY + 15).toFixed(1) + '" text-anchor="middle">' + p.label + '</text>',
+          (baseY + 16).toFixed(1) + '" text-anchor="middle">' + p.label + '</text>',
       )
       .join('')
 
     host.innerHTML =
       '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="最近 7 天对话分布">' +
       '<defs><linearGradient id="hm-week-fill" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#2f8ef0" stop-opacity="0.30"/>' +
-      '<stop offset="100%" stop-color="#2f8ef0" stop-opacity="0.02"/></linearGradient></defs>' +
+      '<stop offset="0%" stop-color="#3f6b5c" stop-opacity="0.20"/>' +
+      '<stop offset="100%" stop-color="#3f6b5c" stop-opacity="0.01"/></linearGradient></defs>' +
+      gridLines +
       '<line x1="' + padL + '" y1="' + baseY + '" x2="' + (W - padR) + '" y2="' + baseY +
-      '" stroke="rgba(120,148,178,0.22)" stroke-width="1"/>' +
+      '" stroke="#e2e8f0" stroke-width="1"/>' +
       '<path d="' + area + '" fill="url(#hm-week-fill)"/>' +
-      '<path data-line d="' + line + '" fill="none" stroke="#2f8ef0" stroke-width="2.4" ' +
+      '<path data-line d="' + line + '" fill="none" stroke="#3f6b5c" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round"/>' +
       dots + vals + labels + '</svg>'
   }
@@ -1012,7 +867,7 @@ function drawWeek(stage, stats, signal) {
   if (foot) {
     if (sum > 0) {
       foot.style.display = ''
-      foot.textContent = '最近 7 天一共 ' + sum + ' 条对话。'
+      foot.innerHTML = '<i class="hm-chart-dot"></i>最近 7 天一共 ' + sum + ' 条对话'
     } else {
       foot.style.display = 'none'
     }
