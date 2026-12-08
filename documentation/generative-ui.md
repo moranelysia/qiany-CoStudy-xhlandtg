@@ -47,7 +47,7 @@ CoStudy 使用 Electron、TypeScript、原生 DOM 和 electron-vite。桌面端�
 
 ## 本地启动与验证
 
-在 Windows 的仓库根目录运行。已有匹配项目版本的 Electron 时，可使用本地彩排启动器。
+在 Windows 的仓库根目录运行以下命令。
 
 ```powershell
 pnpm install --frozen-lockfile
