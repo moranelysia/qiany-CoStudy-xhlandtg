@@ -26,7 +26,7 @@ const CSS = `
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: #ffffff;
+  background: #f5f4f0;
 }
 .v-home::after { display: none; }
 .hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 16px; position: relative; z-index: 1; }

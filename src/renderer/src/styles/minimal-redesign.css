@@ -5,7 +5,7 @@
 
 html,
 body {
-  background-color: #ffffff;
+  background-color: #f5f4f0;
 }
 #stage,
 .app {
@@ -23,8 +23,8 @@ body {
   box-shadow: none;
 }
 :is(#stage, .page-ghost) .nav[data-scrolled] {
-  background: rgba(255, 255, 255, 0.96);
-  border-bottom-color: #e2e7ee;
+  background: rgba(245, 244, 240, 0.96);
+  border-bottom-color: #e6e4de;
 }
 
 /* 顶部悬浮胶囊（保持原位置与 JS 驱动高亮，材质干净克制） */
@@ -337,13 +337,13 @@ body {
    ========================================================== */
 
 body:has(#stage .v-studio.studio-editor) {
-  background-color: #f6f8fb;
+  background-color: #f5f4f0;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor {
   max-width: none;
   width: 100%;
   min-height: calc(100vh - var(--titlebar-overlay, 42px));
-  background: #f6f8fb;
+  background: #f5f4f0;
   grid-template-columns: minmax(0, 1fr);
   column-gap: 0;
   row-gap: 0;
