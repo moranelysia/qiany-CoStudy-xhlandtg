@@ -47,11 +47,11 @@ const CSS = `
   display: inline-flex; align-items: center; gap: 8px;
   height: 44px; padding: 0 24px; border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 15px; font-weight: 600; color: #ffffff;
-  background: #2563eb;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: #2f4d41;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
   transition: background-color 140ms ease, transform 100ms ease;
 }
-.hm-cta:hover { background: #1d4ed8; }
+.hm-cta:hover { background: #243d33; }
 .hm-cta svg { width: 15px; height: 15px; }
 .hm-cta:active { transform: scale(0.98); }
 
@@ -59,9 +59,9 @@ const CSS = `
 .hm-stats {
   display: flex; align-items: stretch;
   background: #ffffff;
-  border: 1px solid #e2e7ee;
+  border: 1px solid #e8e5df;
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
   overflow: hidden;
 }
 .hm-stat {
@@ -72,19 +72,19 @@ const CSS = `
   text-align: left; font: inherit; color: inherit;
   cursor: default; user-select: none;
 }
-.hm-stat:not([hidden]) ~ .hm-stat:not([hidden]) { border-left: 1px solid #eef2f6; }
+.hm-stat:not([hidden]) ~ .hm-stat:not([hidden]) { border-left: 1px solid #f0ede8; }
 .hm-stat-i {
   width: 38px; height: 38px; flex: none; border-radius: 999px; display: grid; place-items: center;
-  background: #f3f5f8; color: #64748b;
+  background: #f5f3ee; color: #6e6a64;
 }
 .hm-stat-i svg { width: 18px; height: 18px; }
-.hm-stat-k { display: block; font-size: 13px; font-weight: 500; color: #64748b; }
+.hm-stat-k { display: block; font-size: 13px; font-weight: 500; color: #78736c; }
 .hm-stat-v {
   display: block; margin-top: 3px;
-  font-size: 25px; font-weight: 800; letter-spacing: -0.03em; color: #0f172a;
+  font-size: 25px; font-weight: 800; letter-spacing: -0.03em; color: #1c1917;
   font-variant-numeric: tabular-nums; line-height: 1.15;
 }
-.hm-stat-v small { font-size: 13px; font-weight: 500; color: #64748b; margin-left: 3px; }
+.hm-stat-v small { font-size: 13px; font-weight: 500; color: #78736c; margin-left: 3px; }
 
 /* ---------- 三行两列主网格（左右对齐） ---------- */
 .hm-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
@@ -92,16 +92,16 @@ const CSS = `
 /* ---------- 卡片 ---------- */
 .hm-card {
   background: #ffffff;
-  border: 1px solid #e2e7ee;
+  border: 1px solid #e8e5df;
   border-radius: 16px;
   padding: 20px 24px;
   min-width: 0;
   display: flex; flex-direction: column;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
 }
 .hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-.hm-card-t { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.012em; color: #0f172a; }
-.hm-card-t svg { width: 16px; height: 16px; color: #64748b; }
+.hm-card-t { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.012em; color: #1c1917; }
+.hm-card-t svg { width: 16px; height: 16px; color: #78736c; }
 
 /* 今日学习计划 */
 .hm-plan { display: flex; flex: 1; }
@@ -109,17 +109,17 @@ const CSS = `
 .hm-plan-k {
   display: inline-flex; align-items: center; width: fit-content;
   padding: 3px 10px; border-radius: 999px;
-  background: #f1f5f9; color: #475569;
+  background: #f3f1ec; color: #57534e;
   font-size: 12px; font-weight: 600;
 }
-.hm-plan-goal { display: flex; align-items: flex-start; gap: 8px; font-size: 15.5px; font-weight: 700; color: #0f172a; line-height: 1.45; }
-.hm-plan-goal i { width: 5px; height: 5px; border-radius: 50%; background: #334155; margin-top: 9px; flex: none; }
-.hm-plan-d { font-size: 13px; color: #64748b; line-height: 1.55; }
+.hm-plan-goal { display: flex; align-items: flex-start; gap: 8px; font-size: 15.5px; font-weight: 700; color: #1c1917; line-height: 1.45; }
+.hm-plan-goal i { width: 5px; height: 5px; border-radius: 50%; background: #44403c; margin-top: 9px; flex: none; }
+.hm-plan-d { font-size: 13px; color: #78736c; line-height: 1.55; }
 .hm-progress-row { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 10px; }
-.hm-progress { flex: 1; height: 5px; border-radius: 999px; background: #eef2f6; overflow: hidden; }
-.hm-progress i { display: block; height: 100%; min-width: 5px; border-radius: 999px; background: #3f6b5c; transition: width 260ms ease; }
-.hm-progress-n { font-size: 12.5px; color: #64748b; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 8px; }
-.hm-progress-n b { color: #0f172a; font-weight: 700; }
+.hm-progress { flex: 1; height: 5px; border-radius: 999px; background: #efede8; overflow: hidden; }
+.hm-progress i { display: block; height: 100%; min-width: 5px; border-radius: 999px; background: #3f6354; transition: width 260ms ease; }
+.hm-progress-n { font-size: 12.5px; color: #78736c; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 8px; }
+.hm-progress-n b { color: #1c1917; font-weight: 700; }
 
 /* 我的伴学角色 */
 .hm-role { display: flex; align-items: center; gap: 18px; flex: 1; }
@@ -127,55 +127,55 @@ const CSS = `
   width: 68px; height: 68px; flex: none; border-radius: 999px; display: grid; place-items: center;
   font-size: 30px;
   background: #fdf2f4;
-  border: 1px solid #fae3e7;
+  border: 1px solid #f7e3e7;
 }
 .hm-role-b { flex: 1; min-width: 0; }
-.hm-role-n { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: #0f172a; }
+.hm-role-n { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
 .hm-role-d {
-  margin-top: 4px; font-size: 13px; line-height: 1.5; color: #64748b;
+  margin-top: 4px; font-size: 13px; line-height: 1.5; color: #78736c;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .hm-role-btn {
   margin-top: 12px; display: inline-flex; align-items: center; gap: 6px;
-  padding: 7px 16px; border: 1px solid #d8e1ec; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 13px; font-weight: 600; color: #0f172a;
+  padding: 7px 16px; border: 1px solid #dfdCD6; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: #1c1917;
   background: #ffffff;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
-.hm-role-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
-.hm-role-btn svg { width: 13px; height: 13px; color: #475569; }
+.hm-role-btn:hover { background: #f8f7f4; border-color: #cfcbbF; }
+.hm-role-btn svg { width: 13px; height: 13px; color: #57534e; }
 
 /* 列表行（接下来要复习 / 最近学习记录） */
 .hm-rowlist { display: grid; gap: 0; }
-.hm-rowlist.has-rows { border: 1px solid #edf1f6; border-radius: 12px; overflow: hidden; }
+.hm-rowlist.has-rows { border: 1px solid #eeebe5; border-radius: 12px; overflow: hidden; }
 .hm-row {
   display: flex; align-items: center; gap: 12px;
   padding: 13px 16px;
   background: #ffffff;
 }
-.hm-row + .hm-row { border-top: 1px solid #f1f5f9; }
+.hm-row + .hm-row { border-top: 1px solid #f3f1ec; }
 .hm-row-i {
   width: 32px; height: 32px; flex: none; border-radius: 8px; display: grid; place-items: center;
-  background: #f4f6f9; color: #64748b;
+  background: #f5f3ee; color: #6e6a64;
 }
 .hm-row-i svg { width: 15px; height: 15px; }
 .hm-row-b { flex: 1; min-width: 0; }
-.hm-row-n { font-size: 14px; font-weight: 700; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hm-row-s { font-size: 12.5px; color: #64748b; margin-top: 2px; }
+.hm-row-n { font-size: 14px; font-weight: 700; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-row-s { font-size: 12.5px; color: #78736c; margin-top: 2px; }
 .hm-tag {
   flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0;
+  background: #f3f1ec; color: #57534e; border: 1px solid #e6e2da;
 }
-.hm-tag[data-tone='done'] { background: #f0f7f4; color: #2f6b56; border-color: #d7ebe3; }
-.hm-tag[data-tone='due'] { background: #faf6ee; color: #8c6d46; border-color: #ede4d3; }
+.hm-tag[data-tone='done'] { background: #edf3f0; color: #2f4d41; border-color: #d5e3dc; }
+.hm-tag[data-tone='due'] { background: #faf5eb; color: #8c6a43; border-color: #ede2ce; }
 .hm-row-btn {
-  flex: none; padding: 6px 14px; border: 1px solid #d8e1ec; border-radius: 999px; cursor: pointer;
+  flex: none; padding: 6px 14px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 12.5px; font-weight: 600;
-  background: #ffffff; color: #0f172a;
+  background: #ffffff; color: #1c1917;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
-.hm-row-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
-.hm-empty { font-size: 13.5px; color: #64748b; padding: 4px 2px; line-height: 1.6; }
+.hm-row-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
+.hm-empty { font-size: 13.5px; color: #78736c; padding: 4px 2px; line-height: 1.6; }
 
 /* 本周学习趋势 */
 .hm-chart { position: relative; flex: 1 1 auto; min-height: 150px; }
