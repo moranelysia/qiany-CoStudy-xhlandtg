@@ -347,7 +347,7 @@ body:has(#stage .v-studio.studio-editor) {
   column-gap: 0;
   row-gap: 0;
   align-items: start;
-  padding: 58px clamp(24px, 2.5vw, 44px) 28px;
+  padding: 36px clamp(24px, 2.5vw, 44px) 24px;
 }
 
 /* 顶部主标题已按需求移除，顶部留出悬浮导航胶囊高度避免重叠 */
@@ -374,7 +374,7 @@ body:has(#stage .v-studio.studio-editor) {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
-  padding: 4px 0 16px;
+  padding: 0 0 12px;
   margin-bottom: 0;
   background: transparent;
   border: 0;
@@ -1536,23 +1536,23 @@ option,
    ========================================================== */
 .acc-trigger {
   position: fixed;
-  top: 6px;
-  left: 18px;
+  top: 12px;
+  left: 24px;
   z-index: 2147483647;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px 0 6px;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 8px;
   border: 1px solid #e2e8f0;
   border-radius: 999px;
   background: #ffffff;
   color: #0f172a;
   font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 16.5px;
+  font-weight: 700;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
@@ -1560,44 +1560,48 @@ option,
 .acc-trigger:hover {
   background: #f8fafc;
   border-color: #cbd5e1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 .acc-trigger[aria-expanded="true"] {
   border-color: #94a3b8;
   background: #ffffff;
 }
 .acc-avatar {
-  width: 20px;
-  height: 20px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
   display: grid;
   place-items: center;
   background: #f1f5f9;
   color: #475569;
-  font-size: 11px;
+  font-size: 14.5px;
   font-weight: 700;
   flex: none;
+}
+.acc-avatar svg {
+  width: 17px;
+  height: 17px;
 }
 .acc-avatar.is-in {
   background: #eff6ff;
   color: #2563eb;
 }
 .acc-trigger-label {
-  max-width: 110px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .acc-trigger-dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
   background: #cbd5e1;
   flex: none;
 }
 .acc-trigger-dot.is-on {
   background: #16a34a;
-  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16);
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
 }
 
 .acc-mask {
@@ -1615,8 +1619,8 @@ option,
 
 .acc-panel {
   position: fixed;
-  top: 44px;
-  left: 18px;
+  top: 64px;
+  left: 24px;
   width: 360px;
   max-width: calc(100vw - 36px);
   padding: 18px;
