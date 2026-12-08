@@ -347,13 +347,12 @@ body:has(#stage .v-studio.studio-editor) {
   column-gap: 0;
   row-gap: 0;
   align-items: start;
-  padding: 6px clamp(24px, 2.5vw, 44px) 28px;
+  padding: 58px clamp(24px, 2.5vw, 44px) 28px;
 }
 
-/* 顶部第 1 行左：单行主标题（放大加粗） */
+/* 顶部主标题已按需求移除，顶部留出悬浮导航胶囊高度避免重叠 */
 :is(#stage, .page-ghost) .v-studio.studio-editor .hero {
-  grid-column: 1 / -1;
-  padding: 2px 0 10px 0;
+  display: none;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .hero-title {
   font-size: 29px;
