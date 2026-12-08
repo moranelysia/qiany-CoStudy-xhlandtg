@@ -1,4 +1,5 @@
 import type { LearnProgressEvent, LearnProgressStage } from '../shared/learn-progress'
+import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,6 +39,7 @@ import {
   setCurrent,
   setPhase,
   setSessionPoint,
+  type SessionMeta,
 } from './learn/session-store'
 import { fetchPageText } from './web-fetch'
 import { fetchWebPage, searchWeb } from './deepseek-web'
@@ -49,7 +51,9 @@ import { fadeOtherSubjects, subjectOf } from './context/subject-fade'
 import { addSeconds, dayKeyOf, lastWeekMinutes, todayMinutes, todaySeconds } from './study-time'
 import { dailyCounts } from './learn/daily-stats'
 import { buildDimHints } from './prompt/layers'
-import { judgeAnswer } from './learn/evaluate'
+import { judgeAnswer, type JudgeResult } from './learn/evaluate'
+import { QUIZ_GUIDE, takeLearnQuiz } from './learn/quiz'
+import { runQuizSelfTest } from './learn/quiz-selftest'
 import { buildToolRouterGuide } from './prompt/tool-router'
 import { addMistake, listMistakes } from './learn/mistakes'
 import { learnerBrief, recordSessionOutcome } from './learn/learner'
@@ -74,6 +78,7 @@ import {
   recordCheck,
   saveSession,
   setGoal,
+  type SessionState,
 } from './learn/session'
 import { readTopic, writeTopic, type StudyTopic } from './learn/topic'
 import { describeTtsConfig, readTtsConfig, saveTtsConfig } from './tts/costudy-config'
@@ -122,6 +127,7 @@ const isDev = !app.isPackaged
 const isSmoke = process.argv.includes('--smoke')
 const isSelfTest = process.argv.includes('--selftest')
 const isUiTest = process.argv.includes('--uitest')
+const isQuizTest = process.argv.includes('--quiztest')
 const isMcpTest = process.argv.includes('--mcptest')
 const isOutboxTest = process.argv.includes('--outboxtest')
 const isMemSearchTest = process.argv.includes('--memsearchtest')
@@ -193,6 +199,17 @@ const isAsrTest = process.argv.includes('--asrtest')
  * 配置在 app 就绪前就要读一部分（应用名要早于窗口创建）。
  * Electron 在 ready 之前就允许调用 getAppPath()。
  */
+if (isQuizTest) {
+  const sandbox = mkdtempSync(join(tmpdir(), 'costudy-quiz-'))
+  app.setPath('userData', sandbox)
+  process.env.COSTUDY_WORKSPACE_ROOT = sandbox
+  process.env.COSTUDY_CONFIG_FILE = join(sandbox, 'costudy.config.json')
+  process.env.COSTUDY_DATA_DIR = join(sandbox, 'data')
+  process.env.COSTUDY_CARD_FILE = join(sandbox, 'data', 'cards', 'active.card.json')
+  process.env.COSTUDY_CACHE_DIR = join(sandbox, 'cache')
+  process.env.COSTUDY_LEARNING_DIR = join(sandbox, 'learning')
+  process.env.COSTUDY_DIAG_FILE = join(sandbox, 'diagnostics.jsonl')
+}
 const config: CostudyConfig = loadConfig({ projectRoot: app.getAppPath() })
 
 /** 角色卡仓库：增删改查 / 导入导出 / 切换当前卡 */
@@ -1604,7 +1621,7 @@ async function maybeAutoAnalyze(
 
   const recent = all
     .slice(-20)
-    .map((m) => (m.role === 'user' ? '学生：' : '你：') + String(m.text ?? '').slice(0, 200))
+    .map((m) => (m.role === 'user' ? '学生：' : '你：') + learnMessageText(m).slice(0, 200))
     .join('\n')
   if (!recent.trim()) return
 
@@ -1657,6 +1674,86 @@ function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgre
   }
 }
 let learningInFlight = false
+
+function learnMessageText(message: { text: string; quiz?: LearnQuiz }): string {
+  return message.quiz ? [message.text, quizQuestionText(message.quiz)].filter(Boolean).join('\n\n') : message.text
+}
+
+function applyLearnAssessment(
+  session: SessionMeta,
+  state: SessionState,
+  question: string,
+  answer: string,
+  result: Pick<JudgeResult, 'correct' | 'errorType' | 'wrongStep'>,
+): SessionState {
+  const name = session.point || '本轮练习'
+  if (result.correct !== null) {
+    const previous = listPoints(config.dataDir).find((p) => p.name === name)?.mastery ?? 0
+    upsertPoint(config.dataDir, { name, mastery: nextMastery(previous, result.correct), source: session.id })
+  }
+  if (result.correct === false) {
+    addMistake(config.dataDir, {
+      point: name,
+      question: question.slice(0, 120),
+      approach: answer.slice(0, 120),
+      errorType: result.errorType ?? '其他',
+      wrongStep: result.wrongStep ?? '',
+      sessionId: session.id,
+    })
+  }
+  const verdict = result.correct === null ? 'unclear' : result.correct ? 'correct' : 'wrong'
+  return recordCheck(state, { question, point: session.point || '', verdict })
+}
+
+function advanceLearnState(session: SessionMeta, state: SessionState, nextPhase: ReturnType<typeof decideNextPhase>): SessionState {
+  if (!nextPhase) return state
+  const moved = moveTo(state, nextPhase, 'auto')
+  if (!moved.ok) return state
+  setPhase(config.dataDir, session.id, moved.state.phase)
+  session.phase = moved.state.phase
+  if (nextPhase === 'wrap') {
+    const back = recordSessionOutcome(config.dataDir, moved.state)
+    diagAppend({ stage: 'session-outcome', points: back.pointsUpdated, weak: back.weakAdded })
+  }
+  return moved.state
+}
+
+ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: QuizSubmission) => {
+  if (learningInFlight) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
+  const session = currentSession(config.dataDir)
+  if (!session || session.id !== sessionId || typeof submission?.quizId !== 'string' ||
+      !Number.isInteger(submission.optionIndex)) return { ok: false, error: '这道题已不在当前对话中。' }
+
+  const history = loadMessages(config.dataDir, session.id)
+  const prior = history.find((message) => message.role === 'user' && message.quizAnswer?.quizId === submission.quizId)
+  if (prior?.quizAnswer) {
+    return prior.quizAnswer.optionIndex === submission.optionIndex
+      ? { ok: true }
+      : { ok: false, error: '已经提交过这道题。' }
+  }
+  const latest = history.at(-1)
+  const quiz = latest?.role === 'assistant' ? latest.quiz : undefined
+  if (!quiz || quiz.id !== submission.quizId) return { ok: false, error: '这道题已不在当前轮次。' }
+  const option = quiz.options[submission.optionIndex]
+  if (typeof option !== 'string') return { ok: false, error: '请选择题目中提供的选项。' }
+
+  const answer = '我选 ' + quizOptionLabel(submission.optionIndex) + '。' + option
+  const saved = appendMessage(config.dataDir, session.id, 'user', answer, undefined, {
+    quizAnswer: { quizId: quiz.id, optionIndex: submission.optionIndex },
+  })
+  if (!saved.ok) return { ok: false, error: saved.error ?? '无法保存作答，请重试。' }
+  if (session.phase === 'check') {
+    try {
+      const state = loadSessionState(config.dataDir, session, config.stage)
+      const graded = applyLearnAssessment(session, state, quiz.question, answer, { correct: submission.optionIndex === quiz.correctIndex })
+      saveSession(config.dataDir, advanceLearnState(session, graded, decideNextPhase(graded)))
+    } catch (err) {
+      diagAppend({ stage: 'quiz-assessment-save-fail', error: String(err).slice(0, 160) })
+      return { ok: true, warning: '作答已保存，学习进度暂时未能更新。' }
+    }
+  }
+  return { ok: true }
+})
 
 async function runLearnReply(payload: LearnRequest, retryMessages?: ReturnType<typeof loadMessages>, progress?: LearnProgress) {
   if (learningInFlight) return { ok: false, error: '正在处理另一条伴学消息，请稍后重试。' }
@@ -1714,13 +1811,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     const winForCompress = Number(process.env['COSTUDY_CTX_WINDOW'] ?? 128000)
     // 按 token 占比判断（不再按条数）：超过窗口 60% 才压，压到最近部分不超过 25%
     const plan = planCompressionByTokens(
-      allMessages.map((m) => ({ role: m.role as 'user' | 'assistant', text: String(m.text ?? '') })),
+      allMessages.map((m) => ({ role: m.role, text: learnMessageText(m) })),
       prev?.upTo ?? 0,
       winForCompress,
     )
     if (plan && !retryMessages) {
       const transcript = renderForSummary(
-        allMessages.map((m) => ({ role: m.role as 'user' | 'assistant', text: String(m.text ?? '') })),
+          allMessages.map((m) => ({ role: m.role, text: learnMessageText(m) })),
         plan.from,
         plan.to,
       )
@@ -1759,7 +1856,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const currentSubject = subjectOf(String(text ?? ''))
   const fadedHistory = fadeOtherSubjects(
     allMessages.slice(-12).map((m) => {
-      const stripped = stripImageMarkers(m.text)
+      const stripped = stripImageMarkers(learnMessageText(m))
       /* 只发图不打字时，剥掉 [图片:…] 标记后正文是**空串**。
        * 空 user 消息会让模型以为"用户什么都没说" —— 实测它回的是
        * 「你还没说话。」，而实际上人家刚发了一张题目照片（2026-11-02）。
@@ -1807,6 +1904,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   // 记忆第三层：从以往会话里召回相关片段（BM25，零依赖、不发网络请求）
   const recallBlock = formatRecall(searchSessions(config.dataDir, text, { topK: 3 }))
   diagAppend({ stage: 'recall', chars: recallBlock.length })
+  const topic = readTopic(config.dataDir)
   const system = [
     buildSystemPrompt({
       card,
@@ -1825,6 +1923,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     CHART_GUIDE,
   DIAGRAM_GUIDE,
     MATH_GUIDE,
+    QUIZ_GUIDE,
+    '【出题参考】当前科目：' + topic.course + '。当前学习目标：' + (state.goal || topic.goal) + '。如果学习者指定其他主题，以本轮明确要求为准。',
     // 语音输入专名表：只作谐音参考，不改写原文（用户可编辑 记忆/asr-词表.json）
     glossaryPrompt(config.dataDir),
     summaryBlock,
@@ -1835,7 +1935,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     '【工具】遇到"现在几点 / 今天几号 / 今年是哪年"这类与当前时间有关的问题，必须先调用 get_current_time 工具取真实时间，再回答；不要凭训练数据猜。',
     payload.practice
       ? '【本轮请求】围绕刚学的「' + (currentPoint(state)?.name || session.point || state.points.at(-1)?.name || '知识点') +
-        '」出一道同类题，使用不同的数字或情境。只给题目，等学习者作答，不给答案、不评判、不要输出进度标记。'
+        '」出一道同类单选题，使用不同的数字或情境，按 costudy-quiz 格式输出。答案和解析只能写在卡片数据内。不要评判这一轮，不要输出进度标记。'
       : '',
     // 图片：视觉模型会真的看到图，不需要这段；纯文本模型必须知道自己看不到
     !vision && imgMetas.length ? imagePromptNote(imgMetas) : '',
@@ -1850,6 +1950,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     // 先走"带工具"的循环：模型可以自己查时间这类只读工具。
     beginTurnCharts()
     let reply = ''
+    let quiz: LearnQuiz | undefined
     let toolsUsed: Array<{ name: string; args: string; result: string }> = []
     // 断网重试：只对网络层错误重试（401/400 直接放弃，见 retry.ts）
     const withTools = await withRetry(
@@ -1876,6 +1977,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     )
     if (withTools.ok) {
       reply = withTools.reply
+      quiz = withTools.quiz
       toolsUsed = withTools.used
       if (toolsUsed.length) {
         console.log('[TOOLS] used: ' + toolsUsed.map((t) => t.name).join(','))
@@ -1901,6 +2003,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
           // 上面已经重试过 2 次，这里只再试 1 次：合计 3 次，别让用户等三分钟
           { attempts: 1 },
         )
+        const structured = takeLearnQuiz(reply)
+        reply = structured.text
+        quiz = structured.quiz
       } catch (err) {
         // 重试也没成功：把这条消息存进待发送队列，重启后还能重发
         const reason = err instanceof Error ? err.message : String(err)
@@ -1914,7 +2019,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     if (reply.includes('[画图:')) progress?.('drawing')
     const rescued = await renderLeakedDiagram(reply.trim())
     const raw = ensureChartMarkers(stripTextCalls(rescued, toolNames()), toolsUsed)
-    if (!raw) {
+    if (!raw && !quiz) {
       // 以前这里直接 return，用户看到的就是"它不理我"——一句解释都没有。
       // 现在写一条落盘的消息，说清楚发生了什么，并给一个可执行的下一步。
       diagAppend({ stage: 'reply-empty', toolsUsed: toolsUsed.map((t) => t.name).join(',') })
@@ -1970,47 +2075,22 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
     // P4：检验阶段判对错 -> 更新掌握度 / 记错题（让知识点表真的有数据）
     let judged: string | null = null
-    if (state.phase === 'check' && payload.practice) {
-      state = { ...state, lastQuestion: clean.slice(0, 600), lastCheck: undefined }
+    if (state.phase === 'check' && (payload.practice || quiz)) {
+      state = { ...state, lastQuestion: (quiz?.question ?? clean).slice(0, 600), lastCheck: undefined }
     } else if (session.phase === 'check') {
       progress?.('checking')
       const lastAssistant = allMessages
         .filter((m) => m.role === 'assistant')
         .slice(-1)[0]
-      console.log("[JUDGE-INPUT] question=" + JSON.stringify((lastAssistant?.text ?? "").slice(0, 120)) + " answer=" + JSON.stringify(text.slice(0, 80)))
+      const question = lastAssistant ? learnMessageText(lastAssistant) : ''
+      console.log("[JUDGE-INPUT] question=" + JSON.stringify(question.slice(0, 120)) + " answer=" + JSON.stringify(text.slice(0, 80)))
       const verdict = await judgeAnswer(client, {
-        question: lastAssistant?.text ?? '',
+        question,
         answer: text,
         point: session.point || undefined,
       })
-      if (verdict.correct === true) {
-        const name = session.point || '本轮练习'
-        const prev = listPoints(config.dataDir).find((p) => p.name === name)?.mastery ?? 0
-        upsertPoint(config.dataDir, { name, mastery: nextMastery(prev, true), source: session.id })
-        judged = 'correct'
-      } else if (verdict.correct === false) {
-        const name = session.point || '本轮练习'
-        const prev = listPoints(config.dataDir).find((p) => p.name === name)?.mastery ?? 0
-        upsertPoint(config.dataDir, { name, mastery: nextMastery(prev, false), source: session.id })
-        addMistake(config.dataDir, {
-          point: name,
-          question: (lastAssistant?.text ?? '').slice(0, 120),
-          approach: text.slice(0, 120),
-          // 判题时一起给出的错因：让错题本记的是「为什么错」，而不只是「错了」
-          errorType: verdict.errorType ?? '其他',
-          wrongStep: verdict.wrongStep ?? '',
-          sessionId: session.id,
-        })
-        judged = 'wrong'
-      } else {
-        judged = 'unclear'
-      }
-      // 题目 + 知识点 + 结论一起记进会话状态，重启后还能回答「他刚才错在哪道题」
-      state = recordCheck(state, {
-        question: lastAssistant?.text ?? '',
-        point: session.point || '',
-        verdict: judged === 'correct' ? 'correct' : judged === 'wrong' ? 'wrong' : 'unclear',
-      })
+      state = applyLearnAssessment(session, state, question, text, verdict)
+      judged = state.lastCheck?.verdict ?? null
     }
 
     // 记下这一轮模型实际给了哪些标记：下一轮"该给的没给"时据此提醒
@@ -2018,8 +2098,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
     // 由程序决定是否推进阶段：事件齐了就走，没齐就停在原地。
     // 模型不再有机会自己说"我们进入下一步"。
-    let nextPhase = payload.practice ? null : decideNextPhase(state)
-    if (!nextPhase && !payload.practice) {
+    let nextPhase = payload.practice || quiz ? null : decideNextPhase(state)
+    if (!nextPhase && !payload.practice && !quiz) {
       // 兜底：模型忘了给 [目标:] 时，用学生原话当目标（仅在学习请求且目标为空时生效）
       const inferred = inferGoal(state, text)
       if (inferred !== state) {
@@ -2028,23 +2108,10 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         diagAppend({ stage: 'goal-inferred' })
       }
     }
-    if (nextPhase) {
-      const moved = moveTo(state, nextPhase, 'auto')
-      if (moved.ok) {
-        state = moved.state
-        setPhase(config.dataDir, session.id, state.phase)
-        session.phase = state.phase
-        // 收尾这一步把整节课的结果回写长期档案：
-        // 讲过的点更新掌握度，探测出的薄弱点落成低分知识点（下次拆课会先看它们）
-        if (nextPhase === 'wrap') {
-          const back = recordSessionOutcome(config.dataDir, state)
-          diagAppend({ stage: 'session-outcome', points: back.pointsUpdated, weak: back.weakAdded })
-        }
-      }
-    }
-
     progress?.('saving')
-    appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.length ? toolsUsed.map((t) => t.name) : undefined)
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), quiz ? { quiz } : undefined)
+    if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
+    state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据
     saveSession(config.dataDir, { ...state, updatedAt: new Date().toISOString() })
     diagAppend({ stage: 'reply-ok' })
@@ -2055,6 +2122,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       sessionId: session.id,
       phase: session.phase,
       reply: clean,
+      quiz,
       recalled,
       judged,
       memorized: items.length,
@@ -4146,6 +4214,14 @@ if (isCardViewTest) {
       }, 2600)
     }
 
+    if (isQuizTest) {
+      setTimeout(() => {
+        void runQuizSelfTest(win).then(() => app.exit(0)).catch((err) => {
+          console.error('[QUIZTEST] FAIL ' + String(err))
+          app.exit(1)
+        })
+      }, 1200)
+    }
     /* ---------- 插件页自检 ----------
      * 用户要求"把这些插件全部安装了"。这个自检验两件事：
      *   1. 存储层：四条能力插件 installed=true 且 enabled=true

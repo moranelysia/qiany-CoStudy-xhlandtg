@@ -1,4 +1,5 @@
 import type { WebAttachment } from '../../shared/web-attachment'
+import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
 import type { LabPreviewRequest, LabPreviewResult } from '../../shared/lab-preview'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../../shared/learn-progress'
 export {}
@@ -103,6 +104,7 @@ declare global {
         phase?: string
         attachments?: WebAttachment[]
         reply?: string
+        quiz?: LearnQuiz
         client?: string
         error?: string
         /** 开了联网搜索时，这轮回答引用到的网页 */
@@ -110,6 +112,7 @@ declare global {
         /** 开了搜索但没搜成功的原因（回答仍会返回） */
         searchError?: string
       }>
+      learnQuizAnswer?: (sessionId: string, answer: QuizSubmission) => Promise<{ ok: boolean; error?: string; warning?: string }>
 
       /** 抓网页正文（M3 的资料补充） */
       webFetch?: (url: string) => Promise<{

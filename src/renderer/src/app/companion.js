@@ -456,6 +456,35 @@ body:has(.v-comp .learn-wrap) {
 .v-comp .learn-stage { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
   gap: 10px; margin: -3px 0 12px; color: var(--label-2); font-size: var(--fs-subhead); }
 .v-comp .learn-stage[hidden], .v-comp .learn-stage button[hidden], .v-comp .learn-pending-text[hidden] { display: none; }
+.v-comp .learn-stage .btn { flex-shrink: 0; }
+.v-comp .learn-quiz {
+  flex-basis: 100%; width: min(100%, 660px); max-width: 660px; min-width: 0;
+  padding: clamp(14px, 2.5vw, 23px); border-radius: 20px; border: 1px solid var(--separator);
+  background: rgba(255,255,255,.86); color: var(--ink); font-size: var(--fs-body);
+}
+:root[data-theme='dark'] .v-comp .learn-quiz { background: #1f2630; }
+.v-comp .learn-quiz fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.v-comp .learn-quiz legend { padding: 0; font-size: 12px; font-weight: 650; color: var(--label-2); }
+.v-comp .quiz-question { font-size: clamp(16px, 2vw, 21px); font-weight: 650; line-height: 1.55; margin: 6px 0 16px; }
+.v-comp .quiz-options { display: grid; gap: 8px; }
+.v-comp .quiz-option {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: center;
+  min-height: 44px; padding: 7px 12px; border: 1px solid var(--separator); border-radius: 12px;
+  line-height: 1.52; overflow-wrap: anywhere; cursor: pointer;
+}
+.v-comp .quiz-option input { margin: 0; accent-color: var(--blue); }
+.v-comp .quiz-option:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.v-comp .quiz-option:has(:checked) { background: var(--blue-tint); border-color: var(--blue); }
+.v-comp .learn-quiz fieldset:disabled .quiz-option { cursor: default; }
+.v-comp .quiz-option[data-result='correct'] { background: rgba(46,170,112,.12); border-color: #2c9b69; }
+.v-comp .quiz-option[data-result='wrong'] { background: rgba(232,83,76,.12); border-color: #d56058; }
+.v-comp .quiz-letter { color: var(--label-2); font-weight: 650; font-size: 13px; }
+.v-comp .quiz-actions { display: flex; justify-content: flex-end; margin-top: 13px; }
+.v-comp .quiz-actions:has(button[hidden]), .v-comp .quiz-status:empty { display: none; }
+.v-comp .quiz-status { margin-top: 10px; font-weight: 650; line-height: 1.5; }
+.v-comp .learn-quiz[data-quiz-state] .quiz-status { padding-top: 12px; border-top: 1px solid var(--separator); outline: none; }
+.v-comp .quiz-explanation { margin-top: 6px; line-height: 1.65; overflow-wrap: anywhere; }
+.v-comp .learn-quiz .katex-display { max-width: 100%; overflow: auto hidden; }
 .v-comp .learn-pending-status { color: var(--label-2); font-size: var(--fs-subhead); }
 .v-comp .learn-pending-text { white-space: pre-wrap; word-break: break-word; margin-top: 5px; }
 .v-comp .learn-retry { flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end;
@@ -728,6 +757,7 @@ function renderLearn(root) {
 
       ${web ? '' : `<div class="learn-stage" data-learn-stage hidden>
         <span data-learn-stage-text></span>
+        <button class="btn ghost" type="button" data-learn-quiz>出一道选择题</button>
         <button class="btn ghost" type="button" data-learn-practice hidden>做一道同类题</button>
       </div>`}
 

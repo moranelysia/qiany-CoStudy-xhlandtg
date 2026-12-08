@@ -17,6 +17,8 @@
  *   由调用方决定退回普通 complete()。这里不吞异常、也不假装成功。
  */
 import type { ChatMessage } from './client'
+import type { LearnQuiz } from '../../shared/learn-quiz'
+import { takeLearnQuiz } from '../learn/quiz'
 import { runTool, toolNames, toolSchemas, type ToolPermission } from '../tools'
 
 export interface ToolsConfig {
@@ -29,6 +31,7 @@ export interface ToolsConfig {
 export interface ToolsResult {
   ok: boolean
   reply: string
+  quiz?: LearnQuiz
   /** 这一轮实际调用了哪些工具（给界面显示"正在查时间…"用） */
   used: Array<{ name: string; args: string; result: string }>
   error?: string
@@ -375,7 +378,7 @@ export async function completeWithTools(
 
     // 没有结构化工具调用
     if (!calls.length) {
-      const content = typeof message?.content === 'string' ? message.content.trim() : ''
+      const { text: content, quiz } = takeLearnQuiz(typeof message?.content === 'string' ? message.content : '')
 
       // 但正文里可能有 `<tool_call>…</tool_call>` —— 有的模型只会这么调工具。
       // 替它执行完继续下一轮，别把这段协议文本丢给用户看。
@@ -393,10 +396,10 @@ export async function completeWithTools(
       }
 
       const cleaned = ensureChartMarkers(stripTextCalls(content, toolNames()), used)
-      if (!cleaned) {
+      if (!cleaned && !quiz) {
         return { ok: false, reply: '', used, error: '模型既没调工具也没给正文' }
       }
-      return { ok: true, reply: cleaned, used }
+      return { ok: true, reply: cleaned, quiz, used }
     }
 
     // 有工具调用：先把这个 assistant 消息（含 tool_calls）原样放回对话

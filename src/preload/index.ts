@@ -1,4 +1,5 @@
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
+import type { LearnQuiz, QuizSubmission } from '../shared/learn-quiz'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
 import { contextBridge, ipcRenderer } from 'electron'
 
@@ -148,6 +149,7 @@ const api = {
     sessionId?: string
     phase?: string
     reply?: string
+    quiz?: LearnQuiz
     client?: string
     error?: string
     /** 开了联网搜索时，这次回答引用了哪些网页 */
@@ -155,6 +157,8 @@ const api = {
     /** 开了搜索但没搜成功时的原因（回答仍然会返回，只是没有联网内容） */
     searchError?: string
   }> => ipcRenderer.invoke('learn:reply', payload),
+  learnQuizAnswer: (sessionId: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string }> =>
+    ipcRenderer.invoke('learn:quiz-answer', sessionId, answer),
 
   /** 抓网页正文（M3 的资料补充） */
   webFetch: (url: string): Promise<{

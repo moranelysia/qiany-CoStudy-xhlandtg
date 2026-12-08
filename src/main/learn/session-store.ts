@@ -15,6 +15,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
 import { loadSessionState, moveTo, PHASE_LABEL, saveSession, type Phase } from './session'
 
 export interface SessionMeta {
@@ -41,6 +42,8 @@ export interface Message {
   at: string
   /** 这条回复用到了哪些工具（界面据此显示标记）；老消息没有这个字段 */
   tools?: string[]
+  quiz?: LearnQuiz
+  quizAnswer?: QuizSubmission
 }
 
 export function chatDir(dataDir: string): string {
@@ -153,9 +156,10 @@ export function appendMessage(
   role: Message['role'],
   text: string,
   tools?: string[],
+  interactive?: Pick<Message, 'quiz' | 'quizAnswer'>,
 ): { ok: boolean; meta?: SessionMeta; error?: string } {
   const trimmed = text.trim()
-  if (!trimmed) return { ok: false, error: '空消息' }
+  if (!trimmed && !interactive?.quiz) return { ok: false, error: '空消息' }
 
   const index = readIndex(dataDir)
   const meta = index.items.find((s) => s.id === id)
@@ -164,7 +168,7 @@ export function appendMessage(
   try {
     const file = logFile(dataDir, id)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const line = JSON.stringify(tools && tools.length ? { role, text: trimmed, at: nowIso(), tools } : { role, text: trimmed, at: nowIso() })
+    const line = JSON.stringify({ role, text: trimmed, at: nowIso(), ...(tools?.length ? { tools } : {}), ...interactive })
     fs.appendFileSync(file, line + '\n', 'utf8')
 
     const firstUser = role === 'user' && meta.count === 0

@@ -1,4 +1,5 @@
 import type { WebAttachment } from '../../shared/web-attachment'
+import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import type { LearnPhaseStatus, LearnProgressStage, QueuedLearnMessage } from '../../shared/learn-progress'
 /**
  * 学习界面接线（P1 最后一步）。
@@ -29,11 +30,14 @@ interface Msg {
   at: string
   tools?: string[]
   attachments?: WebAttachment[]
+  quiz?: LearnQuiz
+  quizAnswer?: QuizSubmission
 }
 
 import { renderChart, splitCharts } from './chart-ui'
 import { openMemoryLibrary } from './memory-ui'
 import { setMarkdownContent } from './markdown'
+import { renderLearnQuiz } from './learn-quiz-ui'
 import { openSettings } from './settings-ui'
 import { bindWebAttachmentPicker, pendingFiles, removeSentFiles, renderAttachmentList, showAttachmentComposer } from './web-attachments'
 
@@ -119,6 +123,8 @@ function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
   }
   const practice = row.querySelector<HTMLButtonElement>('[data-learn-practice]')
   if (practice) practice.hidden = !phase.canPractice
+  const quiz = row.querySelector<HTMLButtonElement>('[data-learn-quiz]')
+  if (quiz) quiz.hidden = phase.canPractice
   row.hidden = false
 }
 
@@ -148,8 +154,10 @@ function pendingReply(t: HTMLElement): { element: HTMLElement; requestId: string
     const label = PROGRESS_LABEL[event.stage]
     if (label && status.textContent !== label) status.textContent = label
     if (event.text) {
-      preview.textContent = event.text
-      preview.hidden = false
+      const quizWire = /^[ \t]*(?:`{3,}|~{3,})[ \t]*costudy-quiz\b/im.exec(event.text)
+      preview.textContent = quizWire ? event.text.slice(0, quizWire.index).trimEnd() : event.text
+      preview.hidden = !preview.textContent
+      if (quizWire) status.textContent = '正在准备选择题…'
     } else if (['preparing', 'searching', 'drawing', 'tool'].includes(event.stage)) {
       preview.hidden = true
       preview.textContent = ''
@@ -366,7 +374,14 @@ function svgToPngDataUrl(svg: SVGElement): Promise<string> {
   })
 }
 
-function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[]): HTMLElement {
+interface QuizView {
+  quiz: LearnQuiz
+  origin: string
+  open: boolean
+  saved?: number
+}
+
+function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'learn-msg ' + (role === 'user' ? 'me' : 'ai')
 
@@ -395,7 +410,7 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
   const segments = role === 'assistant' ? splitCharts(cleanText) : [{ type: 'text' as const, text: cleanText }]
   for (const seg of segments) {
     if (seg.type === 'text') {
-      if (!seg.text && attachments?.length) continue
+      if (!seg.text && (attachments?.length || activity)) continue
       const b = document.createElement('div')
       b.className = 'learn-bubble'
       // 文字段走 KaTeX：分数上下堆叠、指数上标，和课本一致
@@ -492,6 +507,11 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
     })()
   }
   if (attachments?.length) renderAttachmentList(wrap, attachments)
+  if (activity) {
+    const { quiz, origin, open, saved } = activity
+    const submit = open ? (optionIndex: number) => submitQuiz(origin, { quizId: quiz.id, optionIndex }) : undefined
+    wrap.appendChild(renderLearnQuiz(quiz, submit, saved))
+  }
   appendToolTag(wrap, tools)
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
   const copyable = role === 'assistant' ? cleanText : ''
@@ -600,8 +620,17 @@ async function renderHistory(): Promise<void> {
       content.appendChild(bubble('assistant', opening))
     } else {
       const retryIds = trackQueuedMessages(messages, pending)
+      const answers = new Map<string, number>()
+      const quizzes = new Set(messages.map((message) => message.quiz?.id))
+      for (const message of messages) {
+        if (message.quizAnswer) answers.set(message.quizAnswer.quizId, message.quizAnswer.optionIndex)
+      }
       messages.forEach((message, index) => {
-        const element = bubble(message.role, message.text, message.tools, message.attachments)
+        if (isDesktop() && message.quizAnswer && quizzes.has(message.quizAnswer.quizId)) return
+        const activity = isDesktop() && message.role === 'assistant' && message.quiz
+          ? { quiz: message.quiz, origin: meta.id, open: index === messages.length - 1, saved: answers.get(message.quiz.id) }
+          : undefined
+        const element = bubble(message.role, message.text, message.tools, message.attachments, activity)
         const retry = retryIds.get(index)
         if (retry) attachMessageRetry(element, retry, t)
         content.appendChild(element)
@@ -745,6 +774,34 @@ function ensureReportButton(): void {
   top.appendChild(btn)
 }
 
+async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string }> {
+  const api = window.costudy
+  const t = thread()
+  if (!t || !api?.learnQuizAnswer || sessionId !== origin) return { ok: false, error: '这道题已不在当前对话中。' }
+  if (busy) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
+  busy = true
+  try {
+    const result = await api.learnQuizAnswer(origin, answer)
+    if (result.ok) {
+      if (thread() === t && sessionId === origin) {
+        lastMsgCount += 1
+        void api.sessionEnsure().then((data) => {
+          const meta = data as SessionMeta | null
+          if (meta?.id === origin && thread() === t && sessionId === origin) paintLearningPhase(t, meta.progress)
+        }).catch(() => undefined)
+      }
+      window.dispatchEvent(new Event('costudy:turn-complete'))
+    }
+    return result
+  } finally {
+    busy = false
+  }
+}
+
+function expireQuiz(t: HTMLElement): void {
+  t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
+}
+
 async function send(text: string, input?: HTMLInputElement, practice = false): Promise<void> {
   const api = window.costudy
   const t = thread()
@@ -786,6 +843,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
 
   const showSendError = (message: string, queued = false, requiresModel = false, outboxId?: string): void => {
     if (queued && outboxId) {
+      expireQuiz(t)
       attachMessageRetry(sent, outboxId, t)
       return
     }
@@ -857,7 +915,9 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
       }
     }
     if (!stillHere() && (isDesktop() || origin)) return
-    const reply = bubble('assistant', result.reply ?? '')
+    expireQuiz(t)
+    const quiz = isDesktop() ? result.quiz : undefined
+    const reply = bubble('assistant', result.reply ?? '', undefined, undefined, quiz ? { quiz, origin, open: true } : undefined)
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
       const list = document.createElement('ul')
@@ -887,7 +947,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false): P
     // 语音开着就念出来（引擎关着时 speak 会直接返回）
     // 工具调用要可见：用户得知道"这个回答是查过实时数据才给出的"
     // 工具标记由 renderHistory 从消息数据的 tools 字段渲染（落盘后自动出现）
-    void speak(result.reply ?? '')
+    void speak(quiz ? [result.reply, quizQuestionText(quiz)].filter(Boolean).join('\n') : result.reply ?? '')
     if (!isDesktop() && result.sessionId) sessionId = result.sessionId
     if (thread() === t) {
       lastMsgCount += 2
@@ -1102,6 +1162,9 @@ export function installLearnSession(): void {
       if (field) field.disabled = true
       current.closest('.v-comp')?.querySelector('[data-learn-practice]')?.addEventListener('click', () => {
         void send('给我一道同类题，我想自己试试。', undefined, true)
+      })
+      current.closest('.v-comp')?.querySelector('[data-learn-quiz]')?.addEventListener('click', () => {
+        void send('围绕当前学习内容，给我出一道单项选择题，我想自己作答。')
       })
     }
     const comp = current.closest('.v-comp')
