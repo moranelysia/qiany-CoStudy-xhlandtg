@@ -906,11 +906,19 @@ body:has(#stage .v-studio.studio-editor) {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  align-items: center;
+  align-items: flex-end;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-wrap:has(.more-body.is-open) {
+  display: contents;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-wrap:has(.more-body.is-open) > .more-btn {
+  grid-column: -2 / -1;
+  justify-self: end;
+  align-self: end;
+}
+:is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-wrap:has(.more-body.is-open) > .more-body.is-open {
   grid-column: 1 / -1;
-  align-items: stretch;
+  margin-top: 4px;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .dims .more-btn {
   height: 40px;
