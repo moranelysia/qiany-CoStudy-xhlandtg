@@ -460,9 +460,9 @@ function installDiag(win: BrowserWindow): void {
 }
 
 function createWindow(): BrowserWindow {
-  // 大背景透明：窗口本身不铺底色，玻璃下面透出的是桌面。
-  // Windows 11 22H2+ 叠一层系统亚克力（acrylic），macOS 用 vibrancy，
-  // 其余平台只做 CSS 透明 —— 不支持时 Electron 会忽略这些选项。
+  // A layered Windows window can fill the work area without entering the
+  // maximized state. Use a regular resizable window with the same custom controls.
+  const transparent = process.platform !== 'win32'
   const win = new BrowserWindow({
     width: 1180,
     height: 800,
@@ -471,21 +471,8 @@ function createWindow(): BrowserWindow {
     show: !isSmoke,
     title: config.appName,
     icon: join(config.projectRoot, 'resources', 'costudy.ico'),
-    // 窗口外观（这一版的取舍）：
-    //   backgroundColor 不透明 #eef2f8 —— 原先用透明窗口 + acrylic，
-    //     但滚动时合成器偶尔丢帧，缝隙里露出的就是白/亚克力，
-    //     表现为"白框闪一下又消失"。<html> 那边也垫了同色底做双保险
-    //     （见 styles/transparent.css）。
-    //   frame: false —— 无边框，系统按钮没了，改由渲染层自绘
-    //     （src/renderer/src/window-controls.ts）。
-    // ↑ 上面那段是上一版的结论，已被下面这条推翻（补充于 2026-10）：
-    //   窗口从来没设过 transparent: true —— 只把 backgroundColor 设成
-    //   '#00000000' 并不会让 Windows 窗口真的透明，网页没画到的像素由系统
-    //   填成白色。这才是"顶上一条白边、滚动时闪一下"的真正来源。
-    //   现在改成真正的分层透明窗口（WS_EX_LAYERED）：系统不画边框，
-    //   缺口也没有白色可露；底色由 <html> 的 #eef2f8 + 色雾负责。
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent,
+    backgroundColor: transparent ? '#00000000' : '#ffffff',
     frame: false,
     hasShadow: true,
     webPreferences: {
@@ -498,9 +485,6 @@ function createWindow(): BrowserWindow {
 
   // 双保险：即使系统仍画菜单栏，也把它藏掉
   win.setMenuBarVisibility(false)
-
-  // 底色和色雾同色：万一某一帧没画上，露出来也看不出来
-  win.setBackgroundColor('#00000000')
 
   /* ---------- 全屏 ---------- */
   fullscreenState.set(win, false)
@@ -3653,6 +3637,31 @@ if (isCardViewTest) {
           }))()`)) as { winbar: number; wincontrols: number; padTop: string }
           console.log('[WINTEST] old bar: ' + counts.winbar + ', self-drawn buttons: ' + counts.wincontrols + ', body padding-top: ' + counts.padTop)
 
+          if (process.platform === 'win32') {
+            await run("document.querySelector('[data-ob-skip]')?.click()")
+            const clickMax = async (): Promise<void> => {
+              const position = (await run(`(() => {
+                const r = document.querySelector('[data-win="max"]').getBoundingClientRect()
+                return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+              })()`)) as { x: number; y: number }
+              win.webContents.sendInputEvent({ ...position, type: 'mouseDown', button: 'left', clickCount: 1 })
+              win.webContents.sendInputEvent({ ...position, type: 'mouseUp', button: 'left', clickCount: 1 })
+              await new Promise((resolve) => setTimeout(resolve, 300))
+            }
+            const normal = win.getBounds()
+            const buttonLabel = "document.querySelector('[data-win=max]').getAttribute('aria-label')"
+            await clickMax()
+            if (!win.isMaximized() || await run(buttonLabel) !== '还原') {
+              throw new Error('点击后窗口没有进入最大化状态')
+            }
+            await clickMax()
+            const restored = win.getBounds()
+            if (win.isMaximized() || await run(buttonLabel) !== '最大化' ||
+                (['x', 'y', 'width', 'height'] as const).some((key) => Math.abs(restored[key] - normal[key]) > 1)) {
+              throw new Error('再次点击后窗口没有还原到原来的尺寸和位置')
+            }
+            console.log('[WINTEST] maximize and restore: PASS')
+          }
 
           // 灵动岛切换（岛切换）：必须用真实鼠标事件 —— 合成 click 绕过命中测试，
           // 而这里要验的正是"真实窗口里点得到"
