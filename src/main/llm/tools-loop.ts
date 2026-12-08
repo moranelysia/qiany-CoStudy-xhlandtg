@@ -235,6 +235,7 @@ export async function completeWithTools(
     thinking?: CompleteOptions['thinking']
     temperature?: number
     allow?: ToolPermission[]
+    availableTools?: string[]
     onRound?: () => void
     onTool?: (name: string) => void
     onText?: (text: string) => void
@@ -247,7 +248,11 @@ export async function completeWithTools(
   const convo: Array<Record<string, unknown>> = messages.map((m) => ({ role: m.role, content: m.content }))
   // schema 层和执行层必须用同一份权限：否则模型看得见却调不动（2026-11-02 修）
   const allow = options.allow ?? ['read']
-  const tools = toolSchemas(allow)
+  const tools = toolSchemas(allow).filter(({ function: schema }) => options.availableTools?.includes(schema.name) ?? true)
+  const offered = new Set(tools.map(({ function: schema }) => schema.name))
+  const executeTool = (name: string, args: string) => offered.has(name)
+    ? runTool(name, args, allow)
+    : { ok: false, content: '这轮不能使用该能力。请继续回答当前问题。' }
   if (!tools.length) {
     return { ok: false, reply: '', used, error: '没有可用工具' }
   }
@@ -316,7 +321,7 @@ export async function completeWithTools(
         convo.push({ role: 'assistant', content })
         for (const call of textCalls) {
           options.onTool?.(call.name)
-          const result = await runTool(call.name, call.args, allow)
+          const result = await executeTool(call.name, call.args)
           used.push({ name: call.name, args: call.args, result: result.content })
           // 用 user 而不是 tool：这条链路本来就没有 tool_call_id，塞 role:'tool' 会被服务端拒
           convo.push({ role: 'user', content: '[工具结果] ' + call.name + '\n' + result.content })
@@ -343,7 +348,7 @@ export async function completeWithTools(
       const name = call.function?.name ?? ''
       const args = call.function?.arguments ?? '{}'
       options.onTool?.(name)
-      const result = await runTool(name, args, allow)
+      const result = await executeTool(name, args)
       used.push({ name, args, result: result.content })
       convo.push({
         role: 'tool',

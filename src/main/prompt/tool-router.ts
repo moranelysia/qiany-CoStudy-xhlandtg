@@ -25,11 +25,11 @@ const ROUTES: Route[] = [
   },
   {
     tools: ['draw_circuit'],
-    when: '电路图 —— 必须用 draw_circuit（网表格式见 circuit_spec），不要自己摆方框',
+    when: '带标准符号与接线校验的电路图 —— 用 draw_circuit（网表格式见 circuit_spec）',
   },
   {
     tools: ['render_experiment'],
-    when: '物理/化学/生物的经典装置（单摆、斜面、滴定、光合作用、谱系图）—— 用 render_experiment',
+    when: '经典实验装置（单摆、斜面运动、滴定）—— 用 render_experiment。只问斜面受力和力的方向时优先用 draw_forces',
   },
   {
     tools: ['draw_optics', 'draw_apparatus', 'draw_mitosis', 'draw_forces', 'draw_em'],
@@ -45,9 +45,30 @@ const ROUTES: Route[] = [
   },
   {
     tools: ['get_current_time'],
-    when: '问现在几点、今天几号 —— 用 get_current_time，不要按训练数据猜',
+    when: '仅当当前问题需要知道具体时间或日期时使用 get_current_time；画图和普通讲解时直接处理当前主题',
   },
 ]
+
+export function asksForCurrentTime(text: string): boolean {
+  return /(?:现在|此刻|当前|今天|今年)[^，。！？\n]{0,8}(?:几点|几分了|几号|几月几日|几月几号|哪一年|哪年|星期几|周几|礼拜几|什么时间|什么日期|什么时区|时间是|日期是)|当地时间|北京时间|现在时间|今天日期|当前日期|\b(?:what time is it|what(?:'s| is) the date|current (?:local )?time)\b/i.test(text)
+}
+
+export function useStandaloneDiagram(text: string, previous: string[], tools: string[]): boolean {
+  const hasLab = tools.includes('draw_diagram')
+  const hasMath = tools.includes('plot_function') || tools.includes('plot_geometry')
+  if (hasLab && hasMath) return false
+
+  const drawing = /画|绘制|可视化|示意图|受力图|电路图|光路图|函数.*图像/
+  const earlierRequest = previous.findLast((entry) => drawing.test(entry))
+  const followUp = /^(?:有摩擦|带摩擦|无摩擦|光滑|可以了|可以|对|是的)[。！!.\s]*$/.test(text.trim())
+  if (!drawing.test(text) && !(earlierRequest && followUp)) return false
+  const labTopic = /斜面|物块|受力|摩擦|电路|伏安法|电阻|光路|透镜|单摆|实验|装置|细胞|化学|磁场/
+  const mathTopic = /函数|曲线|方程|数轴|几何|坐标|抛物线/
+  const subject = labTopic.test(text) || mathTopic.test(text) ? text : earlierRequest ?? text
+  if (labTopic.test(subject)) return !hasLab
+  if (mathTopic.test(subject)) return !hasMath
+  return !hasLab && !hasMath
+}
 
 /**
  * 按「当前真正可用的工具」生成守则。
@@ -67,7 +88,7 @@ export function buildToolRouterGuide(available: string[]): string {
     ' 规则：',
     '   · 一次只调一个工具；参数不确定，先调对应的 *_spec 或 experiment_catalog 读格式',
     '   · 工具返回 [chart:c-xxxx] 就**原样**写进回复；不要自己编号，也不要漏写',
-    '   · 调用失败：照错误信息改参数**重试一次**；仍失败就直接说明哪一步没画成',
+    '   · 调用失败：照错误信息改参数重试一次，仍无法完成时按下方绘图备用方式提供示意',
     '   · **不要用文字描述代替图，也不要用 ASCII 图冒充**；更不要写「[工具名]」「<tool_call>」这种假调用',
     '',
   ].join('\n')

@@ -483,10 +483,15 @@ export function fixChartMarkers(text: string, exists: (id: string) => boolean, f
  */
 export async function renderLeakedDiagram(raw: string): Promise<string> {
   let out = String(raw ?? '')
+  let cursor = 0
+  const label = /\[画图[ \t]*[:：]/g
   for (let guard = 0; guard < 3; guard += 1) {
-    const start = out.indexOf('[画图:')
-    if (start < 0) break
-    const sub = out.slice(start + 4)
+    label.lastIndex = cursor
+    const match = label.exec(out)
+    if (!match) break
+    const start = match.index
+    const bodyStart = label.lastIndex
+    const sub = out.slice(bodyStart)
     let depth = 0
     let end = -1
     let inStr = false
@@ -525,6 +530,12 @@ export async function renderLeakedDiagram(raw: string): Promise<string> {
       const spec = JSON.parse(jsonText) as Record<string, unknown>
       // 模型常把 elements 放在最外层，而引擎要求 scene.elements —— 两种都收
       const scene = spec['scene'] as Record<string, unknown> | undefined
+      if (spec['kind'] !== 'diagram' && !scene && !Array.isArray(spec['elements'])) {
+        // New math diagrams use the model's sandboxed UI. Do not forward legacy expressions from a model.
+        out = out.slice(0, start) + out.slice(bodyStart + tail)
+        cursor = start
+        continue
+      }
       if (scene && !Array.isArray(scene['elements']) && Array.isArray(spec['elements'])) {
         scene['elements'] = spec['elements']
       }
@@ -547,12 +558,14 @@ export async function renderLeakedDiagram(raw: string): Promise<string> {
     } catch {
       replacement = ''
     }
-    out = (out.slice(0, start) + ' ' + replacement + ' ' + out.slice(start + 4 + tail)).replace(/[ \t]{2,}/g, ' ').trim()
+    out = out.slice(0, start) + replacement + out.slice(bodyStart + tail)
+    cursor = start + replacement.length
   }
   return out
 }
 
 async function callLab(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string }> {
+  if (!pluginUsable(chartDataDir, 'mcp-open-lab')) return { ok: false, text: '实验演示插件未开启。' }
   const client = ensureLabClient()
   if (!client.running) await client.start()
   const res = await client.callTool(name, args)

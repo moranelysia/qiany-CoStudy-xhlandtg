@@ -45,11 +45,36 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     req.setEncoding('utf8')
     req.on('data', (part: string) => { body += part })
     req.on('end', () => {
-      const payload = JSON.parse(body) as { messages: Array<{ role: string; content: string }>; stream?: boolean }
+      const payload = JSON.parse(body) as { messages: Array<{ role: string; content: string }>; stream?: boolean; tools?: Array<{ function: { name: string } }> }
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
-      if (prompt === '流式同条' || prompt === '流式中断' || prompt === '流式工具接续' || payload.messages.at(-1)?.role === 'tool') {
+      if (prompt === '画一张物块沿粗糙斜面下滑的受力示意图') {
+        const exposed = payload.tools?.some(({ function: schema }) => /^(get_current_time|draw_forces|draw_diagram|render_experiment)$/.test(schema.name))
+        if (exposed || guide.includes('直接调工具 render_experiment') || !guide.includes('普通教学示意图直接用 costudy-ui')) {
+          badRequests.push('Unexpected lab capability with plugin off')
+          res.writeHead(422).end()
+          return
+        }
+        const markup = '<svg viewBox="0 0 260 180"><polygon points="10,165 240,40 240,165" fill="#dde5f1"/>' +
+          '<rect x="111" y="88" width="35" height="28" transform="rotate(-28 130 100)" fill="#596ab0"/>' +
+          '<line x1="130" y1="100" x2="130" y2="156" stroke="#c34c53"/><text x="134" y="157">G</text>' +
+          '<line x1="130" y1="100" x2="102" y2="50" stroke="#28877c"/><text x="94" y="47">N</text>' +
+          '<line x1="130" y1="100" x2="188" y2="69" stroke="#466cc4"/><text x="191" y="68">f</text></svg>'
+        const module = { version: 1, title: '斜面受力示意', instruction: '观察三种力的方向。', topic: '斜面受力',
+          html: markup, css: 'svg{display:block;width:100%;max-width:480px}', js: 'ui.render(' + JSON.stringify(markup) + ');' }
+        const answer = '摩擦力沿斜面向上。\n\n' + fence + 'costudy-ui\n' + JSON.stringify(module) + '\n' + fence
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: answer }, finish_reason: 'stop' }] }) + '\n\n')
+        return
+      }
+      if (prompt === '关闭插件后的旧式画图标记') {
+        const answer = '图出来了，但如果没有图，请手动补。\n\n[画图:{"kind":"diagram","scene":{"elements":[{"type":"text","x":40,"y":40,"text":"受力"}]}}]\n\n重力竖直向下。'
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: answer } }] }))
+        return
+      }
+      if (prompt === '流式同条' || prompt === '流式中断' || prompt.includes('流式工具接续') || payload.messages.at(-1)?.role === 'tool') {
         if (!payload.stream) {
           res.writeHead(422).end()
           return
@@ -64,8 +89,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         } else if (prompt === '流式中断') {
           res.write(frame({ content: '连接中断前收到的正文。' }))
           setTimeout(() => res.end(), 180)
-        } else if (prompt === '流式工具接续') {
-          res.write(frame({ content: '我先查一下。' }))
+        } else if (prompt.includes('流式工具接续')) {
+          res.write(frame({ content: '我先查一下。\n\n（顺手把时间记了一下：19:00）\n\n· 调用了 get_current_time' }))
           setTimeout(() => res.end(frame({ tool_calls: [{ index: 0, id: 'clock-1', type: 'function',
             function: { name: 'get_current_time', arguments: '{}' } }] }, 'tool_calls')), 170)
         } else {
@@ -175,9 +200,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('same reply finalized', () => host('window.__streamingMessage.isConnected && !window.__streamingMessage.querySelector(".learn-pending-text") && window.__streamingMessage.textContent.includes("最后一步")'))
     check(requests === before + 1, 'Streaming completed with an unexpected second request')
     if (desktop) {
-      await send('流式工具接续')
+      await send('现在几点？流式工具接续')
       await wait('tool update preserves the first chunk', () => host('(() => { const b=document.querySelector(".learn-pending-text"); return b?.textContent.includes("我先查一下") && b.textContent.includes("时间已查到") })()'))
       await wait('tool reply completed', () => host('!document.querySelector(".learn-pending-text") && document.querySelector(".learn-thread").textContent.includes("这一步结束")'))
+      check(await host('!document.querySelector(".tool-tag") && !/get_current_time|顺手把时间/.test(document.querySelector(".learn-thread").textContent)'), 'A tool trace leaked into the conversation')
       check(requests === before + 3, 'Tool continuation should use exactly two model requests')
     }
     const beforeDisconnect = requests
@@ -186,6 +212,12 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(requests === beforeDisconnect + 1, 'Interrupted response triggered an automatic regeneration')
     if (desktop) check(await host('Boolean(document.querySelector(".learn-retry button"))'), 'Interrupted desktop response cannot be retried')
     else check(await host('document.querySelector(".dock input.input").value === "流式中断"'), 'Interrupted web response did not restore the draft')
+  }
+
+  async function verifyDiagramFallback(): Promise<void> {
+    await prompt('画一张物块沿粗糙斜面下滑的受力示意图')
+    await widget('force diagram SVG and labels', '[...document.querySelectorAll("svg text")].map(el=>el.textContent).join("")==="GNf"')
+    await stop()
   }
 
   try {
@@ -299,6 +331,16 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
     check(requests === 13, 'Unexpected requests during recovery: ' + requests)
     await verifyStreaming(true)
+    await host('Promise.all([window.costudy.pluginsSet("mcp-open-lab", false), window.costudy.pluginsSet("mcp-jsxgraph", false)])')
+    await verifyDiagramFallback()
+    const cards = Number(await host('document.querySelectorAll(".chart-box").length'))
+    await send('关闭插件后的旧式画图标记')
+    await wait('reported missing figure', () => host('document.querySelector(".learn-thread").textContent.includes("这条回复没有生成图形")'))
+    check(await host('document.querySelectorAll(".chart-box").length === ' + cards + ' && !document.querySelector(".learn-thread").textContent.includes("[画图:")'), 'Legacy text invoked the disabled lab plugin or leaked its marker')
+    await prompt('二次函数的 a、b、c 分别怎么改变图像？')
+    await widget('function graph without math plugin', 'Boolean(document.querySelector("svg polyline"))')
+    await stop()
+    console.log('[GENUITEST] PASS diagram fallback, disabled plugin boundary and sandboxed math plot')
     console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 
@@ -328,7 +370,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await widget('web history restored', 'document.querySelector("#info")?.textContent.includes("a = 0")')
     await stop()
     await verifyStreaming(false)
-    check(requests === 20 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    await verifyDiagramFallback()
+    check(requests === 24 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
     console.log('[GENUITEST] PASS continuous web Markdown, same message and interrupted stream')
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
   } finally {

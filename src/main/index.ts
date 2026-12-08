@@ -1,4 +1,5 @@
 import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressStage } from '../shared/learn-progress'
+import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE } from '../shared/learn-response'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, GeneratedActivity } from '../shared/generative-ui'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
@@ -58,7 +59,7 @@ import { GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
-import { buildToolRouterGuide } from './prompt/tool-router'
+import { asksForCurrentTime, buildToolRouterGuide, useStandaloneDiagram } from './prompt/tool-router'
 import { addMistake, listMistakes } from './learn/mistakes'
 import { learnerBrief, recordSessionOutcome } from './learn/learner'
 import { buildSessionReportHtml } from './learn/report'
@@ -1511,26 +1512,6 @@ const MATH_GUIDE = [
   ' 而纯文本会显示成一行符号，很难读。',
   '',
 ].join('\n')
-const CHART_GUIDE = [
-  '===== 画图（用户会看到真图，不是代码）=====',
-  '',
-  ' 讲到函数、几何、不等式时，配一张图比描述有用。在回复里写一行：',
-  '   [画图: {"kind":"function","expr":"x^2-2x+5"}]',
-  '',
-  ' 可用 kind：',
-  '   function   任意函数，expr 写成 JavaScript 能算的式子（x^2 → x*x，或用 Math.sin）',
-  '   quadratic  二次函数，给 a / b / c，会自动标顶点',
-  '   geometry   几何作图，points 是点数组，polygon:true 连成多边形',
-  '   numberline 数轴不等式，inequalities 如 ["x > 2"]',
-  '   parametric 参数曲线，给 x / y 关于 t 的表达式',
-  '',
-  ' 规则：一次最多一张图；指令单独一行；指令前面先写一句人话（别只丢指令）。',
-  ' 用户看不到方括号里的 JSON，只会看到图旁边的说明。',
-  '',
-  ' **[chart:c-xxxxx] 那种标记只能原样复制工具返回的字符串，绝不能自己编编号。**',
-  ' 编出来的编号打不开图，学生端只会看到"这张图没存下来"。工具没返回标记，就不要写标记。',
-  '',
-].join('\n')
 /**
  * 实验图 / 示意图的用法。
  *
@@ -1567,20 +1548,19 @@ const DIAGRAM_GUIDE = [
   '   · 光学：draw_optics kind=lens / mirror / refraction',
   '   · 全清单：**不确定有什么就先调 experiment_catalog**（数学/物理/化学/生物，逐条列了工具与参数）',
   '   参数格式见 science_spec。',
-  ' **实验电路图必须用 draw_circuit**（不要用 draw_diagram 自己摆）：',
+  ' 需要标准符号和接线校验的实验电路图，用 draw_circuit：',
   '   它按网表画标准符号（电源/电阻/灯泡/开关/电流表/电压表/滑动变阻器）、导线正交、节点打点，',
   '   还会校验"电压表并联、电流表串联、回路闭合"。net 格式见 circuit_spec。',
   '   校验没通过时工具会告诉你原因 —— 照原因改，改完重画；**绝不能把标红的图说成正确答案**。',
   ' 成功后工具会返回 [chart:c-xxxx] —— 把它**原样**写在回复里，图就出现在聊天里（用户看不到你的调用过程）。',
+  ' 遇到参数错误或能力不可用时照备用方式给出示意图，不要说已经完成校验。',
+].join('\n')
+const LEARNING_MARKERS_GUIDE = [
   ' 每讲清一个概念，就在回复里写一条 [知识点: 名称 | 学科,类型]（如 [知识点: 正弦定理 | 数学,知识点]）——',
   '   学科只能是 数学/物理/化学/生物/英语；类型只能是 知识点/卡点/习惯/目标/错因/偏好。给了分类才能按学科召回。',
   '   系统会把它记进学习进度，画像面板和待复习都跟着走；标记会被删掉，学生看不到。',
   ' 教英语发音时，用 [读:单词或句子] 插一个可点的朗读胶囊；要逐词慢读就写 [读:apple|slow]。',
   ' 例如：apple 的重音在第一个音节 [读:apple|slow] —— 学生点一下就能听。**别只说"读作/ɪ/"**。',
-  ' **这一串编号不能自己编**：编出来的图打不开，学生只会看到"这张图没存下来"。工具没返回就不要写。',
-  ' **不要用「[工具名]」「<tool_call>…</tool_call>」这类文字表示调用** —— 你有真正的工具通道，直接调就行。',
-  ' 画完图**必须**把 [chart:…] 写进回复，否则对方看到的是"你说画了、但什么都没有"。',
-  ' 数值先自己算好再写进 text / label，不要在图上留占位符；算不出来就标未知，别编。',
   '',
 ].join('\n')
 const MEMORY_MARKER_GUIDE = [
@@ -1936,6 +1916,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const recallBlock = formatRecall(searchSessions(config.dataDir, text, { topK: 3 }))
   diagAppend({ stage: 'recall', chars: recallBlock.length })
   const topic = readTopic(config.dataDir)
+  const permissions = allowedPermissions(readMode(config.dataDir))
+  const clockRequested = asksForCurrentTime(text)
+  const enabledTools = toolSchemas(permissions).map(({ function: schema }) => schema.name)
+    .filter((name) => name !== 'get_current_time' || clockRequested)
+  const previous = allMessages.slice(0, -1).filter((message) => message.role === 'user').slice(-3).map((message) => message.text)
+  const standaloneDiagram = !clockRequested && useStandaloneDiagram(text, previous, enabledTools)
+  const availableTools = standaloneDiagram ? [] : enabledTools
   const system = [
     buildSystemPrompt({
       card,
@@ -1948,11 +1935,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       session: state as never,
     }),
     // 工具路由：放在最前面，明确「什么时候必须动手」
-    buildToolRouterGuide(toolNames()),
+    QUIET_LEARN_GUIDE,
+    buildToolRouterGuide(availableTools),
+    VISUAL_FALLBACK_GUIDE,
     // 记忆第三层：从以往会话里召回相关片段（BM25，零依赖、不发网络请求）
   MEMORY_MARKER_GUIDE,
-    CHART_GUIDE,
-  DIAGRAM_GUIDE,
+    availableTools.includes('draw_diagram') ? DIAGRAM_GUIDE : LAB_FALLBACK_NOTICE,
+    LEARNING_MARKERS_GUIDE,
     MATH_GUIDE,
     QUIZ_GUIDE,
     GENERATIVE_UI_GUIDE,
@@ -1965,7 +1954,6 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     recallLibraryBlock(config.dataDir, text, 5),
     teachingPluginHints(config.dataDir),
   recallBlock,
-    '【工具】遇到"现在几点 / 今天几号 / 今年是哪年"这类与当前时间有关的问题，必须先调用 get_current_time 工具取真实时间，再回答；不要凭训练数据猜。',
     payload.practice
       ? '【本轮请求】围绕刚学的「' + (currentPoint(state)?.name || session.point || state.points.at(-1)?.name || '知识点') +
         '」出一道同类单选题，使用不同的数字或情境，按 costudy-quiz 格式输出。答案和解析只能写在卡片数据内。不要评判这一轮，不要输出进度标记。'
@@ -1999,7 +1987,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     let toolsUsed: Array<{ name: string; args: string; result: string }> = []
     const withTools = await completeWithTools(learnModel, [{ role: 'system', content: system }, ...history], {
       ...completion,
-      allow: allowedPermissions(readMode(config.dataDir)),
+      allow: permissions,
+      availableTools,
       onRound: progress ? () => progress('answering') : undefined,
       onTool: progress ? (name) => progress(/^(draw_|plot_|render_experiment$)/.test(name) ? 'drawing' : 'tool') : undefined,
       onText: stream?.update,
@@ -2023,10 +2012,11 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       /* 兜底路径用**纯文本历史**：如果这次的图是因为"模型其实看不了"而被 400 拒掉，
        * 再发一次带图的历史只会再 400 一次。宁可退成文字回答，也别让整条消息发不出去。 */
       progress?.('answering')
-      const hasImages = history !== plainHistory
+      const fallbackHistory = standaloneDiagram ? history : plainHistory
+      const hasImages = fallbackHistory !== history
       if (hasImages) diagAppend({ stage: 'image-fallback', reason: '兜底重试时去掉图片' })
       try {
-        reply = await client.complete([{ role: 'system', content: system }, ...plainHistory], { ...completion, onText: stream?.update })
+        reply = await client.complete([{ role: 'system', content: system }, ...fallbackHistory], { ...completion, onText: stream?.update })
         const structured = takeLearnActivities(reply)
         reply = structured.text
         quiz = structured.quiz

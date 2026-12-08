@@ -451,7 +451,6 @@ body:has(.v-comp .learn-wrap) {
 .v-comp .chart-box { margin: 12px 0 6px 0; max-width: min(88%, 760px); padding: 12px 14px 10px; background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(30, 44, 62, 0.08); }
 .v-comp .learn-msg.me .chart-box { margin-left: auto; max-width: min(78%, 620px); }
 .v-comp .chart-box svg { display: block; width: 100%; height: auto; max-width: 100%; }
-.v-comp .learn-bubble .tool-tag { align-self: flex-end; text-align: right; margin-top: 4px; font-size: 11px; color: #9aa8b6; opacity: 1; }
 
 .v-comp .learn-stage { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
   gap: 10px; margin: -3px 0 12px; color: var(--label-2); font-size: var(--fs-subhead); }

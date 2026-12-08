@@ -49,8 +49,7 @@ export function splitCharts(text: string): Segment[] {
       const spec = JSON.parse(match[1]) as ChartSpec
       out.push({ type: 'chart', spec })
     } catch {
-      // JSON 坏了就当普通文字留着，别让整条消息消失
-      out.push({ type: 'text', text: match[0] })
+      out.push({ type: 'text', text: '这张图没有生成成功。' })
     }
     last = match.index + match[0].length
   }

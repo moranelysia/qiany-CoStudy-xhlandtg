@@ -4,6 +4,7 @@ import { transitionActivity, type GeneratedActivity } from '../../shared/generat
 import { GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
+import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
 /**
  * 学习界面接线（P1 最后一步）。
  *
@@ -31,7 +32,6 @@ interface Msg {
   role: 'user' | 'assistant'
   text: string
   at: string
-  tools?: string[]
   attachments?: WebAttachment[]
   quiz?: LearnQuiz
   quizAnswer?: QuizSubmission
@@ -58,8 +58,8 @@ const PROGRESS_LABEL: Record<LearnProgressStage, string> = {
   preparing: '正在读取这段对话…',
   searching: '正在查找资料…',
   answering: '正在生成回答…',
-  drawing: '正在绘图…',
-  tool: '正在调用工具…',
+  drawing: '正在生成回答…',
+  tool: '正在生成回答…',
   checking: '正在核对作答…',
   saving: '正在保存学习进度…',
 }
@@ -158,7 +158,7 @@ function pendingReply(t: HTMLElement) {
       setMarkdownContent(body, shown)
       body.hidden = false
     }
-    status.hidden = Boolean(shown) && event.stage !== 'drawing' && event.stage !== 'tool'
+    status.hidden = Boolean(shown)
     if (follow) current.scrollTop = current.scrollHeight
   })
   return {
@@ -404,24 +404,15 @@ interface GeneratedView {
   autoOpen?: boolean
 }
 
-function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView, target?: HTMLElement): HTMLElement {
+function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView, target?: HTMLElement): HTMLElement {
   const wrap = target ?? document.createElement('div')
   wrap.replaceChildren()
   wrap.className = 'learn-msg ' + (role === 'user' ? 'me' : 'ai')
 
-  // 助手消息里可能带 [画图: {...}]：拆成文字段 + 图表段
-  // 工具画图只回一个 [chart:id] 标记，先把它从正文里剥掉
-  // 另外：有的模型会把工具调用当正文吐出来（<tool_call>…</tool_call> / [diagram_spec]），
-  // 历史消息里已经存了这种垃圾，这里统一剥掉 —— 用户不该看到协议文本。
-  const sanitized = text
-    .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
-    // 整行只有一个 [工具名] / 【工具名】（工具名都带下划线，普通方括号文字不会被误伤）
-    .replace(/^[ \t]*(?:\[|【)[ \t]*[a-z][a-z0-9]*(?:_[a-z0-9]+)+[ \t]*(?:\]|】)[ \t]*$/gim, '')
-    // 「[工具调用]」这种占位符也不该出现在聊天里
-    .replace(/^[ \t]*(?:\[|【)[ \t]*(?:工具调用|调用工具|tool[ _]?call)[ \t]*(?:\]|】)[ \t]*$/gim, '')
+  const sanitized = role === 'assistant' ? stripLearnToolTraces(text) : text
   const chartIds = Array.from(sanitized.matchAll(/\[chart:(c-[a-f0-9]+)\]/g)).map((m) => m[1])
   const imageIds = Array.from(sanitized.matchAll(/\[图片:(i-[a-f0-9]{12})\]/g)).map((m) => m[1])
-  const cleanText = sanitized
+  let cleanText = sanitized
     .replace(/\[读:[^\]|]+(\|slow)?\]/g, '')
     .replace(/\[chart:(c-[a-f0-9]+)\]/g, '')
     .replace(/\[图片:(i-[a-f0-9]{12})\]/g, '')
@@ -431,7 +422,15 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
     text: m[1].trim(),
     slow: Boolean(m[2]),
   }))
-  const segments = role === 'assistant' ? splitCharts(cleanText) : [{ type: 'text' as const, text: cleanText }]
+  let segments = role === 'assistant' ? splitCharts(cleanText) : [{ type: 'text' as const, text: cleanText }]
+  if (role === 'assistant' && !chartIds.length && !imageIds.length && generated?.activity.status !== 'ready' &&
+      segments.every((segment) => segment.type === 'text')) {
+    const corrected = showMissingPicture(cleanText)
+    if (corrected !== cleanText) {
+      cleanText = corrected
+      segments = [{ type: 'text', text: cleanText }]
+    }
+  }
   for (const seg of segments) {
     if (seg.type === 'text') {
       if (!seg.text && (attachments?.length || activity || generated)) continue
@@ -542,7 +541,6 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
       if (generated.request) void send(generated.request, undefined, true)
     }, generated.autoOpen))
   }
-  appendToolTag(wrap, tools)
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
   const copyable = role === 'assistant' ? cleanText : ''
   if (copyable) {
@@ -602,15 +600,6 @@ let renderedEl: HTMLElement | null = null
 /** 上一次画进界面的消息条数（清空按钮上要显示"清空 N 条"） */
 let lastMsgCount = 0
 
-function appendToolTag(container: HTMLElement, tools?: string[]): void {
-  if (!tools?.length) return
-  const labels: Record<string, string> = { get_current_time: '查询了当前时间' }
-  const tag = document.createElement('div')
-  tag.className = 'tool-tag'
-  tag.textContent = '· ' + tools.map((name) => labels[name] ?? ('调用了 ' + name)).join(' · ')
-  container.appendChild(tag)
-}
-
 async function renderHistory(openLatestGenerated = false): Promise<void> {
   const api = window.costudy
   const t = thread()
@@ -665,7 +654,7 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
         const generated = api.learnActivity && message.role === 'assistant' && message.generated
           ? { activity: message.generated, origin: meta.id, request: previousRequest, autoOpen: openLatestGenerated && index === messages.length - 1 }
           : undefined
-        const element = bubble(message.role, message.text, message.tools, message.attachments, activity, generated)
+        const element = bubble(message.role, message.text, message.attachments, activity, generated)
         const retry = retryIds.get(index)
         if (retry) attachMessageRetry(element, retry, t)
         content.appendChild(element)
@@ -868,7 +857,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
   }
 
   const selected = files.map((file) => ({ name: file.name, bytes: file.size, mime: file.type, id: '' }))
-  const sent = bubble('user', text, undefined, selected)
+  const sent = bubble('user', text, selected)
   t.appendChild(sent)
   stopSpeaking()
   const pending = pendingReply(t)
@@ -961,7 +950,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
     expireQuiz(t)
     const quiz = isDesktop() ? result.quiz : undefined
     const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
-    const reply = bubble('assistant', result.reply ?? '', undefined, undefined,
+    const reply = bubble('assistant', result.reply ?? '', undefined,
       quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
@@ -990,8 +979,6 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
     if (reply.parentElement !== t) t.appendChild(reply)
     if (follow) t.scrollTop = t.scrollHeight
     // 语音开着就念出来（引擎关着时 speak 会直接返回）
-    // 工具调用要可见：用户得知道"这个回答是查过实时数据才给出的"
-    // 工具标记由 renderHistory 从消息数据的 tools 字段渲染（落盘后自动出现）
     void speak(quiz ? [result.reply, quizQuestionText(quiz)].filter(Boolean).join('\n') : result.reply ?? '')
     if (!isDesktop() && result.sessionId) sessionId = result.sessionId
     if (thread() === t) {
@@ -1001,14 +988,6 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
         void api.sessionEnsure().then((data) => {
           const meta = data as SessionMeta | null
           if (meta?.id === origin && stillHere()) paintLearningPhase(t, meta.progress)
-        }).catch(() => undefined)
-      }
-      if (document.documentElement.dataset.platform !== 'web') {
-        void api.sessionMessages(sessionId).then((messages) => {
-          const latest = messages.at(-1) as Msg | undefined
-          if (reply.isConnected && latest?.role === 'assistant' && latest.text === result.reply) {
-            appendToolTag(reply, latest.tools)
-          }
         }).catch(() => undefined)
       }
     }
@@ -1057,7 +1036,7 @@ let learnInstalled = false
 export function installLearnSession(): void {
   if (!isDesktop() && window.isSecureContext) {
     window.costudy?.registerGeneratedUi?.({
-      guide: GENERATIVE_UI_GUIDE + '\n网页端的可交互练习统一使用 costudy-ui。',
+      guide: [QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, LAB_FALLBACK_NOTICE, GENERATIVE_UI_GUIDE, '网页端的可交互练习统一使用 costudy-ui。'].join('\n'),
       parse: parseWebGeneratedReply,
       readStream: async (response, publish, onChunk) => {
         const preview = createLearnStreamPreview(publish)
