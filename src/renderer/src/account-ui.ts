@@ -30,6 +30,11 @@ function writeUser(user: LocalAccount | null): void {
   } catch {
     /* ignore storage failures */
   }
+  const nick = user?.name?.trim() || '同学'
+  document.querySelectorAll('[data-hm-title]').forEach((el) => {
+    el.textContent = `欢迎回来，${nick}，今天也一起进步`
+  })
+  window.dispatchEvent(new CustomEvent('costudy:account-changed', { detail: user }))
 }
 
 function esc(value: string): string {

@@ -436,6 +436,17 @@ function openOverview() {
   else window.__toast?.('学情浮层还没就绪')
 }
 
+function readAccountNickname() {
+  try {
+    const raw = window.localStorage.getItem('costudy.account.v1')
+    if (!raw) return ''
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed.name === 'string' ? parsed.name.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
 export function mount(stage) {
   ensureStyle()
   const web = document.documentElement.dataset.platform === 'web'
@@ -563,6 +574,12 @@ export function mount(stage) {
   on('[data-hm-profile7]', openOverview)
 
   const lifecycle = new AbortController()
+  const syncGreeting = () => {
+    const el = stage.querySelector('[data-hm-title]')
+    if (el) el.textContent = '欢迎回来，' + (readAccountNickname() || '同学') + '，今天也一起进步'
+  }
+  syncGreeting()
+  window.addEventListener('costudy:account-changed', syncGreeting, { signal: lifecycle.signal })
   void fill(stage, lifecycle.signal)
   return () => lifecycle.abort()
 }
@@ -749,12 +766,12 @@ async function fill(stage, signal) {
 
   const card = webCard ?? (ov && ov.card) ?? null
   const counts = (ov && ov.profile && ov.profile.counts) || null
-  const address = String((card && card.address) || '同学').trim()
+  const address = readAccountNickname() || '同学'
   const phase = String((ov && ov.session && ov.session.phase) || '')
 
   /* ---------- 标语 ---------- */
   // 一句话：「欢迎回来，{称呼}，今天也一起进步」。
-  // 称呼取角色卡里的"怎么称呼学习者"（cards.address），没填就退回「同学」。
+  // 称呼与左上角昵称联动：未输入昵称（显示「设置」）时默认显示「同学」，输入昵称后实时显示对应昵称。
   const title = stage.querySelector('[data-hm-title]')
   const chip = stage.querySelector('[data-hm-chip]')
   if (title) title.textContent = '欢迎回来，' + address + '，今天也一起进步'
