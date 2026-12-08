@@ -22,7 +22,7 @@ import {
   runSafetySelfTest,
 } from './selftest'
 import { diffCard, generateCardDraft } from './llm/generate-card'
-import { createClient, describeClient, getLastUsage } from './llm/client'
+import { createClient, describeClient, getLastUsage, learnThinkingMode } from './llm/client'
 import { clearKey, describeSettings, encryptionStatus, normalizeBaseUrl, normalizeModel, resolveLlmConfig, saveSettings, visionCapable } from './settings'
 import { polishPrompt } from './polish'
 import { draftFromChat, draftToPatch } from './learn/m3-chat'
@@ -1787,7 +1787,7 @@ ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, ac
 })
 
 async function runLearnReply(payload: LearnRequest, retryMessages?: ReturnType<typeof loadMessages>, progress?: LearnProgress) {
-  if (learningInFlight) return { ok: false, error: '正在处理另一条伴学消息，请稍后重试。' }
+  if (learningInFlight) return { ok: false, busy: true, error: '上一条消息还在处理，草稿已保留。' }
   learningInFlight = true
   try {
     return await completeLearnReply(payload, retryMessages, progress)
@@ -1979,7 +1979,10 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const recalled = touchInjected(config.dataDir)
 
   try {
-    const client = createClient(llmCfg)
+    const thinking = learnThinkingMode(llmCfg)
+    const learnModel = thinking ? { ...llmCfg, timeoutMs: Math.max(llmCfg.timeoutMs, 45000) } : llmCfg
+    const completion = { maxTokens: thinking || payload.interactive ? 8192 : 4096, temperature: 0.6, thinking }
+    const client = createClient(learnModel)
     // 先走"带工具"的循环：模型可以自己查时间这类只读工具。
     beginTurnCharts()
     let reply = ''
@@ -1990,12 +1993,10 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     const withTools = await withRetry(
       () =>
         completeWithTools(
-          { apiKey: llmCfg.apiKey, baseUrl: llmCfg.baseUrl, model: llmCfg.model, timeoutMs: llmCfg.timeoutMs },
+          learnModel,
           [{ role: 'system', content: system }, ...history],
           {
-            // deepseek-flash 是推理模型：reasoning 和正文共用预算。1200 常常被推理吃光 → 正文为空。
-            maxTokens: payload.interactive ? 8192 : 4096,
-            temperature: 0.6,
+            ...completion,
             // 按模式放权：chat 只给 read，work 才给 write/exec
             allow: allowedPermissions(readMode(config.dataDir)),
             onRound: progress ? () => progress('answering') : undefined,
@@ -2029,15 +2030,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       const hasImages = history !== plainHistory
       if (hasImages) diagAppend({ stage: 'image-fallback', reason: '兜底重试时去掉图片' })
       try {
-        reply = await withRetry(
-          () =>
-            client.complete(
-              [{ role: 'system', content: system }, ...plainHistory],
-          { maxTokens: payload.interactive ? 8192 : 4096, temperature: 0.6 },
-            ),
-          // 上面已经重试过 2 次，这里只再试 1 次：合计 3 次，别让用户等三分钟
-          { attempts: 1 },
-        )
+        reply = await client.complete([{ role: 'system', content: system }, ...plainHistory], completion)
         const structured = takeLearnActivities(reply)
         reply = structured.text
         quiz = structured.quiz

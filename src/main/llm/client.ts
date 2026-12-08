@@ -31,6 +31,7 @@ export interface ChatMessage {
 export interface CompleteOptions {
   temperature?: number
   maxTokens?: number
+  thinking?: { type: 'disabled' }
   /** 要求返回 JSON（部分服务商支持 response_format） */
   json?: boolean
 }
@@ -47,6 +48,15 @@ export interface LlmConfig {
   baseUrl: string
   model: string
   timeoutMs: number
+}
+
+export function learnThinkingMode(config: LlmConfig): CompleteOptions['thinking'] {
+  // Official V4 endpoints support this parameter. Compatible gateways may reject it.
+  if (/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(config.baseUrl) &&
+      /^deepseek-(?:v4(?:\.1)?-)?(?:flash|pro)$/.test(config.model)) {
+    return { type: 'disabled' }
+  }
+  return undefined
 }
 
 /** 读取模型配置。全部走环境变量，缺 key 时返回离线桩。 */
@@ -85,6 +95,7 @@ class OpenAiCompatClient implements LlmClient {
           messages,
           temperature: options.temperature ?? 0.7,
           max_tokens: options.maxTokens ?? 2000,
+          ...(options.thinking ? { thinking: options.thinking } : {}),
           ...(options.json ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: controller.signal,

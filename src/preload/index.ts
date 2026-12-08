@@ -145,6 +145,7 @@ const api = {
   learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean }): Promise<{
     ok: boolean
     queued?: boolean
+    busy?: boolean
     outboxId?: string
     requiresModel?: boolean
     sessionId?: string

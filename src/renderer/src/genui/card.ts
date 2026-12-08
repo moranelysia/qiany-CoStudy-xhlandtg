@@ -16,6 +16,7 @@ export function renderGeneratedActivity(
   activity: GeneratedActivity,
   session: string,
   regenerate: () => void,
+  autoOpen = false,
 ): HTMLElement {
   const card = document.createElement('section')
   card.className = 'learn-generated'
@@ -25,11 +26,11 @@ export function renderGeneratedActivity(
   status.setAttribute('role', 'status')
   const actions = document.createElement('div')
   actions.className = 'generated-actions'
-  const retry = button('重新生成')
+  const retry = button('重试')
   retry.addEventListener('click', regenerate)
   if (activity.status === 'invalid') {
-    title.textContent = '交互演示未生成'
-    status.textContent = '模型没有返回完整或有效的演示。可以重新生成，也可以继续文字对话。'
+    title.textContent = '交互卡片暂不可用'
+    status.textContent = '模型返回的卡片不完整。可以重试或继续对话。'
     actions.append(retry)
     card.append(title, status, actions)
     return card
@@ -190,7 +191,7 @@ export function renderGeneratedActivity(
     review.hidden = false
   }
 
-  async function start(restarting: boolean): Promise<void> {
+  async function start(restarting: boolean, scrollIntoView = true): Promise<void> {
     if (!api || (running && !restarting)) return
     stopActive?.()
     stopActive = stop
@@ -218,7 +219,7 @@ export function renderGeneratedActivity(
         framed = true
         frame?.view(html, module.css)
         if (ready) status.textContent = ''
-        preview.scrollIntoView({ block: 'nearest' })
+        if (scrollIntoView) preview.scrollIntoView({ block: 'nearest' })
       })
       preview.append(frame.element)
       themeObserver = new MutationObserver(() => { if (framed) frame?.view(html) })
@@ -292,5 +293,8 @@ export function renderGeneratedActivity(
   finish.addEventListener('click', complete)
   submit.addEventListener('click', complete)
   void storage({ type: 'read' })
+  if (autoOpen) queueMicrotask(() => {
+    if (card.isConnected) void start(false, false)
+  })
   return card
 }

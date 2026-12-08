@@ -304,7 +304,7 @@
     return !!base && !/api\.deepseek\.com|api\.openai\.com/.test(base)
   }
 
-  async function callModel(messages, settings, interactive) {
+  async function callModel(messages, settings, learning = false) {
     var s = settings || S.settings
     if (!s.apiKey && !isProxy(s.baseUrl)) {
       return { ok: false, error: '还没填 API Key。可打开「模型设置」配置后重试。' }
@@ -319,6 +319,9 @@
     if (modelUrl.protocol !== 'https:' && !(local && modelUrl.protocol === 'http:')) {
       return { ok: false, error: '模型地址须使用 HTTPS，本机模型可使用 HTTP。' }
     }
+    var model = s.model || 'deepseek-chat'
+    var deepSeek = learning && modelUrl.origin === 'https://api.deepseek.com' &&
+      /^deepseek-(?:v4(?:\.1)?-)?(?:flash|pro)$/.test(model)
     var res
     try {
       res = await fetch(url, {
@@ -326,9 +329,9 @@
         headers: s.apiKey
           ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.apiKey }
           : { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: s.model || 'deepseek-chat', messages: messages, stream: false, temperature: 0.7,
-          ...(interactive ? { max_tokens: 8192 } : {}) }),
-        signal: AbortSignal.timeout(25000)
+        body: JSON.stringify({ model: model, messages: messages, stream: false, temperature: 0.7,
+          ...(deepSeek ? { max_tokens: 8192, thinking: { type: 'disabled' } } : {}) }),
+        signal: AbortSignal.timeout(learning ? 45000 : 25000)
       })
     } catch (e) {
       return {
@@ -648,7 +651,7 @@
         }
         var messages = [{ role: 'system', content: instructions }]
           .concat(history, { role: 'user', content: content })
-        var result = await callModel(messages, settings, payload?.interactive)
+        var result = await callModel(messages, settings, true)
         if (!result.ok) {
           if (included.some(function (item) { return item.mime !== 'text/plain' }) && /HTTP (400|413|415|422)\b/.test(result.error)) {
             return { ok: false, error: result.error + '。请确认模型支持图片或 PDF 输入，也可移除附件后重试。' }

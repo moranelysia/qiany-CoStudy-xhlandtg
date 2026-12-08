@@ -155,7 +155,7 @@ async function refresh(): Promise<void> {
 }
 
 /**
- * 断网恢复 / 重启恢复：自动补发
+ * 网络故障恢复时自动补发，模型失败交给对应消息的重试入口。
  *   · 网络回来（online 事件）立刻试一次
  *   · 启动 6 秒后试一次（重启前攒下的）
  *   · 60 秒内只自动试一次，避免反复弹提示
@@ -163,17 +163,7 @@ async function refresh(): Promise<void> {
 let lastAutoFlush = 0
 async function autoFlush(reason: string): Promise<void> {
   if (Date.now() - lastAutoFlush < 60000) return
-  const api = window.costudy as unknown as Api | undefined
-  if (!api?.outboxList) return
-  try {
-    const queued = await api.outboxList()
-    if (!queued.length) return
-  } catch {
-    return
-  }
-  lastAutoFlush = Date.now()
-  window.__toast?.(reason + '，正在自动补发没发出去的消息')
-  await flushQueue()
+  await flushQueue(reason)
 }
 
 export function installAutoFlush(): void {
@@ -185,13 +175,20 @@ export function installAutoFlush(): void {
   }, 6000)
 }
 
-async function flushQueue(): Promise<void> {
+async function flushQueue(recovery?: string): Promise<void> {
   const api = window.costudy as unknown as Api | undefined
   if (!api?.outboxList || !api.outboxRetry || busy) return
   busy = true
   let sent = false
   try {
-    const queued = await api.outboxList()
+    const all = await api.outboxList()
+    const queued = recovery ? all.filter((item) =>
+      /ECONN|ENOTFOUND|fetch failed|network|socket/i.test(item.error ?? ''),
+    ) : all
+    if (recovery && queued.length) {
+      lastAutoFlush = Date.now()
+      window.__toast?.(recovery + '，正在补发因网络中断的消息')
+    }
     for (const item of queued) {
       const res = await api.outboxRetry(item.id)
       if (res.ok) {

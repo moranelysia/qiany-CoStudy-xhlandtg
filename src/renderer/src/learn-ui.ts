@@ -125,10 +125,6 @@ function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
     const text = phase.label + (phase.point && ['teach', 'check'].includes(phase.phase) ? ' · ' + phase.point : '')
     if (label.textContent !== text) label.textContent = text
   }
-  const practice = row.querySelector<HTMLButtonElement>('[data-learn-practice]')
-  if (practice) practice.hidden = !phase.canPractice
-  const quiz = row.querySelector<HTMLButtonElement>('[data-learn-quiz]')
-  if (quiz) quiz.hidden = phase.canPractice
   row.hidden = false
 }
 
@@ -178,14 +174,14 @@ function pendingReply(t: HTMLElement): { element: HTMLElement; requestId: string
   }
 }
 
-function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement): void {
+function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement, detail = '这条消息等待重试'): void {
   const api = window.costudy
   if (!api?.outboxRetry || message.querySelector('.learn-retry')) return
   const retry = api.outboxRetry
   const row = document.createElement('div')
   row.className = 'learn-retry'
   const status = document.createElement('span')
-  status.textContent = '未收到回复'
+  status.textContent = detail
   status.setAttribute('role', 'status')
   const button = document.createElement('button')
   button.type = 'button'
@@ -205,10 +201,12 @@ function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement): v
     const pending = pendingReply(t)
     activeTurn = { thread: t, sessionId, pending: pending.element }
     message.after(pending.element)
+    let resolved = false
     try {
       const result = await retry(id, pending.requestId)
       if (!result.ok) status.textContent = result.error ?? '重试失败'
       else {
+        resolved = true
         row.remove()
         window.dispatchEvent(new Event('costudy:turn-complete'))
       }
@@ -219,7 +217,7 @@ function attachMessageRetry(message: HTMLElement, id: string, t: HTMLElement): v
       button.disabled = false
       activeTurn = null
       busy = false
-      void renderHistory()
+      if (resolved || thread() !== t) void renderHistory(resolved && thread() === t)
     }
   })
 }
@@ -389,6 +387,7 @@ interface GeneratedView {
   activity: GeneratedActivity
   origin: string
   request: string
+  autoOpen?: boolean
 }
 
 function bubble(role: 'user' | 'assistant', text: string, tools?: string[], attachments?: WebAttachment[], activity?: QuizView, generated?: GeneratedView): HTMLElement {
@@ -525,8 +524,8 @@ function bubble(role: 'user' | 'assistant', text: string, tools?: string[], atta
   if (generated) {
     wrap.appendChild(renderGeneratedActivity(generated.activity, generated.origin, () => {
       if (generated.origin !== sessionId || !wrap.isConnected) return
-      void send(generated.request || '请重新生成交互演示。', undefined, false, true)
-    }))
+      if (generated.request) void send(generated.request, undefined, true)
+    }, generated.autoOpen))
   }
   appendToolTag(wrap, tools)
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
@@ -597,7 +596,7 @@ function appendToolTag(container: HTMLElement, tools?: string[]): void {
   container.appendChild(tag)
 }
 
-async function renderHistory(): Promise<void> {
+async function renderHistory(openLatestGenerated = false): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!api?.sessionEnsure || !t) return
@@ -649,7 +648,7 @@ async function renderHistory(): Promise<void> {
           ? { quiz: message.quiz, origin: meta.id, open: index === messages.length - 1, saved: answers.get(message.quiz.id) }
           : undefined
         const generated = api.learnActivity && message.role === 'assistant' && message.generated
-          ? { activity: message.generated, origin: meta.id, request: previousRequest }
+          ? { activity: message.generated, origin: meta.id, request: previousRequest, autoOpen: openLatestGenerated && index === messages.length - 1 }
           : undefined
         const element = bubble(message.role, message.text, message.tools, message.attachments, activity, generated)
         const retry = retryIds.get(index)
@@ -823,7 +822,7 @@ function expireQuiz(t: HTMLElement): void {
   t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
 }
 
-async function send(text: string, input?: HTMLInputElement, practice = false, interactive = false): Promise<void> {
+async function send(text: string, input?: HTMLInputElement, interactive = false): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!t) return
@@ -862,10 +861,10 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
   t.appendChild(pending.element)
   t.scrollTop = t.scrollHeight
 
-  const showSendError = (message: string, queued = false, requiresModel = false, outboxId?: string): void => {
+  const showSendError = (message: string, queued = false, requiresModel = false, outboxId?: string, isBusy = false): void => {
     if (queued && outboxId) {
       expireQuiz(t)
-      attachMessageRetry(sent, outboxId, t)
+      attachMessageRetry(sent, outboxId, t, message)
       return
     }
     if (!queued) {
@@ -877,6 +876,10 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
       }
     }
     if (!stillHere()) return
+    if (isBusy) {
+      window.__toast?.(message)
+      return
+    }
     const error = bubble('assistant', queued ? '（' + message + '）' : '（这一句没发出去：' + message + '）')
     if (requiresModel) {
       const settings = document.createElement('button')
@@ -894,7 +897,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
         if (busy || !stillHere()) return
         error.remove()
         const original = composer(t)
-        void send(text, original?.value.trim() === text ? original : undefined, practice, interactive)
+        void send(text, original?.value.trim() === text ? original : undefined, interactive)
       })
       error.querySelector('.learn-bubble')?.appendChild(retry)
     } else if (!isDesktop() && files.length) {
@@ -916,7 +919,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
 
   try {
     const result = await api.learnReply({
-      sessionId: origin, text, search: !practice && searchOn(), requestId: pending.requestId, practice, interactive,
+      sessionId: origin, text, search: !interactive && searchOn(), requestId: pending.requestId, interactive,
       ...(files.length ? { attachments: files } : {}),
     })
     const follow = nearThreadBottom(t)
@@ -925,7 +928,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
       if (result.queued) {
         if (stillHere()) lastMsgCount += 1
       }
-      showSendError(result.error ?? '未知错误', result.queued, result.requiresModel, result.outboxId)
+      showSendError(result.error ?? '未知错误', result.queued, result.requiresModel, result.outboxId, result.busy)
       return
     }
     if (files.length) {
@@ -938,7 +941,7 @@ async function send(text: string, input?: HTMLInputElement, practice = false, in
     if (!stillHere() && (isDesktop() || origin)) return
     expireQuiz(t)
     const quiz = isDesktop() ? result.quiz : undefined
-    const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text } : undefined
+    const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
     const reply = bubble('assistant', result.reply ?? '', undefined, undefined, quiz ? { quiz, origin, open: true } : undefined, generated)
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
@@ -1189,21 +1192,8 @@ export function installLearnSession(): void {
       sessionId = ''
       const field = composer(current)
       if (field) field.disabled = true
-      current.closest('.v-comp')?.querySelector('[data-learn-practice]')?.addEventListener('click', () => {
-        void send('给我一道同类题，我想自己试试。', undefined, true)
-      })
-      current.closest('.v-comp')?.querySelector('[data-learn-quiz]')?.addEventListener('click', () => {
-        void send('围绕当前学习内容，给我出一道单项选择题，我想自己作答。')
-      })
     }
     const comp = current.closest('.v-comp')
-    if (window.costudy?.learnActivity) {
-      comp?.querySelector('[data-learn-generated]')?.addEventListener('click', () => {
-        const field = composer(current)
-        const text = field?.value.trim()
-        void send(text || '围绕当前学习目标，生成一个能亲手操作的交互演示。', text ? field ?? undefined : undefined, false, true)
-      })
-    }
     if (comp && !isDesktop()) bindWebAttachmentPicker(comp)
     const dock = comp?.querySelector('.dock')
     mathPad.hidden = true

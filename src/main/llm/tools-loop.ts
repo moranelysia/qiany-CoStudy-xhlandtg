@@ -16,7 +16,7 @@
  *   任何一步出错（这家模型不支持 tools / 参数格式不对 / 网络挂）都把 error 返回给调用方，
  *   由调用方决定退回普通 complete()。这里不吞异常、也不假装成功。
  */
-import type { ChatMessage } from './client'
+import type { ChatMessage, CompleteOptions } from './client'
 import type { LearnQuiz } from '../../shared/learn-quiz'
 import { takeLearnActivities } from '../learn/quiz'
 import type { GeneratedActivity } from '../../shared/generative-ui'
@@ -318,6 +318,7 @@ export async function completeWithTools(
   messages: ChatMessage[],
   options: {
     maxTokens?: number
+    thinking?: CompleteOptions['thinking']
     temperature?: number
     allow?: ToolPermission[]
     onRound?: () => void
@@ -351,6 +352,7 @@ export async function completeWithTools(
           tool_choice: 'auto',
           temperature: options.temperature ?? 0.6,
           max_tokens: options.maxTokens ?? 1200,
+          ...(options.thinking ? { thinking: options.thinking } : {}),
           ...(stream ? { stream: true } : {}),
         }),
         signal: controller.signal,

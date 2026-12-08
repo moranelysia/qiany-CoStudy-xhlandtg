@@ -88,9 +88,12 @@ const switchTo = async (view) => {
   await wait(() => view === 2 ? q('.learn-thread') : !q('.learn-thread'));
   q('[data-ob-skip]')?.click();
 };
-const practiceVisible = () => {
-  const button = q('[data-learn-practice]');
-  return button && !button.hidden && button;
+const send = async (text) => {
+  const input = await wait(() => q('.dock input.input:enabled'));
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  q('.dock .send').click();
+  return input;
 };
 
 await switchTo(2);
@@ -100,11 +103,10 @@ for (const phase of ['goal', 'probe', 'breakdown', 'teach', 'check']) {
   check((await api.sessionAdvance(session.id, phase)).ok, 'Failed to set test phase ' + phase);
 }
 window.dispatchEvent(new Event('costudy:session-updated'));
-const practice = await wait(practiceVisible);
-const input = q('.dock input.input');
+check(!q('[data-learn-practice], [data-learn-quiz]'), 'Manual quiz buttons should be absent');
+const input = await send('给我一道同类题，我想自己试试。');
 input.value = '保持草稿';
 input.dispatchEvent(new Event('input', { bubbles: true }));
-practice.click();
 
 const first = await wait(() => q('.learn-quiz[data-quiz-pending]'));
 check(first.querySelectorAll('input[type=radio]').length === 4, 'Missing options');
@@ -132,7 +134,7 @@ const restored = await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));
 check(restored.querySelector('input[value="2"]').checked && restored.querySelector('fieldset').disabled, 'History did not restore answer');
 check((await api.sessionAdvance(session.id,'check')).ok, 'Failed to re-enter check phase');
 window.dispatchEvent(new Event('costudy:session-updated'));
-(await wait(practiceVisible)).click();
+await send('换一道同类题。');
 const next = await wait(() => q('.learn-quiz[data-quiz-pending]'));
 check(next.textContent.includes('4 和 5'), 'Next turn did not receive the previous question as context');
 next.querySelector('input[value="0"]').click();
@@ -143,11 +145,7 @@ const malformed = await api.learnReply({ sessionId: session.id, text: '坏格式
 check(malformed.ok && !malformed.quiz && malformed.reply.includes('没生成完整'), 'Malformed widget had no fallback');
 const ordinary = await api.learnReply({ sessionId: session.id, text: '普通代码' });
 check(ordinary.ok && !ordinary.quiz && ordinary.reply.includes('const n = 1'), 'Normal fenced code was changed');
-const extra = await wait(() => {
-  const button = q('[data-learn-quiz]');
-  return button && !button.hidden && button;
-});
-extra.click();
+await send('我想自己选一个答案，给我一道题。');
 await wait(() => q('.learn-quiz[data-quiz-pending]'));
 const currentInput = q('.dock input.input');
 currentInput.value = '';

@@ -10,6 +10,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   let canary = ''
   const badRequests: string[] = []
   let retries = 0
+  let emptyReplies = 0
   let requests = 0
   let web: BrowserWindow | undefined
   const server = createServer((req, res) => {
@@ -47,8 +48,14 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const payload = JSON.parse(body) as { messages: Array<{ content: string }>; stream?: boolean }
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
-      const fixture = genUiFixtureFor(prompt, canary, prompt.includes('坏格式') && retries++ > 0)
       requests++
+      if (prompt === '正文恢复回归' && emptyReplies++ < 2) {
+        setTimeout(() => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          choices: [{ message: { content: null, reasoning_content: '只返回推理' }, finish_reason: 'length' }],
+        })), 180)
+        return
+      }
+      const fixture = genUiFixtureFor(prompt, canary, prompt.includes('坏格式') && retries++ > 0)
       const wire = fixture === 'bad-format' ? fence + 'costudy-ui\n{"version":1}\n' + fence
         : typeof fixture === 'string' ? fixture
           : '先观察变化，再动手验证。\n\n' + fence + 'costudy-ui\n' + JSON.stringify(fixture) + '\n' + fence
@@ -107,19 +114,20 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await host('(() => { const b = [...(' + card + ').querySelectorAll("button")].find(b => b.textContent === ' +
       JSON.stringify(label) + ' && !b.hidden); if(!b) throw Error("missing control"); b.click() })()')
   }
-  async function prompt(text: string, force = false): Promise<void> {
-    const before = Number(await host('document.querySelectorAll(".learn-generated").length'))
+  async function send(text: string): Promise<void> {
     await host('(() => { const el=document.querySelector(".dock input.input"); el.value=' + JSON.stringify(text) +
-      '; el.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(' +
-      JSON.stringify(force ? '[data-learn-generated]' : '.dock .send') + ').click() })()')
-    if (!text.includes('普通 Markdown')) {
-      await wait('new activity', () => host('document.querySelectorAll(".learn-generated").length > ' + before))
-    }
+      '; el.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".dock .send").click() })()')
+  }
+  async function prompt(text: string): Promise<void> {
+    const before = Number(await host('document.querySelectorAll(".learn-generated").length'))
+    await send(text)
+    await wait('new activity', () => host('document.querySelectorAll(".learn-generated").length > ' + before))
   }
   async function openChat(): Promise<void> {
     await wait('app ready', () => host('typeof window.__costudySetActive === "function"'))
     await host('document.querySelector("[data-ob-skip]")?.click(); window.__costudySetActive(2)')
-    await wait('chat ready', () => host('Boolean(document.querySelector(".learn-stage:not([hidden])"))'))
+    await wait('chat ready', () => host('Boolean(document.querySelector(".dock input.input:enabled"))'))
+    check(await host('!document.querySelector("[data-learn-generated],[data-learn-quiz],[data-learn-practice]")'), 'Manual creation shortcuts are still present')
     await host('document.querySelector("[data-ob-skip]")?.click()')
   }
   async function screenshot(name: string): Promise<void> {
@@ -129,9 +137,6 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await new Promise((resolve) => setTimeout(resolve, 400))
     writeFileSync(join(directory, name), (await surface.webContents.capturePage()).toPNG())
   }
-  async function launch(label = '运行演示'): Promise<void> {
-    await pickButton(label)
-  }
   async function stop(): Promise<void> {
     await pickButton('暂停并收起')
     await wait('frame destroyed', () => !child())
@@ -140,9 +145,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   try {
     await openChat()
     await host('window.costudy.profileSetEnabled(false)')
-    await prompt('生成一个可以逐步演示选择排序过程的交互界面。')
+    await prompt('选择排序为什么要先记住最小值的位置？')
     check(await host('document.querySelector(".learn-thread .learn-bubble.ai, .learn-msg.ai .learn-bubble") !== null'), 'Explanation missing')
-    await launch()
     await widget('initial array', 'document.querySelector(".nums")?.textContent === "7351"')
     check(await host('document.querySelector(".generated-frame iframe").sandbox.value === "allow-scripts"'), 'Wrong iframe sandbox')
     check(await host('document.querySelector(".generated-frame iframe").contentDocument === null'), 'Frame must have opaque origin')
@@ -165,15 +169,14 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       win.webContents.reload()
     })
     await openChat()
-    await launch('继续演示')
+    await pickButton('继续演示')
     await widget('restored sorting state', 'document.querySelector(".nums")?.textContent === "1357"')
     await visualClick('reset')
     await widget('reset sorting', 'document.querySelector(".nums")?.textContent === "7351"')
     await stop()
     console.log('[GENUITEST] sorting and history PASS')
 
-    await prompt('生成一个交互式二次函数演示，允许调整 a、b、c 的值。', true)
-    await launch()
+    await prompt('二次函数的 a、b、c 分别怎么改变图像？')
     await widget('initial curve', 'document.querySelector("#info")?.textContent.includes("开口向上")')
     const before = await inFrame('document.querySelector("polyline").getAttribute("points")')
     await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
@@ -191,7 +194,6 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] quadratic and narrow layout PASS')
 
     await prompt('生成一个包含5道英语词汇题的交互测验。')
-    await launch()
     await widget('five questions', 'document.querySelectorAll("fieldset").length === 5 && !document.querySelector("#score")')
     for (const [index, answer] of [0, 1, 2, 0, 3].entries()) {
       await inFrame('document.querySelector(\'input[name="q' + index + '"][value="' + answer + '"]\').click()')
@@ -215,14 +217,13 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await stop()
     console.log('[GENUITEST] vocabulary and score PASS')
 
-    await prompt('坏格式', true)
-    check(await host('(' + card + ').innerText.includes("交互演示未生成")'), 'Missing recovery UI')
+    await prompt('坏格式')
+    check(await host('(' + card + ').innerText.includes("交互卡片暂不可用")'), 'Missing recovery UI')
     const beforeRetry = Number(await host('document.querySelectorAll(".learn-generated").length'))
-    await pickButton('重新生成')
+    await pickButton('重试')
     await wait('retry produced valid module', () => host('document.querySelectorAll(".learn-generated").length > ' + beforeRetry + ' && Boolean((' + card + ').dataset.generatedId)'))
 
-    await prompt('隔离检查', true)
-    await launch()
+    await prompt('隔离检查')
     await widget('no host APIs', 'document.querySelector("#probe")?.textContent.split(",").length===8 && document.querySelector("#probe").textContent.split(",").every(s=>s==="undefined")')
     check(await inFrame('!document.querySelector("#exercise img, #exercise iframe, #exercise script, #exercise a")'), 'Unsafe markup rendered')
     await host('window.postMessage({type:"finish",score:5}, "*")')
@@ -232,15 +233,25 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] generation retry and isolation PASS')
 
     for (const issue of ['运行异常', '死循环', '内存限制']) {
-      await prompt(issue, true)
-      await launch()
+      await prompt(issue)
       const message = await wait('isolated ' + issue, () => host('(() => { const card = ' + card + '; const status = card.querySelector("[role=status]").textContent; return !card.querySelector("iframe") && /已停止|无法运行|未能启动/.test(status) && status })()'))
       await wait('destroyed broken frame', () => !child())
       console.log('[GENUITEST] ' + issue + ' PASS ' + String(message))
     }
-    await prompt('普通 Markdown')
+    await send('普通 Markdown')
     await wait('normal Markdown and code', () => host('document.querySelector(".learn-thread").innerText.includes("正常 Markdown") && document.querySelector(".learn-thread code")?.textContent.includes("const x = 2;")'))
     check(requests === 10 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
+    await send('正文恢复回归')
+    await wait('pending request', () => emptyReplies > 0)
+    await send('早上好')
+    check(await host('document.querySelector(".dock input").value === "早上好"'), 'The busy turn consumed the new draft')
+    await wait('single retry', () => host('document.querySelectorAll(".learn-retry").length === 1'))
+    check(emptyReplies === 2, 'Empty reasoning did not exercise both request paths')
+    await host('document.querySelector(".learn-retry button").click()')
+    await wait('outbox cleared', () => host('window.costudy.outboxList().then(items => items.length === 0)'))
+    await wait('retry shows the response', () => host('!document.querySelector(".learn-retry")'))
+    check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
+    check(requests === 13, 'Unexpected requests during recovery: ' + requests)
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 
     web = new BrowserWindow({
@@ -251,8 +262,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await web.loadURL(local + '/app.html')
     await openChat()
     await host('window.costudy.settingsSave({baseUrl:' + JSON.stringify(local) + ',model:"mock-genui"})')
-    await prompt('生成一个交互式二次函数演示，允许调整 a、b、c 的值。', true)
-    await launch()
+    await prompt('二次函数的 a、b、c 分别怎么改变图像？')
     await widget('web curve at 390px', 'document.querySelector("#info")?.textContent.includes("开口向上") && document.documentElement.scrollWidth <= innerWidth')
     await host('document.documentElement.dataset.theme="dark"')
     await widget('web dark mode', 'document.documentElement.dataset.theme === "dark"')
@@ -266,10 +276,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       surface.webContents.reload()
     })
     await openChat()
-    await launch('继续演示')
+    await pickButton('继续演示')
     await widget('web history restored', 'document.querySelector("#info")?.textContent.includes("a = 0")')
     await stop()
-    check(requests === 11 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    check(requests === 14 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
   } finally {
     if (web && !web.isDestroyed()) web.destroy()

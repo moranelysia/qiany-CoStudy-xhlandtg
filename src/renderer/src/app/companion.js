@@ -457,8 +457,6 @@ body:has(.v-comp .learn-wrap) {
   gap: 10px; margin: -3px 0 12px; color: var(--label-2); font-size: var(--fs-subhead); }
 .v-comp .learn-stage[hidden], .v-comp .learn-stage button[hidden], .v-comp .learn-pending-text[hidden] { display: none; }
 .v-comp .learn-stage .btn { flex-shrink: 0; }
-.v-comp .learn-stage-web { justify-content: flex-end; }
-.v-comp .learn-stage-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .v-comp .learn-quiz {
   flex-basis: 100%; width: min(100%, 660px); max-width: 660px; min-width: 0;
   padding: clamp(14px, 2.5vw, 23px); border-radius: 20px; border: 1px solid var(--separator);
@@ -757,17 +755,8 @@ function renderLearn(root) {
 
       <div class="goal-mini"><b>今天的目标</b> <span data-learn-goal>${esc(goalText())}</span></div>
 
-      ${web && window.isSecureContext && window.costudy?.registerGeneratedUi
-        ? '<div class="learn-stage learn-stage-web"><button class="btn ghost" type="button" data-learn-generated>生成交互演示</button></div>'
-        : ''}
-
       ${web ? '' : `<div class="learn-stage" data-learn-stage hidden>
         <span data-learn-stage-text></span>
-        <div class="learn-stage-tools">
-          <button class="btn ghost" type="button" data-learn-quiz>出一道选择题</button>
-          <button class="btn ghost" type="button" data-learn-practice hidden>做一道同类题</button>
-          <button class="btn ghost" type="button" data-learn-generated>生成交互演示</button>
-        </div>
       </div>`}
 
       <div class="learn-thread" data-thread></div>

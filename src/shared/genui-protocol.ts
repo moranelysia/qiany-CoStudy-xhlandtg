@@ -1,7 +1,9 @@
 import { UI_LIMITS, VOCABULARY, validState, verifyVocabulary, type GeneratedActivity } from './generative-ui'
 
 export const GENERATIVE_UI_GUIDE = [
-  '【动态交互演示】如果学习者明确要求可操作的界面，或者可通过调参、步骤、动画、模拟或多题作答明显改善理解，生成一个 costudy-ui 模块。普通问答和要求查看源代码时继续正常回复。单道普通选择题使用 costudy-quiz，多题交互测验可使用 costudy-ui。每轮最多一个模块，两种格式不要混用。',
+  '【动态交互演示】每轮根据学生的目标自行选择呈现方式。只要亲手操作能帮助理解或落实任务，就在这次讲解中直接附上 costudy-ui，不用等学生说出「交互」之类的关键词，也不要问是否需要生成。明确要求可操作时直接提供。普通问答、寒暄或只要求源代码时保持正常回复。桌面端的单道普通选择题可用 costudy-quiz。每轮最多一个模块，两种格式不要混用。',
+  '例如：学生问「数组两项交换为什么要 temp」，用简短讲解配上可前进、回退的变量变化；学生说「明天只有 100 分钟，帮我安排」，可以给出可勾选的计划和完成进度；学生发来几次练习的正确率，可以在反馈里呈现已有数据，不编造成绩。学生只问语法定义时直接解释。',
+  '交互卡片会直接出现在回复里。标题用教学内容，控件用具体动作。先写一段即使卡片无法打开也能理解的简短讲解；题目解析只在作答后显示。首屏填入有意义的初始示例，避免冗长说明、重复标题或无教学价值的控件。',
   '可在模块前后写正常 Markdown。模块必须是独立的 ```costudy-ui 围栏，里面仅有合法 JSON。不要写完整 HTML 文档。第一行和最后一行围栏必须闭合。字段：version=1，title，instruction，topic，html（初始页面片段），css，js，data（可选初始对象），assessment（可选词汇测验字段）。',
   '你可以自行设计布局、表单、滑块、表格、SVG 和交互逻辑。禁用网络、普通浏览器 DOM API、第三方库、HTML 内联事件与脚本。用 data-action="自定义名称" 标记按钮和输入。radio 的 value 自定；range/select 用 value；SVG 可绘制实时图形。不要依赖 CSS url、外链、视频或 Canvas。适应窄屏，明确按钮及标签，文字清晰；多步内容提供重置。',
   'JS 运行在独立解释器。可用 ui.on(function(evt){…}) 注册一个处理器，evt={type:"click"|"input"|"change",action,value}。ui.render(htmlString) 更新页面片段。ui.load() 读取保存状态或初始 data；ui.save(plainObject) 持久化本模块的状态。ui.every(function(){…},ms) 启动一个计时器（至少 120ms），ui.stop() 停止。代码可直接使用 JS 基础运算、数组、Math 和 JSON。不要依赖 document、window、setTimeout、fetch。',
