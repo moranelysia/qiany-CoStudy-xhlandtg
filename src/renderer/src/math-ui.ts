@@ -26,18 +26,13 @@ function escapeHtml(text: string): string {
  * 为什么补（2026-11-02，用户截图）：气泡正文只做转义 + 换行，`**` 没人管，
  * 于是模型写的 `**同一套逻辑**` 原样显示成星号 —— 用户直接问"什么情况"。
  * 加粗渲染在上一轮 UI 大回滚时被一起撤掉了，这里补回来，只补这两种最安全的：
- * 必须在**同一行内闭合**（`[^*\n]` / `[^`\n]`），跨行、跨公式一律不认，避免误伤正文。
+ * 粗体在同一行内闭合，允许包含行内公式和代码。
  */
 function escapeInline(s: string): string {
   return escapeHtml(s)
     .replace(/\n/g, '<br>')
     .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
     .replace(/~~([^~\n]+?)~~/g, '<del>$1</del>')
-    .replace(/`([^`\n]+?)`/g, '<code>$1</code>')
-    .replace(
-      /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
-    )
 }
 
 // SPEAK：把 LaTeX 变成中文读法，塞进 aria-label —— 读屏软件不会念 π、sin。
@@ -106,98 +101,28 @@ function renderCodeBlock(lang: string, body: string): string {
 }
 
 export function renderInlineMarkdown(text: string): string {
-  let out = ''
-  let i = 0
+  const fragments: string[] = []
+  const hold = (html: string): string => '\0' + (fragments.push(html) - 1) + '\0'
+  // Keep code, links and equations opaque while parsing emphasis across them.
+  const inline = /\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+)\$/g
+  const protectedText = text.replace(/\0/g, '�').replace(inline, (_, code, label, href, dollars, brackets, parens, dollar) => {
+    if (code !== undefined) return hold('<code>' + escapeHtml(code) + '</code>')
+    if (label !== undefined) {
+      return hold('<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">' + renderInlineMarkdown(label) + '</a>')
+    }
+    return hold(renderOne(dollars ?? brackets ?? parens ?? dollar, dollars !== undefined || brackets !== undefined))
+  })
+  const withPlainMath = protectedText.replace(
+    /(?<![\w/])(\d{1,4})\s*\/\s*(\d{1,4})(?![\w/])|√\s*(\d{1,3}|[a-zA-Z])(?![\w])|(?<![\w\\])([a-zA-Z])\^(\d{1,2})(?![\w])|(?<![\w\\])π(?![\w])/g,
+    (_, numerator, denominator, radical, base, exponent) => {
+      const tex = numerator ? '\\frac{' + numerator + '}{' + denominator + '}'
+        : radical ? '\\sqrt{' + radical + '}'
+          : base ? base + '^{' + exponent + '}' : '\\pi'
+      return hold(renderOne(tex, false))
+    },
+  )
 
-  // PLAIN-MATH：模型常常不照提示词写 LaTeX（实测会写 1/2、√3、x^2）。
-  // 这里兜底：纯文本里的这类写法也转成课本排版，不依赖模型自觉。
-  const PLAIN_PATTERNS: Array<{ re: RegExp; tex: (m: RegExpExecArray) => string }> = [
-    // 1/2、3/4（只处理纯数字，避免把日期、链接里的斜杠吃掉）
-    { re: /(?<![\w/])(\d{1,4})\s*\/\s*(\d{1,4})(?![\w/])/g, tex: (m) => '\\frac{' + m[1] + '}{' + m[2] + '}' },
-    // √3、√x
-    { re: /√\s*(\d{1,3}|[a-zA-Z])(?![\w])/g, tex: (m) => '\\sqrt{' + m[1] + '}' },
-    // x^2、a^3
-    { re: /(?<![\w\\])([a-zA-Z])\^(\d{1,2})(?![\w])/g, tex: (m) => m[1] + '^{' + m[2] + '}' },
-    // 单独的 π
-    { re: /(^|[^\w])(π)(?![\w])/g, tex: (m) => m[1] + '\\pi ' },
-  ]
-
-  const push = (s: string): void => {
-    if (!s) return
-    // 找出所有匹配点，逐段输出：文字段转义、匹配段交给 KaTeX
-    type Hit = { start: number; end: number; tex: string }
-    const hits: Hit[] = []
-    for (const rule of PLAIN_PATTERNS) {
-      rule.re.lastIndex = 0
-      let m: RegExpExecArray | null
-      while ((m = rule.re.exec(s)) !== null) {
-        hits.push({ start: m.index, end: m.index + m[0].length, tex: rule.tex(m) })
-        if (m[0].length === 0) rule.re.lastIndex += 1
-      }
-    }
-    if (!hits.length) {
-      out += escapeInline(s)
-      return
-    }
-    hits.sort((a, b) => a.start - b.start)
-    let cursor = 0
-    for (const hit of hits) {
-      if (hit.start < cursor) continue
-      if (hit.start > cursor) out += escapeInline(s.slice(cursor, hit.start))
-      out += renderOne(hit.tex, false)
-      cursor = hit.end
-    }
-    if (cursor < s.length) out += escapeInline(s.slice(cursor))
-  }
-
-  while (i < text.length) {
-    // $$ … $$
-    if (text.startsWith('$$', i)) {
-      const end = text.indexOf('$$', i + 2)
-      if (end > 0) {
-        out += renderOne(text.slice(i + 2, end), true)
-        i = end + 2
-        continue
-      }
-    }
-    // \[ … \]
-    if (text.startsWith('\\[', i)) {
-      const end = text.indexOf('\\]', i + 2)
-      if (end > 0) {
-        out += renderOne(text.slice(i + 2, end), true)
-        i = end + 2
-        continue
-      }
-    }
-    // \( … \)
-    if (text.startsWith('\\(', i)) {
-      const end = text.indexOf('\\)', i + 2)
-      if (end > 0) {
-        out += renderOne(text.slice(i + 2, end), false)
-        i = end + 2
-        continue
-      }
-    }
-    // $ … $（单美元：不跨行，避免把价格之类吞掉）
-    if (text[i] === '$') {
-      const end = text.indexOf('$', i + 1)
-      const newline = text.indexOf('\n', i + 1)
-      if (end > 0 && (newline < 0 || end < newline)) {
-        out += renderOne(text.slice(i + 1, end), false)
-        i = end + 1
-        continue
-      }
-    }
-    // 普通字符：攒到下一个特殊点
-    let next = i + 1
-    while (next < text.length && text[next] !== '$' && !text.startsWith('\\[', next) && !text.startsWith('\\(', next)) {
-      next += 1
-    }
-    push(text.slice(i, next))
-    i = next
-  }
-
-  return out
+  return escapeInline(withPlainMath).replace(/\0(\d+)\0/g, (_, index) => fragments[Number(index)] ?? '')
 }
 
 /**

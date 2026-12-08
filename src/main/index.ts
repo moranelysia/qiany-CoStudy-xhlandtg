@@ -55,6 +55,7 @@ import { dailyCounts } from './learn/daily-stats'
 import { buildDimHints } from './prompt/layers'
 import { judgeAnswer, type JudgeResult } from './learn/evaluate'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
+import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
@@ -1813,6 +1814,18 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const card = cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
+  const incline = payload.interactive ? undefined : inclineDrawing(text, allMessages.slice(0, -1))
+  if (incline) {
+    progress?.('drawing')
+    try {
+      const reply = await drawInclineReply(config.dataDir, incline)
+      const saved = appendMessage(config.dataDir, session.id, 'assistant', reply)
+      return saved.ok ? { ok: true, sessionId: session.id, reply }
+        : { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
+    } catch (error) {
+      diagAppend({ stage: 'local-incline-failed', error: String(error).slice(0, 100) })
+    }
+  }
   let summaryBlock = ''
   try {
     const prevRaw = readSummary(config.dataDir, session.id)

@@ -49,7 +49,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
-      if (prompt === '画一张物块沿粗糙斜面下滑的受力示意图') {
+      if (prompt === '画一张斜面传送带上物块的受力示意图') {
         const exposed = payload.tools?.some(({ function: schema }) => /^(get_current_time|draw_forces|draw_diagram|render_experiment)$/.test(schema.name))
         if (exposed || guide.includes('直接调工具 render_experiment') || !guide.includes('普通教学示意图直接用 costudy-ui')) {
           badRequests.push('Unexpected lab capability with plugin off')
@@ -83,7 +83,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         const frame = (delta: object, finish_reason?: string): string =>
           'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n'
         if (prompt === '流式同条') {
-          res.write(frame({ content: '先看 [示例] 和 **第一步**。' }))
+          res.write(frame({ content: '先看 [示例] 和 **\\(N\\) 那支箭，两张一样长。**' }))
           setTimeout(() => res.write(frame({ content: '\n\n然后看第二步。' })), 210)
           setTimeout(() => res.end(frame({ content: '\n\n最后一步。' }, 'stop')), 460)
         } else if (prompt === '流式中断') {
@@ -195,9 +195,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   async function verifyStreaming(desktop: boolean): Promise<void> {
     const before = requests
     await send('流式同条')
-    await wait('first Markdown chunk', () => host('(() => { const b=document.querySelector(".learn-pending-text"); if(!b?.textContent.includes("[示例]") || b.querySelector("strong")?.textContent !== "第一步") return false; window.__streamingMessage=b.parentElement; return true })()'))
+    await wait('first Markdown chunk', () => host('(() => { const b=document.querySelector(".learn-pending-text"); if(!b?.textContent.includes("[示例]") || !b.querySelector("strong .katex") || b.textContent.includes("**")) return false; window.__streamingMessage=b.parentElement; return true })()'))
     await wait('second chunk still streaming', () => host('window.__streamingMessage.querySelector(".learn-pending-text")?.textContent.includes("然后看第二步")'))
-    await wait('same reply finalized', () => host('window.__streamingMessage.isConnected && !window.__streamingMessage.querySelector(".learn-pending-text") && window.__streamingMessage.textContent.includes("最后一步")'))
+    await wait('same reply finalized', () => host('window.__streamingMessage.isConnected && !window.__streamingMessage.querySelector(".learn-pending-text") && window.__streamingMessage.textContent.includes("最后一步") && Boolean(window.__streamingMessage.querySelector("strong .katex"))'))
     check(requests === before + 1, 'Streaming completed with an unexpected second request')
     if (desktop) {
       await send('现在几点？流式工具接续')
@@ -215,9 +215,27 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   }
 
   async function verifyDiagramFallback(): Promise<void> {
-    await prompt('画一张物块沿粗糙斜面下滑的受力示意图')
+    await prompt('画一张斜面传送带上物块的受力示意图')
     await widget('force diagram SVG and labels', '[...document.querySelectorAll("svg text")].map(el=>el.textContent).join("")==="GNf"')
     await stop()
+  }
+
+  async function verifyInclineRetry(): Promise<void> {
+    const before = requests
+    const lastReply = '[...document.querySelectorAll(".learn-msg.ai")].at(-1)'
+    await send('画一张光滑斜面受力图，倾角 37°，m=1 kg，g=10')
+    await wait('local smooth diagram', () => host(lastReply + '?.querySelector(".chart-box svg")?.textContent.includes("光滑斜面")'))
+    await send('可以在画一个没有摩擦的吗')
+    await wait('smooth follow-up', () => host('(() => {const e=' + lastReply +
+      ';const svg=e?.querySelector(".chart-box svg");return e?.textContent.includes("倾角 37°") && svg?.textContent.includes("N=") && !svg.textContent.includes("f=")})()'))
+    await send('把光滑和粗糙两张图并排画，μ=0.5')
+    await wait('smooth and rough comparison', () => host('(() => {const e=' + lastReply +
+      '; const svg=e?.querySelectorAll(".chart-box svg");return svg?.length===2 && !svg[0].textContent.includes("f=") && svg[1].textContent.includes("f=4")})()'))
+    await send('重画吧')
+    await wait('comparison redrawn', () => host('(() => {const e=' + lastReply +
+      '; return e?.querySelectorAll(".chart-box svg").length===2 && e.textContent.includes("支持力相同")})()'))
+    check(requests === before, 'Slope drawing or redraw depended on the language model')
+    console.log('[GENUITEST] PASS local smooth/rough charts, three follow-ups and no model calls')
   }
 
   try {
@@ -341,6 +359,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await widget('function graph without math plugin', 'Boolean(document.querySelector("svg polyline"))')
     await stop()
     console.log('[GENUITEST] PASS diagram fallback, disabled plugin boundary and sandboxed math plot')
+    await verifyInclineRetry()
     console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 

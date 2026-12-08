@@ -677,13 +677,14 @@ export function renderForces(p) {
   const theta = Number(p.theta ?? 30)
   const mu = Number(p.mu ?? 0.2)
   const F = Number(p.F ?? 0)
+  const g = Number(p.g ?? 9.8)
   if (!Number.isFinite(m) || m <= 0) issues.push('质量 m 必须大于 0')
   if (!Number.isFinite(theta) || theta < 0 || theta > 85) issues.push('倾角 theta 应在 0°–85° 之间')
   if (!Number.isFinite(mu) || mu < 0) issues.push('摩擦系数 mu 不能为负')
   if (!Number.isFinite(F)) issues.push('拉力 F 必须是数字（没有拉力就传 0）')
+  if (!Number.isFinite(g) || g <= 0) issues.push('重力加速度 g 必须大于 0')
   if (issues.length) return { ok: false, issues, svg: null }
 
-  const g = 9.8
   const rad = (theta * Math.PI) / 180
   const G = m * g
   const N = G * Math.cos(rad)
@@ -715,9 +716,9 @@ export function renderForces(p) {
 
   // 物块放在斜面中段
   const t = 0.52
-  const cx = ax + hyp * t * Math.cos(rad)
-  const cy2 = ay - hyp * t * Math.sin(rad)
   const s = 24
+  const cx = ax + hyp * t * Math.cos(rad) - s * Math.sin(rad)
+  const cy2 = ay - hyp * t * Math.sin(rad) - s * Math.cos(rad)
   const pts = [
     [cx - s * Math.cos(rad) + s * Math.sin(rad), cy2 + s * Math.sin(rad) + s * Math.cos(rad)],
     [cx + s * Math.cos(rad) + s * Math.sin(rad), cy2 - s * Math.sin(rad) + s * Math.cos(rad)],
@@ -737,8 +738,10 @@ export function renderForces(p) {
   // 支持力垂直斜面
   arrow(-Math.sin(rad) * 76, -Math.cos(rad) * 76, '#b42318', 'N=' + num(N, 1) + 'N')
   // 摩擦力沿斜面
-  const fdir = f === 0 ? -1 : Math.sign(f)
-  arrow(fdir * Math.cos(rad) * 70, -fdir * Math.sin(rad) * 70, '#8a5a00', 'f=' + num(Math.abs(f), 1) + 'N')
+  if (Math.abs(f) > 1e-9) {
+    const fdir = Math.sign(f)
+    arrow(fdir * Math.cos(rad) * 70, -fdir * Math.sin(rad) * 70, '#8a5a00', 'f=' + num(Math.abs(f), 1) + 'N')
+  }
   // 拉力
   if (Math.abs(F) > 1e-9) {
     const sgn = Math.sign(F)
