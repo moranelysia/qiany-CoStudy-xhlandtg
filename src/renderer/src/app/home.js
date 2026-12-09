@@ -598,6 +598,7 @@ async function fill(stage, signal) {
   let ov = null
   let topic = null
   let webCard = null
+  let activePlan = null
   let stats = { byDay: {}, total: 0, days: 0, today: 0, lastAt: 0, sessions: [], streak: 0 }
   try {
     const r = await Promise.allSettled([
@@ -605,11 +606,13 @@ async function fill(stage, signal) {
       api.learnTopic ? api.learnTopic() : Promise.resolve(null),
       loadStats(),
       web && api.activeCard ? api.activeCard() : Promise.resolve(null),
+      api.studyPlan && api.studyPlan.active ? api.studyPlan.active() : Promise.resolve(null),
     ])
     if (r[0].status === 'fulfilled') ov = r[0].value
     if (r[1].status === 'fulfilled') topic = r[1].value
     if (r[2].status === 'fulfilled' && r[2].value) stats = r[2].value
     if (r[3].status === 'fulfilled') webCard = r[3].value
+    if (r[4].status === 'fulfilled') activePlan = r[4].value
   } catch {
     /* 全部拿不到就走占位 */
   }
@@ -657,30 +660,48 @@ async function fill(stage, signal) {
     phase && phase !== 'opening' && rawGoal && !PLACEHOLDER_GOALS.includes(rawGoal) ? rawGoal : ''
   const goal = topicGoal || course || sessionGoal
   const goalEl = stage.querySelector('[data-hm-goal]')
-  if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
-
   const note = stage.querySelector('[data-hm-plan-note]')
   const due = (ov && ov.due) || []
   const weak = (ov && ov.profile && ov.profile.weakPoints) || []
-  if (note) {
-    if (due.length) {
-      note.textContent = '有 ' + due.length + ' 个知识点到期，先复习再往下学，记得更牢。'
-    } else if (weak.length && weak[0].name) {
-      note.textContent = '最薄弱的是「' + weak[0].name + '」，可以今天就攻它。'
-    } else {
-      note.textContent = web ? '可以在伴学页更改课程和学习目标。' : '进学习页说一句想学什么，我会按你的进度安排今天的内容。'
-    }
-  }
-  const phaseIdx = PHASE_ORDER.indexOf(phase)
   const prog = stage.querySelector('[data-hm-progress]')
   const progN = stage.querySelector('[data-hm-progress-n]')
-  if (phaseIdx >= 0) {
-    const pct = Math.round(((phaseIdx + 1) / PHASE_ORDER.length) * 100)
+
+  if (activePlan && Array.isArray(activePlan.stages) && activePlan.stages.length) {
+    const curSt = activePlan.stages[activePlan.activeStageIndex] || activePlan.stages[0]
+    const completedCnt = activePlan.stages.filter((s) => s.status === 'completed').length
+    let totalPts = 0
+    let donePts = 0
+    for (const s of activePlan.stages) {
+      const kps = Array.isArray(s.keyPoints) ? s.keyPoints : []
+      totalPts += kps.length
+      if (s.status === 'completed') donePts += kps.length
+      else donePts += kps.filter((k) => k.done).length
+    }
+    const pct = totalPts > 0 ? Math.round((donePts / totalPts) * 100) : Math.round((completedCnt / activePlan.stages.length) * 100)
+    if (goalEl) goalEl.textContent = activePlan.title + ' · ' + curSt.title
+    if (note) note.textContent = curSt.goal || '在伴学页右侧可查看全部后续阶段与阶段总结。'
     if (prog) prog.style.width = pct + '%'
-    if (progN) progN.innerHTML = '<b>' + pct + '%</b> ' + esc(PHASE_CN[phase]) + ' ' + (phaseIdx + 1) + '/' + PHASE_ORDER.length
+    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已完成 ' + completedCnt + '/' + activePlan.stages.length + ' 阶段'
   } else {
-    if (prog) prog.style.width = '0%'
-    if (progN) progN.innerHTML = '<b>0%</b> 还没开始'
+    if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
+    if (note) {
+      if (due.length) {
+        note.textContent = '有 ' + due.length + ' 个知识点到期，先复习再往下学，记得更牢。'
+      } else if (weak.length && weak[0].name) {
+        note.textContent = '最薄弱的是「' + weak[0].name + '」，可以今天就攻它。'
+      } else {
+        note.textContent = web ? '可以在伴学页更改课程和学习目标。' : '进学习页说一句想学什么，我会按你的进度安排今天的内容。'
+      }
+    }
+    const phaseIdx = PHASE_ORDER.indexOf(phase)
+    if (phaseIdx >= 0) {
+      const pct = Math.round(((phaseIdx + 1) / PHASE_ORDER.length) * 100)
+      if (prog) prog.style.width = pct + '%'
+      if (progN) progN.innerHTML = '<b>' + pct + '%</b> ' + esc(PHASE_CN[phase]) + ' ' + (phaseIdx + 1) + '/' + PHASE_ORDER.length
+    } else {
+      if (prog) prog.style.width = '0%'
+      if (progN) progN.innerHTML = '<b>0%</b> 还没开始'
+    }
   }
 
   /* ---------- 接下来要复习 ---------- */

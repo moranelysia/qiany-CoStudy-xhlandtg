@@ -2,6 +2,15 @@ import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-pro
 import type { LearnQuiz, QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
+import type {
+  MaterialChunk,
+  StudyPlan,
+  StudyPlanCompleteResult,
+  StudyPlanDraftRequest,
+  StudyPlanDraftResult,
+  StudyPlanPickResult,
+  StudyPlanSummaryItem,
+} from '../shared/study-plan'
 import { contextBridge, ipcRenderer } from 'electron'
 
 export interface AppInfo {
@@ -354,6 +363,27 @@ const api = {
     goal?: string
   }): Promise<{ stage: string; course: string; goal: string; updatedAt: string }> =>
     ipcRenderer.invoke('learn:topic:set', patch),
+
+  /** 教材驱动学习方案（DeepTutor 风格） */
+  studyPlan: {
+    pickFiles: (): Promise<StudyPlanPickResult> => ipcRenderer.invoke('plan:pick-files'),
+    parsePath: (filePath: string): Promise<StudyPlanPickResult> => ipcRenderer.invoke('plan:parse-path', filePath),
+    generate: (req: StudyPlanDraftRequest): Promise<StudyPlanDraftResult> => ipcRenderer.invoke('plan:generate', req),
+    save: (payload: { plan: StudyPlan; chunks?: MaterialChunk[] }): Promise<{ ok: boolean; plan?: StudyPlan; error?: string }> =>
+      ipcRenderer.invoke('plan:save', payload),
+    active: (): Promise<StudyPlan | null> => ipcRenderer.invoke('plan:active'),
+    list: (): Promise<StudyPlanSummaryItem[]> => ipcRenderer.invoke('plan:list'),
+    select: (planId: string): Promise<StudyPlan | null> => ipcRenderer.invoke('plan:select', planId),
+    remove: (planId: string): Promise<boolean> => ipcRenderer.invoke('plan:delete', planId),
+    togglePoint: (payload: { planId: string; stageId: string; pointId: string; done?: boolean }): Promise<StudyPlan | null> =>
+      ipcRenderer.invoke('plan:toggle-point', payload),
+    setStage: (payload: { planId: string; stageId: string }): Promise<StudyPlan | null> =>
+      ipcRenderer.invoke('plan:set-stage', payload),
+    completeStage: (payload: { planId: string; stageId: string }): Promise<StudyPlanCompleteResult> =>
+      ipcRenderer.invoke('plan:complete-stage', payload),
+    sourcePreview: (payload: { planId: string; stageId: string }): Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null> =>
+      ipcRenderer.invoke('plan:source-preview', payload),
+  },
   /** 角色卡仓库 */
   cards: {
     list: (): Promise<CardSummary[]> => ipcRenderer.invoke('cards:list'),

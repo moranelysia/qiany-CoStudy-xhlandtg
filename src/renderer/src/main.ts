@@ -19,6 +19,7 @@ import { motionAllowed, pageTransition, type Dir } from './page-transition'
 import { installHealthBanner } from './health-ui'
 import { installModePill } from './mode-ui'
 import { installChartZoom } from './chart-zoom'
+import { installStudyPlanUi } from './study-plan-panel'
 import { mountPlugins } from './plugins-ui'
 import { syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
 // 样式入口：tokens（基础设计变量与控件） + window-controls（自绘窗口按钮）
@@ -448,6 +449,8 @@ if (document.documentElement.dataset.platform !== 'web') {
 }
 // 图表放大：点消息里的图 → 全屏浮层（事件委托，图后插入也管用）
 installChartZoom()
+// 教材学习方案：伴学页右上角「添加资料」入口、右侧进度计划栏与阶段学习总结
+installStudyPlanUi()
 
 // 渲染层错误钩子：界面里任何未捕获的异常都留痕，避免"界面上什么也没发生"。
 // 用 [DIAG] 前缀是为了让诊断文件（COSTUDY_DIAG_FILE）能一并抓到。

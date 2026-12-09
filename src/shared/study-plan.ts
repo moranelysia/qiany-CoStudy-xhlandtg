@@ -1,0 +1,127 @@
+/**
+ * 教材驱动学习方案（DeepTutor 风格 Mastery Path + Document Grounding）共享类型定义。
+ */
+
+export type StudyPace = 'relaxed' | 'standard' | 'intensive'
+
+export type StudyStageStatus = 'pending' | 'active' | 'completed'
+
+export interface MaterialChunk {
+  id: string
+  fileName: string
+  sectionTitle: string
+  page?: number
+  text: string
+}
+
+export interface ParsedMaterialFile {
+  id: string
+  fileName: string
+  ext: string
+  bytes: number
+  chars: number
+  pages?: number
+  sections: number
+  warning?: string
+  chunks: MaterialChunk[]
+}
+
+export interface StageKeyPoint {
+  id: string
+  name: string
+  done: boolean
+  mastery: number
+}
+
+export interface StageSummary {
+  generatedAt: string
+  usedModel: boolean
+  takeaways: string[]
+  pointEvaluations: Array<{ name: string; mastery: number; comment: string }>
+  weaknesses: string[]
+  reviewAdvice: string
+  companionNote: string
+  nextPreview: string
+  isGraduation?: boolean
+  markdown: string
+}
+
+export interface StudyStage {
+  id: string
+  index: number
+  title: string
+  goal: string
+  estimatedMinutes: number
+  sourceRefs: string[]
+  chunkIds: string[]
+  keyPoints: StageKeyPoint[]
+  status: StudyStageStatus
+  startedAt?: string
+  completedAt?: string
+  summary?: StageSummary
+}
+
+export interface StudyPlan {
+  id: string
+  title: string
+  course: string
+  stage: string
+  pace: StudyPace
+  focusNote?: string
+  sourceFiles: Array<{
+    fileName: string
+    ext: string
+    chars: number
+    pages?: number
+    chunks: number
+  }>
+  createdAt: string
+  updatedAt: string
+  activeStageIndex: number
+  stages: StudyStage[]
+}
+
+export interface StudyPlanSummaryItem {
+  id: string
+  title: string
+  course: string
+  sourceFileNames: string[]
+  completedStages: number
+  totalStages: number
+  progressPercent: number
+  activeStageTitle: string
+  updatedAt: string
+  isActive: boolean
+}
+
+export interface StudyPlanDraftRequest {
+  materials: ParsedMaterialFile[]
+  pace: StudyPace
+  stage: string
+  focusNote?: string
+}
+
+export interface StudyPlanDraftResult {
+  ok: boolean
+  plan?: StudyPlan
+  chunks?: MaterialChunk[]
+  usedModel?: boolean
+  note?: string
+  error?: string
+}
+
+export interface StudyPlanPickResult {
+  ok: boolean
+  canceled?: boolean
+  files?: ParsedMaterialFile[]
+  error?: string
+}
+
+export interface StudyPlanCompleteResult {
+  ok: boolean
+  plan?: StudyPlan
+  completedStage?: StudyStage
+  summary?: StageSummary
+  nextStage?: StudyStage | null
+  error?: string
+}

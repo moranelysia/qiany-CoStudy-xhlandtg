@@ -87,6 +87,21 @@ import {
   type SessionState,
 } from './learn/session'
 import { readTopic, writeTopic, type StudyTopic } from './learn/topic'
+import type { MaterialChunk, StudyPlan, StudyPlanDraftRequest } from '../shared/study-plan'
+import { parseMaterialFile } from './study-plan/parser'
+import {
+  buildStudyPlanPromptBlock,
+  deletePlan,
+  getActivePlan,
+  listPlans,
+  previewStageSources,
+  savePlan,
+  selectActivePlan,
+  setActiveStage,
+  toggleStageKeyPoint,
+} from './study-plan/store'
+import { generateStudyPlanDraft } from './study-plan/generator'
+import { completeStageWithSummary } from './study-plan/summary'
 import { describeTtsConfig, readTtsConfig, saveTtsConfig } from './tts/costudy-config'
 import { describeAsrSettings, saveAsrSettings } from './asr/costudy-config'
 import { glossaryPrompt, readGlossary, saveGlossary } from './asr/asr-glossary'
@@ -1162,6 +1177,128 @@ ipcMain.handle('learn:topic:set', (_e, patch: { stage?: string; course?: string;
   return writeTopic(config.dataDir, safe)
 })
 
+/* ---------- IPC：教材驱动学习方案（DeepTutor 风格 Mastery Path + 阶段总结） ---------- */
+
+function syncTopicFromPlan(plan: StudyPlan | null): void {
+  if (!plan || !plan.stages.length) return
+  const st = plan.stages[plan.activeStageIndex] ?? plan.stages[0]
+  if (!st) return
+  writeTopic(config.dataDir, {
+    stage: plan.stage || config.stage,
+    course: plan.course || plan.title,
+    goal: `${st.title} — ${st.goal}`,
+  })
+}
+
+ipcMain.handle('plan:pick-files', async () => {
+  try {
+    const owner = BrowserWindow.getAllWindows()[0]
+    const picked = await dialog.showOpenDialog(owner, {
+      title: '选择教材或教学资料',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '学习资料（PDF / Word / PPT / Markdown / TXT）', extensions: ['pdf', 'docx', 'pptx', 'md', 'markdown', 'txt'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    })
+    if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true }
+    const files = picked.filePaths.map((fp) => parseMaterialFile(fp))
+    return { ok: true, files }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('plan:parse-path', (_e, filePath: string) => {
+  try {
+    const parsed = parseMaterialFile(String(filePath ?? ''))
+    return { ok: true, files: [parsed] }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('plan:generate', async (_e, req: StudyPlanDraftRequest) => {
+  try {
+    const llmCfg = resolveLlmConfig(config.dataDir)
+    const client = llmCfg.apiKey ? createClient(llmCfg) : null
+    return await generateStudyPlanDraft(client, {
+      materials: Array.isArray(req?.materials) ? req.materials : [],
+      pace: req?.pace ?? 'standard',
+      stage: req?.stage || config.stage,
+      focusNote: req?.focusNote,
+    })
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('plan:save', (_e, payload: { plan: StudyPlan; chunks?: MaterialChunk[] }) => {
+  try {
+    const saved = savePlan(config.dataDir, payload.plan, payload.chunks, true)
+    syncTopicFromPlan(saved)
+    return { ok: true, plan: saved }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('plan:active', () => getActivePlan(config.dataDir))
+
+ipcMain.handle('plan:list', () => listPlans(config.dataDir))
+
+ipcMain.handle('plan:select', (_e, planId: string) => {
+  const plan = selectActivePlan(config.dataDir, String(planId ?? ''))
+  if (plan) syncTopicFromPlan(plan)
+  return plan
+})
+
+ipcMain.handle('plan:delete', (_e, planId: string) => deletePlan(config.dataDir, String(planId ?? '')))
+
+ipcMain.handle(
+  'plan:toggle-point',
+  (_e, payload: { planId: string; stageId: string; pointId: string; done?: boolean }) =>
+    toggleStageKeyPoint(
+      config.dataDir,
+      String(payload?.planId ?? ''),
+      String(payload?.stageId ?? ''),
+      String(payload?.pointId ?? ''),
+      payload?.done,
+    ),
+)
+
+ipcMain.handle('plan:set-stage', (_e, payload: { planId: string; stageId: string }) => {
+  const plan = setActiveStage(config.dataDir, String(payload?.planId ?? ''), String(payload?.stageId ?? ''))
+  if (plan) syncTopicFromPlan(plan)
+  return plan
+})
+
+ipcMain.handle('plan:complete-stage', async (_e, payload: { planId: string; stageId: string }) => {
+  try {
+    const llmCfg = resolveLlmConfig(config.dataDir)
+    const client = llmCfg.apiKey ? createClient(llmCfg) : null
+    const card = cards.activeCard(config.cardPath)
+    const meta = currentSession(config.dataDir)
+    const recentMessages = meta ? loadMessages(config.dataDir, meta.id).slice(-16) : []
+    const res = await completeStageWithSummary({
+      dataDir: config.dataDir,
+      planId: String(payload?.planId ?? ''),
+      stageId: String(payload?.stageId ?? ''),
+      client,
+      card,
+      recentMessages,
+    })
+    if (res.ok && res.plan) syncTopicFromPlan(res.plan)
+    return res
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('plan:source-preview', (_e, payload: { planId: string; stageId: string }) =>
+  previewStageSources(config.dataDir, String(payload?.planId ?? ''), String(payload?.stageId ?? '')),
+)
+
 /* ---------- IPC：模型设置与密钥 ---------- */
 
 /** 只返回"配没配 + 模型名"，绝不返回密钥明文 */
@@ -1951,6 +2088,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     summaryBlock,
     // 记忆库检索：拿这一句做查询，召回以前记过的相关条目（全量记录、带标记）
     recallLibraryBlock(config.dataDir, text, 5),
+    // 教材学习方案：注入当前阶段目标、知识点清单与 BM25 精选教材原文
+    buildStudyPlanPromptBlock(config.dataDir, text),
     teachingPluginHints(config.dataDir),
   recallBlock,
     payload.practice

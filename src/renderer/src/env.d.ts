@@ -2,6 +2,15 @@ import type { WebAttachment } from '../../shared/web-attachment'
 import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
 import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../../shared/lab-preview'
+import type {
+  MaterialChunk,
+  StudyPlan,
+  StudyPlanCompleteResult,
+  StudyPlanDraftRequest,
+  StudyPlanDraftResult,
+  StudyPlanPickResult,
+  StudyPlanSummaryItem,
+} from '../../shared/study-plan'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../../shared/learn-progress'
 export {}
 
@@ -331,6 +340,22 @@ declare global {
       /** 当前学习主题：学段 / 课程 / 今天的目标（可改） */
       learnTopic: () => Promise<StudyTopic>
       learnTopicSet: (patch: Partial<StudyTopic>) => Promise<StudyTopic>
+
+      /** 教材驱动学习方案（DeepTutor 风格） */
+      studyPlan?: {
+        pickFiles: () => Promise<StudyPlanPickResult>
+        parsePath: (filePath: string) => Promise<StudyPlanPickResult>
+        generate: (req: StudyPlanDraftRequest) => Promise<StudyPlanDraftResult>
+        save: (payload: { plan: StudyPlan; chunks?: MaterialChunk[] }) => Promise<{ ok: boolean; plan?: StudyPlan; error?: string }>
+        active: () => Promise<StudyPlan | null>
+        list: () => Promise<StudyPlanSummaryItem[]>
+        select: (planId: string) => Promise<StudyPlan | null>
+        remove: (planId: string) => Promise<boolean>
+        togglePoint: (payload: { planId: string; stageId: string; pointId: string; done?: boolean }) => Promise<StudyPlan | null>
+        setStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlan | null>
+        completeStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlanCompleteResult>
+        sourcePreview: (payload: { planId: string; stageId: string }) => Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null>
+      }
 
       cards: {
         list: () => Promise<CostudyCardSummary[]>
