@@ -399,11 +399,6 @@ function renderLearn(root) {
 function renderEditor(root) {
   const web = document.documentElement.dataset.platform === 'web';
   root.innerHTML = `
-  <div class="nav">
-    <div class="nav-inner">
-      <span class="nav-spacer"></span>
-    </div>
-  </div>
   <div class="app v-studio studio-editor">
     <header class="hero">
       <h1 class="hero-title grad-text">先造一个 TA，<br />再一起学。</h1>

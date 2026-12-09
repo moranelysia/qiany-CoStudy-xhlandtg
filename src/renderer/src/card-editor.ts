@@ -64,20 +64,20 @@ function ensureStyle(): void {
    删掉 .ce-two 包装后（2026-11-02 去掉头像 emoji 那一格）多行框会被挤成窄条 */
 .ce-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
 .ce-row { display: block; }
-.ce-row > span { display: block; font-size: 12px; color: var(--label-2); margin-bottom: 4px; }
+.ce-row > span, .ce-field-head { font-size: 12px; color: var(--label-2); margin-bottom: 4px; }
+.ce-row > span { display: block; }
+.ce-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 /* 内容超出折叠高度时，可以直接在框内滚动，也可以展开。 */
 .ce-row textarea {
-  --ce-collapsed-lines: 5;
-  width: 100%; min-height: 54px; resize: none; overflow-y: auto; box-sizing: border-box;
+  display: block; width: 100%; min-height: 54px; resize: none; overflow-y: auto; box-sizing: border-box;
   scrollbar-width: thin;
   padding: 8px 10px; border-radius: 14px; font: inherit; font-size: 13px; line-height: 1.5;
   color: inherit; border: 0; background: rgba(255,255,255,.55);
   box-shadow: 0 1px 2px rgba(92,118,152,.10);
 }
 .ce-row textarea:focus { outline: none; background: rgba(255,255,255,.8); box-shadow: 0 0 0 3px rgba(10,132,255,.16); }
-.ce-box { position: relative; }
 .ce-expand {
-  margin: 6px 0 0 auto; display: block; height: 24px; padding: 0 10px;
+  flex: none; padding: 0 5px;
   border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 600; color: #0a5cc4;
   background: rgba(10,132,255,.10);
@@ -98,11 +98,11 @@ function field(label: string, key: keyof CardDetailLike, value: string, hint?: s
   // 用 div 而不是 label 包住：label 里放按钮，点按钮会把焦点抢到 textarea 上
   return `
   <div class="ce-row">
-    <span>${label}${hint ? ' · ' + hint : ''}</span>
-    <div class="ce-box">
-      <textarea data-ce="${key}" aria-label="${label}" rows="2">${safe}</textarea>
+    <div class="ce-field-head">
+      <span>${label}${hint ? ' · ' + hint : ''}</span>
       <button type="button" class="ce-expand" data-ce-expand aria-expanded="false" hidden>展开</button>
     </div>
+    <textarea data-ce="${key}" aria-label="${label}" rows="2">${safe}</textarea>
   </div>`
 }
 
@@ -111,13 +111,14 @@ function autoSizeTextarea(el: HTMLTextAreaElement): void {
   const scrollTop = el.scrollTop
   const style = getComputedStyle(el)
   const line = parseFloat(style.lineHeight) || 20
-  const lines = Number(style.getPropertyValue('--ce-collapsed-lines')) || 5
+  const collapsedHeight = parseFloat(style.getPropertyValue('--ce-collapsed-height'))
   const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
   const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
-  const cap = Math.ceil(line * lines + padding + border)
+  const cap = Math.ceil(line * 5 + padding + border)
   el.style.height = '0px'
   const full = el.scrollHeight + border
-  el.style.height = (expanded ? full : Math.min(full, cap)) + 'px'
+  const compact = Number.isFinite(collapsedHeight) ? collapsedHeight : Math.min(full, cap)
+  el.style.height = (expanded ? Math.max(full, compact) : compact) + 'px'
   el.scrollTop = scrollTop
   const btn = el.parentElement?.querySelector<HTMLElement>('[data-ce-expand]')
   if (!btn) return

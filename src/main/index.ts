@@ -4482,6 +4482,54 @@ if (isCardViewTest) {
             }))()`)) as { studio: boolean; home: boolean; pillActive: boolean }
             check('点角色工坊能切回去', backState.studio && !backState.home, backState)
             check('切走后胶囊取消选中', !backState.pillActive, backState)
+            if (backState.studio && await waitFor("!!document.querySelector('.v-studio [data-ce=personality]')")) {
+              await run(`(() => {
+                for (const key of ['opening', 'personality', 'description']) {
+                  const field = document.querySelector('.v-studio [data-ce=' + key + ']')
+                  field.value = Array(16).fill('用生活里的例子帮学习者理解抽象概念。').join('\\n')
+                  field.dispatchEvent(new Event('input', { bubbles: true }))
+                }
+              })()`)
+              for (const width of [900, 1180, 1600]) {
+                win.setContentSize(width, width === 1600 ? 1000 : 800)
+                await waitFor(`Math.abs(innerWidth - ${width}) <= 2`)
+                const measures = await run(`(() => {
+                  const root = document.querySelector('#stage .v-studio')
+                  const field = key => root.querySelector('[data-ce=' + key + ']')
+                  const boxes = ['ageRating', 'opening', 'personality', 'description'].map(key => field(key).getBoundingClientRect())
+                  const heights = boxes.map(r => Math.round(r.height))
+                  const rail = root.querySelector('.rail').getBoundingClientRect()
+                  const header = document.querySelector('.app-header').getBoundingClientRect()
+                  const teaching = root.querySelector('.teach-grid').getBoundingClientRect()
+                  const compact = Math.abs(heights[0] - heights[1]) <= 1 && heights.slice(2).every(h => h <= 56)
+                  const within = boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1) && rail.top >= header.bottom - 1
+                  return { compact, within, heights, teachingInView: teaching.bottom <= innerHeight, teachingBottom: Math.round(teaching.bottom) }
+                })()`) as { compact: boolean; within: boolean; heights: number[]; teachingInView: boolean }
+                check('角色工坊长文本保持紧凑 ' + width + 'px', measures.compact && measures.within, measures)
+                if (width === 1600) check('宽屏首屏可见教学取向', measures.teachingInView, measures)
+              }
+              const interactions = await run(`(() => {
+                const field = document.querySelector('.v-studio [data-ce=personality]')
+                field.scrollTop = 50
+                const scrolls = field.scrollTop > 0 && getComputedStyle(field).overflowY === 'auto'
+                const button = field.parentElement.querySelector('[data-ce-expand]')
+                const closed = field.clientHeight
+                const value = field.value
+                button.click()
+                const expands = button.getAttribute('aria-expanded') === 'true' && field.clientHeight > closed
+                button.click()
+                return scrolls && expands && field.clientHeight === closed && field.value === value
+              })()`)
+              check('长文本可在框内滚动、展开和收起', interactions === true)
+              try {
+                const shot = await win.webContents.capturePage()
+                writeFileSync(join(app.getPath('temp'), 'costudy-studio-compact.png'), shot.toPNG())
+              } catch (err) {
+                console.log('[HOMETEST] studio screenshot failed: ' + String(err))
+              }
+            } else {
+              check('角色卡字段挂载', false)
+            }
           }
 
           console.log('[HOMETEST] result: ' + (failed === 0 ? 'PASS' : 'FAIL (' + failed + ' 项)'))
