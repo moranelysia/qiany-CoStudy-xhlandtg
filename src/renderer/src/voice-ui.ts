@@ -10,37 +10,95 @@
 const STYLE_ID = 'voice-ui-style'
 
 const CSS = `
-.vo-mask { position: fixed; inset: 0; z-index: 123; display: grid; place-items: center;
-  background: rgba(18,26,38,.34); -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); }
-.vo-panel { display: flex; flex-direction: column; width: min(620px, calc(100vw - 56px));
-  max-height: calc(100vh - 80px); border-radius: 24px; color: #10151c; overflow: hidden;
-  background: rgba(255,255,255,.96); -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 30px 80px rgba(30,44,62,.32);
-  -webkit-app-region: no-drag; }
-.vo-head { display: flex; align-items: center; gap: 10px; padding: 18px 22px 10px; }
-.vo-title { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
-.vo-close { margin-left: auto; width: 28px; height: 28px; border: 0; border-radius: 50%;
-  background: rgba(120,148,178,.14); color: #5a6a7a; cursor: pointer; font-size: 13px; }
-.vo-close:hover { background: rgba(120,148,178,.24); }
-.vo-body { overflow-y: auto; padding: 4px 22px 20px; overscroll-behavior: contain; }
-.vo-sec { margin-top: 14px; }
-.vo-sec-title { font-size: 12px; font-weight: 600; color: #5a6a7a; margin-bottom: 8px; letter-spacing: .02em; }
-.vo-row { display: block; margin-bottom: 10px; }
-.vo-label { display: block; font-size: 11.5px; color: #5a6a7a; margin-bottom: 5px; }
-.vo-input, .vo-select { width: 100%; box-sizing: border-box; height: 34px; padding: 0 11px;
-  border: 0; border-radius: 10px; font: inherit; font-size: 12.5px; color: inherit;
-  background: rgba(196,219,242,.26); box-shadow: inset 0 0 0 1px rgba(92,118,152,.12); }
-.vo-input:focus, .vo-select:focus { outline: none; box-shadow: 0 0 0 3px rgba(10,132,255,.16); }
-.vo-hint { margin-top: 4px; font-size: 11px; color: #8a97a8; }
-.vo-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px;
-  padding-top: 14px; border-top: .5px solid rgba(120,148,178,.22); }
-.vo-btn { height: 32px; padding: 0 15px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 12.5px; font-weight: 600; background: rgba(120,148,178,.16); color: #10151c; }
-.vo-btn:hover { background: rgba(120,148,178,.26); }
-.vo-btn.primary { background: #0a84ff; color: #fff; }
-.vo-btn.primary:hover { background: #0a74e0; }
-.vo-btn:disabled { opacity: .55; cursor: default; }
-.vo-status { flex: 1; font-size: 11.5px; color: #5a6a7a; }
+.vo-mask {
+  position: fixed; inset: 0; z-index: 123; display: grid; place-items: center;
+  background: rgba(28, 25, 23, 0.22);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.vo-panel {
+  display: flex; flex-direction: column;
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(86vh, 780px);
+  border-radius: 22px; border: 1px solid #e8e5df;
+  background: #ffffff; color: #1c1917; overflow: hidden;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  box-shadow: 0 22px 60px -12px rgba(28, 25, 23, 0.16), 0 4px 16px -4px rgba(28, 25, 23, 0.06);
+  -webkit-app-region: no-drag;
+}
+.vo-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 24px 26px 14px;
+}
+.vo-title { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: #1c1917; }
+.vo-badge {
+  padding: 3px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600;
+  color: #78736c; background: #f3f1ec;
+}
+.vo-close {
+  margin-left: auto; width: 32px; height: 32px; flex: none;
+  border: 0; border-radius: 999px; display: grid; place-items: center;
+  background: #f5f3ee; color: #78736c; cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.vo-close:hover { background: #ebe8e1; color: #1c1917; }
+.vo-body { overflow-y: auto; padding: 2px 26px 22px; overscroll-behavior: contain; }
+.vo-sec {
+  padding: 16px 18px; border-radius: 14px;
+  background: #f8f6f2; border: 1px solid #efece6;
+  margin-bottom: 14px;
+}
+.vo-sec-title {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 14px; font-weight: 700; color: #1c1917;
+  margin-bottom: 12px;
+}
+.vo-sec-title svg { width: 15px; height: 15px; color: #78736c; }
+.vo-row { display: block; margin-bottom: 11px; }
+.vo-row:last-child { margin-bottom: 0; }
+.vo-label { display: block; font-size: 12px; font-weight: 500; color: #78736c; margin-bottom: 5px; }
+.vo-input-wrap { position: relative; display: flex; align-items: center; }
+.vo-input, .vo-select {
+  width: 100%; box-sizing: border-box; height: 38px; padding: 0 12px;
+  border: 1px solid #e6e2da; border-radius: 10px;
+  font: inherit; font-size: 13.5px; color: #1c1917;
+  background: #ffffff; box-shadow: none; outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.vo-input-wrap .vo-input { padding-right: 36px; }
+.vo-input-ico {
+  position: absolute; right: 11px; color: #9c968e;
+  display: inline-flex; pointer-events: none;
+}
+.vo-input:hover, .vo-select:hover { border-color: #d6d1c7; }
+.vo-input:focus, .vo-select:focus {
+  border-color: #2f4d41;
+  box-shadow: 0 0 0 3px rgba(47, 77, 65, 0.12);
+}
+.vo-input::placeholder { color: #a39d95; }
+.vo-hint { margin-top: 8px; font-size: 12px; color: #8a857d; line-height: 1.55; }
+.vo-actions {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 4px; padding-top: 14px;
+  border-top: 1px solid #f1efe9;
+}
+.vo-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 16px;
+  border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600;
+  background: #ffffff; color: #1c1917;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+.vo-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
+.vo-btn:active { transform: scale(0.97); }
+.vo-btn.primary {
+  background: #2f4d41; border-color: #2f4d41; color: #ffffff;
+  padding: 0 22px; font-weight: 700;
+}
+.vo-btn.primary:hover { background: #243d33; border-color: #243d33; }
+.vo-btn:disabled { opacity: 0.55; cursor: default; }
+.vo-status { flex: 1; font-size: 12px; color: #78736c; }
 .vo-status.err { color: #b42318; }
 `
 
@@ -61,7 +119,11 @@ const ASR_ENGINES: Array<{ id: string; label: string }> = [
 ]
 
 function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return
+  const existing = document.getElementById(STYLE_ID)
+  if (existing) {
+    existing.textContent = CSS
+    return
+  }
   const el = document.createElement('style')
   el.id = STYLE_ID
   el.textContent = CSS
@@ -133,18 +195,23 @@ export async function openVoiceSettings(): Promise<void> {
   mask.innerHTML =
     '<div class="vo-panel" role="dialog" aria-label="语音设置">' +
     '<div class="vo-head"><span class="vo-title">语音</span>' +
-    '<span class="sr-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:#0a5cc4;background:rgba(10,132,255,.12)">TTS + 语音输入</span>' +
-    '<button class="vo-close" data-vo-close aria-label="关闭">✕</button></div>' +
+    '<span class="vo-badge">TTS + 语音输入</span>' +
+    '<button class="vo-close" type="button" data-vo-close aria-label="关闭">' +
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>' +
     '<div class="vo-body">' +
     // ---- TTS ----
-    '<div class="vo-sec"><div class="vo-sec-title">朗读（TTS）</div>' +
+    '<div class="vo-sec"><div class="vo-sec-title">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.8a9 9 0 0 1 0 12.4"/></svg>' +
+    '朗读（TTS）</div>' +
     '<label class="vo-row"><span class="vo-label">引擎</span><select class="vo-select" data-vo-tts-engine>' +
     TTS_ENGINES.map((e) => `<option value="${e.id}"${e.id === tts.engine ? ' selected' : ''}>${e.label}</option>`).join('') +
     '</select></label>' +
     '<div data-vo-tts-fields></div>' +
     '</div>' +
     // ---- ASR ----
-    '<div class="vo-sec"><div class="vo-sec-title">语音输入（ASR）</div>' +
+    '<div class="vo-sec"><div class="vo-sec-title">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22"/></svg>' +
+    '语音输入（ASR）</div>' +
     '<label class="vo-row"><span class="vo-label">引擎</span><select class="vo-select" data-vo-asr-engine>' +
     ASR_ENGINES.map((e) => `<option value="${e.id}"${e.id === asr.engine ? ' selected' : ''}>${e.label}</option>`).join('') +
     '</select></label>' +
@@ -153,9 +220,10 @@ export async function openVoiceSettings(): Promise<void> {
     '</div>' +
     // ---- 操作 ----
     '<div class="vo-actions">' +
-    '<button class="vo-btn" data-vo-preview>试听</button>' +
+    '<button class="vo-btn" type="button" data-vo-preview>' +
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><polygon points="4.5 2.8 12.8 8 4.5 13.2"/></svg>试听</button>' +
     '<span class="vo-status" data-vo-status></span>' +
-    '<button class="vo-btn primary" data-vo-save>保存</button>' +
+    '<button class="vo-btn primary" type="button" data-vo-save>保存</button>' +
     '</div>' +
     '</div></div>'
   document.body.appendChild(mask)
@@ -174,9 +242,13 @@ export async function openVoiceSettings(): Promise<void> {
     status.className = 'vo-status' + (isError ? ' err' : '')
   }
 
-  const input = (label: string, field: string, value: string, placeholder = ''): string =>
+  const folderSvg =
+    '<span class="vo-input-ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>'
+  const input = (label: string, field: string, value: string, placeholder = '', isPath = false): string =>
     '<label class="vo-row"><span class="vo-label">' + esc(label) + '</span>' +
-    '<input class="vo-input" data-tts="' + field + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '" /></label>'
+    (isPath
+      ? '<span class="vo-input-wrap"><input class="vo-input" data-tts="' + field + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '" />' + folderSvg + '</span></label>'
+      : '<input class="vo-input" data-tts="' + field + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '" /></label>')
   const asrInput = (label: string, field: string, value = '', placeholder = ''): string =>
     '<label class="vo-row"><span class="vo-label">' + esc(label) + '</span>' +
     '<input class="vo-input" data-asr="' + field + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '" /></label>'
@@ -194,7 +266,7 @@ export async function openVoiceSettings(): Promise<void> {
       html += input('模型', 'mossland.model', tts.mossland.model)
     } else if (engine === 'gptsovits') {
       html += input('Base URL', 'gptsovits.baseUrl', tts.gptsovits.baseUrl)
-      html += input('参考音频路径', 'gptsovits.refAudioPath', tts.gptsovits.refAudioPath)
+      html += input('参考音频路径', 'gptsovits.refAudioPath', tts.gptsovits.refAudioPath, '', true)
       html += input('参考音频文本', 'gptsovits.promptText', tts.gptsovits.promptText)
     } else if (engine === 'custom-cloud') {
       html += input('Endpoint URL', 'customCloud.endpointUrl', tts.customCloud.endpointUrl)
@@ -202,7 +274,7 @@ export async function openVoiceSettings(): Promise<void> {
       html += input('Voice ID（可选）', 'customCloud.voiceId', tts.customCloud.voiceId)
     } else if (engine === 'mimo') {
       html += input('API Key', 'mimo.apiKey', '', keyPh(tts.mimo.hasKey))
-      html += input('克隆音频路径', 'mimo.voiceAudioPath', tts.mimo.voiceAudioPath)
+      html += input('克隆音频路径', 'mimo.voiceAudioPath', tts.mimo.voiceAudioPath, '', true)
       html += input('风格提示（可选）', 'mimo.stylePrompt', tts.mimo.stylePrompt)
     } else {
       html = '<div class="vo-hint">关着就不会朗读。</div>'
@@ -232,16 +304,21 @@ export async function openVoiceSettings(): Promise<void> {
   ttsSel?.addEventListener('change', () => renderTtsFields(ttsSel.value))
   asrSel?.addEventListener('change', () => renderAsrFields(asrSel.value))
 
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') close()
+  }
   const close = (): void => {
     playing?.pause()
     playing = null
     mask.remove()
     if (current === mask) current = null
+    document.removeEventListener('keydown', onKey)
   }
   $('[data-vo-close]')?.addEventListener('click', close)
   mask.addEventListener('click', (e) => {
     if (e.target === mask) close()
   })
+  document.addEventListener('keydown', onKey)
 
   const readTtsDraft = (): TtsDraft => {
     const draft: TtsDraft = {

@@ -27,16 +27,13 @@ const CSS = `
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: #0a5cc4;
-  background: rgba(10, 132, 255, 0.12);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7);
+  color: #2f4d41;
+  background: #edf3f0;
   transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
     background-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.set-entry-btn:hover { background: rgba(10, 132, 255, 0.2); }
+.set-entry-btn:hover { background: #e1ece6; }
 .set-entry-btn:active { transform: scale(0.96); }
-/* 「API Key」和「去学习」绑成一组：footer 在窄栏里会换行，
-   绑在一起才能保证它俩始终相邻、且顺序固定（API Key 在左，去学习 在右）。 */
 .footer-pair { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .set-entry-dot {
   width: 7px;
@@ -45,11 +42,11 @@ const CSS = `
   background: #d70015;
   box-shadow: 0 0 0 2px rgba(215, 0, 21, 0.14);
 }
-.set-entry-dot[data-on] { background: #1d9a4b; box-shadow: 0 0 0 2px rgba(29, 154, 75, 0.16); }
+.set-entry-dot[data-on] { background: #4f6e61; box-shadow: 0 0 0 2px rgba(79, 110, 97, 0.18); }
 .set-entry-note {
   font-size: 11px;
   font-weight: 400;
-  color: #5a6a7a;
+  color: #78736c;
 }
 
 .set-mask {
@@ -58,21 +55,23 @@ const CSS = `
   z-index: 95;
   display: grid;
   place-items: center;
-  background: rgba(18, 26, 38, 0.26);
-  backdrop-filter: blur(6px);
+  background: rgba(28, 25, 23, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   opacity: 1;
   transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 @starting-style { .set-mask { opacity: 0; } }
 
 .set-panel {
-  width: min(480px, calc(100vw - 48px));
-  padding: 22px 24px 18px;
-  border-radius: 26px;
-  color: var(--label-1, #10151c);
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: 0 24px 70px rgba(30, 44, 62, 0.24);
+  width: min(468px, calc(100vw - 48px));
+  padding: 26px 28px 22px;
+  border-radius: 22px;
+  border: 1px solid #e8e5df;
+  color: #1c1917;
+  background: #ffffff;
+  font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  box-shadow: 0 22px 60px -12px rgba(28, 25, 23, 0.16), 0 4px 16px -4px rgba(28, 25, 23, 0.06);
   -webkit-app-region: no-drag;
   transform: scale(1);
   transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
@@ -80,64 +79,158 @@ const CSS = `
 }
 @starting-style { .set-panel { opacity: 0; transform: scale(0.96); } }
 
-.set-head { display: flex; align-items: center; justify-content: space-between; }
-.set-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
-.set-close {
-  border: 0; background: transparent; cursor: pointer;
-  font-size: 14px; color: var(--label-2, #5a6a7a);
+.set-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
 }
-.set-sub { margin: 6px 0 16px; font-size: 12px; color: var(--label-2, #5a6a7a); line-height: 1.5; }
+.set-head-l { min-width: 0; }
+.set-title {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: #1c1917;
+}
+.set-sub {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: #78736c;
+  line-height: 1.5;
+}
+.set-close {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #f5f3ee;
+  color: #78736c;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.set-close:hover { background: #ebe8e1; color: #1c1917; }
 
-.set-field { display: block; margin-bottom: 12px; }
-.set-label { display: block; font-size: 12px; color: var(--label-2, #5a6a7a); margin-bottom: 5px; }
+.set-field { display: block; margin-bottom: 14px; }
+.set-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #57534e;
+  margin-bottom: 6px;
+}
+.set-key-wrap { position: relative; display: flex; align-items: center; }
 .set-input {
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #efece6;
+  border-radius: 10px;
   font: inherit;
-  font-size: 13px;
-  color: var(--label-1, #10151c);
-  background: rgba(196, 219, 242, 0.34);
-  box-shadow: inset 0 1px 2px rgba(70, 100, 140, 0.12);
+  font-size: 13.5px;
+  color: #1c1917;
+  background: #f6f4ef;
+  box-shadow: none;
   outline: none;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
-.set-input:focus { background: rgba(196, 219, 242, 0.5); }
-.set-input::placeholder { color: rgba(90, 106, 122, 0.7); }
+.set-key-wrap .set-input { padding-right: 76px; }
+.set-input:hover { border-color: #dfdcd6; }
+.set-input:focus {
+  background: #ffffff;
+  border-color: #2f4d41;
+  box-shadow: 0 0 0 3px rgba(47, 77, 65, 0.12);
+}
+.set-input::placeholder { color: #9c968e; }
+.set-key-badge {
+  position: absolute;
+  right: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #edf3f0;
+  color: #2f4d41;
+  pointer-events: none;
+}
+.set-key-badge[hidden] { display: none; }
 
 .set-row { display: flex; gap: 8px; align-items: center; }
-.set-row .set-input { flex: 1; }
+.set-row .set-input { flex: 1; min-width: 0; }
+.set-pick-btn {
+  flex: none;
+  height: 40px;
+  padding: 0 15px;
+  border: 1px solid #dfdcd6;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1c1917;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.set-pick-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
 
 .set-status {
-  min-height: 18px;
-  margin: 4px 0 10px;
+  min-height: 0;
+  margin: 0;
   font-size: 12px;
-  color: var(--label-2, #5a6a7a);
+  color: #78736c;
+  line-height: 1.5;
 }
-.set-status[data-tone='ok'] { color: #1d9a4b; }
-.set-status[data-tone='err'] { color: #d70015; }
+.set-status:not(:empty) { margin: 4px 0 12px; }
+.set-status[data-tone='ok'] { color: #2f4d41; font-weight: 500; }
+.set-status[data-tone='err'] { color: #b42318; font-weight: 500; }
 
-.set-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.set-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #f1efe9;
+}
 .set-btn {
-  height: 32px;
+  height: 34px;
   padding: 0 14px;
-  border: 0;
+  border: 1px solid #dfdcd6;
   border-radius: 999px;
   font: inherit;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  color: var(--label-1, #10151c);
-  background: rgba(120, 148, 178, 0.14);
-  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    background-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  color: #1c1917;
+  background: #ffffff;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
 }
-.set-btn:active { transform: scale(0.96); }
+.set-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
+.set-btn:active { transform: scale(0.97); }
+.set-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #78736c;
+  font-weight: 500;
+  padding: 0 10px;
+}
+.set-btn.ghost:hover { background: #f5f3ee; color: #1c1917; border-color: transparent; }
+.set-btn.ghost-danger:hover { background: #fef2f2; color: #b42318; border-color: transparent; }
 .set-btn.primary {
-  color: #fff;
-  background: linear-gradient(180deg, #0a84ff, #0a72e0);
-  box-shadow: 0 6px 16px rgba(10, 132, 255, 0.28);
+  border-color: #2f4d41;
+  color: #ffffff;
+  background: #2f4d41;
+  padding: 0 20px;
+  font-weight: 700;
 }
+.set-btn.primary:hover { background: #243d33; border-color: #243d33; }
 .set-btn:disabled { opacity: 0.5; cursor: default; }
 `
 
@@ -154,7 +247,11 @@ function esc(text: string): string {
 }
 
 function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return
+  const existing = document.getElementById(STYLE_ID)
+  if (existing) {
+    existing.textContent = CSS
+    return
+  }
   const style = document.createElement('style')
   style.id = STYLE_ID
   style.textContent = CSS
@@ -180,33 +277,39 @@ export async function openSettings(): Promise<void> {
 
   const info = (await api.settingsGet()) as SettingsInfo
   const isWeb = document.documentElement.dataset.platform === 'web'
-  const sourceText = (source: SettingsInfo['source']) =>
-    source === 'env'
-      ? '当前用的是环境变量里的密钥（优先级最高）'
-      : source === 'stored'
-        ? isWeb ? '当前使用浏览器内保存的密钥' : '当前使用已加密保存的密钥'
-        : isWeb ? '还没有配置密钥，可使用允许浏览器访问的模型接口。' : '还没有配置密钥。连接模型后即可开始问答。'
-  const keyInfo = isWeb
-    ? '密钥保存在此浏览器，未使用系统加密。连接时会发给下方 Base URL 对应的服务。'
-    : `密钥用系统加密保存（${esc(info.encryption.backend)}），界面不会再显示明文。`
+  const subText = (source: SettingsInfo['source']) => {
+    if (source === 'env') return '当前使用环境变量中的密钥（优先级最高），界面不会显示明文'
+    if (source === 'stored') {
+      return isWeb
+        ? '当前使用浏览器内保存的密钥，连接时会发给下方 Base URL'
+        : `当前使用系统加密保存的密钥（${info.encryption.backend}），界面不会显示明文`
+    }
+    return isWeb
+      ? '尚未配置密钥，可使用允许浏览器访问的模型接口'
+      : `尚未配置密钥，保存后将使用系统加密存储（${info.encryption.backend}）`
+  }
 
   const wrap = document.createElement('div')
   wrap.className = 'set-mask'
   wrap.innerHTML = `
     <div class="set-panel" role="dialog" aria-label="模型设置">
       <div class="set-head">
-        <span class="set-title">模型设置</span>
-        <button class="set-close" data-set-close aria-label="关闭">✕</button>
+        <div class="set-head-l">
+          <span class="set-title">模型设置</span>
+          <p class="set-sub" data-set-source>${esc(subText(info.source))}</p>
+        </div>
+        <button class="set-close" type="button" data-set-close aria-label="关闭">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
       </div>
-      <p class="set-sub">
-        <span data-set-source>${esc(sourceText(info.source))}</span><br />
-        ${keyInfo}
-      </p>
 
       <label class="set-field">
-        <span class="set-label" data-set-key-label>API Key${info.hasKey ? '（已配置，留空表示不修改）' : ''}</span>
-        <input class="set-input" type="password" data-set-key
-               placeholder="${info.hasKey ? '已配置 ••••••••' : 'sk-...'}" autocomplete="off" spellcheck="false" />
+        <span class="set-label" data-set-key-label>API Key</span>
+        <div class="set-key-wrap">
+          <input class="set-input" type="password" data-set-key
+                 placeholder="${info.hasKey ? '••••••••••••' : 'sk-...'}" autocomplete="off" spellcheck="false" />
+          <span class="set-key-badge" data-set-key-badge${info.hasKey ? '' : ' hidden'}>已配置</span>
+        </div>
       </label>
 
       <label class="set-field">
@@ -215,7 +318,7 @@ export async function openSettings(): Promise<void> {
       </label>
 
       <label class="set-field">
-        <span class="set-label">模型（可手填，服务端改了 id 也不用等更新）</span>
+        <span class="set-label" title="可手填，服务端改了 id 也不用等更新">模型</span>
         <input class="set-input" data-set-model list="set-model-list" spellcheck="false" />
         <datalist id="set-model-list">
           <option value="deepseek-flash"></option>
@@ -224,20 +327,20 @@ export async function openSettings(): Promise<void> {
       </label>
 
       ${isWeb ? '' : `<div class="set-field">
-        <span class="set-label">代码工作区（模型跑代码时，只有这个目录里的写入不需要确认）</span>
+        <span class="set-label" title="模型跑代码时，只有这个目录里的写入不需要确认">代码工作区</span>
         <div class="set-row">
           <input class="set-input" data-set-ws readonly title="用右边的按钮选择目录" />
-          <button class="set-btn" data-set-ws-pick>选择…</button>
+          <button class="set-pick-btn" type="button" data-set-ws-pick>选择…</button>
         </div>
       </div>`}
 
       <div class="set-status" data-set-status></div>
 
       <div class="set-actions">
-        <button class="set-btn" data-set-replay title="重新播放首启引导">重看引导</button>
-        <button class="set-btn" data-set-clear>清除密钥</button>
-        <button class="set-btn" data-set-test>测试连接</button>
-        <button class="set-btn primary" data-set-save>保存</button>
+        <button class="set-btn ghost" type="button" data-set-replay title="重新播放首启引导">重看引导</button>
+        <button class="set-btn ghost ghost-danger" type="button" data-set-clear>清除密钥</button>
+        <button class="set-btn" type="button" data-set-test>测试连接</button>
+        <button class="set-btn primary" type="button" data-set-save>保存</button>
       </div>
     </div>
   `
@@ -245,19 +348,19 @@ export async function openSettings(): Promise<void> {
   mask = wrap
 
   const keyInput = wrap.querySelector<HTMLInputElement>('[data-set-key]')!
+  const keyBadge = wrap.querySelector<HTMLElement>('[data-set-key-badge]')
   const baseInput = wrap.querySelector<HTMLInputElement>('[data-set-base]')!
   const modelInput = wrap.querySelector<HTMLInputElement>('[data-set-model]')!
   const wsInput = wrap.querySelector<HTMLInputElement>('[data-set-ws]')
   const status = wrap.querySelector<HTMLElement>('[data-set-status]')!
   const source = wrap.querySelector<HTMLElement>('[data-set-source]')!
-  const keyLabel = wrap.querySelector<HTMLElement>('[data-set-key-label]')!
   modelInput.value = info.model
 
   const refreshKeyStatus = async (): Promise<void> => {
     const current = await api.settingsGet()
-    source.textContent = sourceText(current.source)
-    keyLabel.textContent = current.hasKey ? 'API Key（已配置，留空表示不修改）' : 'API Key'
-    keyInput.placeholder = current.hasKey ? '已配置 ••••••••' : 'sk-...'
+    source.textContent = subText(current.source)
+    if (keyBadge) keyBadge.hidden = !current.hasKey
+    keyInput.placeholder = current.hasKey ? '••••••••••••' : 'sk-...'
   }
 
   // 工作区：异步取，取不到就留空（不挡住面板打开）
