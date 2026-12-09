@@ -1,7 +1,8 @@
 import type { WebAttachment } from '../../shared/web-attachment'
 import { readChatStream } from '../../shared/chat-stream'
-import { transitionActivity, type GeneratedActivity } from '../../shared/generative-ui'
-import { GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
+import { transitionActivity, type GeneratedActivity, type UiRepair } from '../../shared/generative-ui'
+import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
+import { quizSetGuide, requestedQuizSize } from '../../shared/quiz-set'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisualRedraw, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
@@ -538,10 +539,10 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
   }
   const redraw = generated ? isVisualRedraw(generated.request) : false
   if (generated && !(redraw && chartIds.length && generated.activity.status === 'invalid')) {
-    wrap.appendChild(renderGeneratedActivity(generated.activity, generated.origin, () => {
+    wrap.appendChild(renderGeneratedActivity(generated.activity, generated.origin, (repair) => {
       if (generated.origin !== sessionId || !wrap.isConnected) return
       const forceInteractive = !redraw || !isDesktop() || generated.activity.status === 'ready'
-      if (generated.request) void send(generated.request, undefined, forceInteractive)
+      if (generated.request) void send(generated.request, undefined, forceInteractive, repair)
     }, generated.autoOpen))
   }
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
@@ -829,7 +830,7 @@ function expireQuiz(t: HTMLElement): void {
   t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
 }
 
-async function send(text: string, input?: HTMLInputElement, interactive = false): Promise<void> {
+async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!t) return
@@ -909,7 +910,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
         if (busy || !stillHere()) return
         error.remove()
         const original = composer(t)
-        void send(text, original?.value.trim() === text ? original : undefined, interactive)
+        void send(text, original?.value.trim() === text ? original : undefined, interactive, repair)
       })
       error.querySelector('.learn-bubble')?.appendChild(retry)
     } else if (!isDesktop() && files.length) {
@@ -932,6 +933,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false)
   try {
     const result = await api.learnReply({
       sessionId: origin, text, search: !interactive && searchOn(), requestId: pending.requestId, interactive,
+      ...(repair ? { repair } : {}),
       ...(files.length ? { attachments: files } : {}),
     })
     const follow = nearThreadBottom(t)
@@ -1039,7 +1041,10 @@ let learnInstalled = false
 export function installLearnSession(): void {
   if (!isDesktop() && window.isSecureContext) {
     window.costudy?.registerGeneratedUi?.({
-      guide: [QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, LAB_FALLBACK_NOTICE, GENERATIVE_UI_GUIDE, '网页端的可交互练习统一使用 costudy-ui。'].join('\n'),
+      guide: [QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, LAB_FALLBACK_NOTICE, GENERATIVE_UI_GUIDE, '网页端使用 costudy-ui 或整套测验协议。'].join('\n'),
+      repairGuide: BROWSER_REPAIR_GUIDE,
+      requestedQuizSize,
+      quizSetGuide,
       parse: parseWebGeneratedReply,
       readStream: async (response, publish, onChunk) => {
         const preview = createLearnStreamPreview(publish)

@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, type WebFrameMain } from 'electron'
-import { genUiFixtureFor } from './generative-ui-fixtures'
+import { functionFixture, genUiFixtureFor } from './generative-ui-fixtures'
 import { appendMessage, loadMessages } from './session-store'
 
 const fence = '\x60\x60\x60'
@@ -12,6 +12,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   const badRequests: string[] = []
   let retries = 0
   let emptyReplies = 0
+  let shortQuiz = true
   let requests = 0
   let web: BrowserWindow | undefined
   const server = createServer((req, res) => {
@@ -50,6 +51,30 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
+      if (prompt === '出一个英语小测' || prompt === '给我五道英语词汇题') {
+        if (!guide.includes('questions 数组必须恰好有 5 项')) badRequests.push('Missing five-question instruction')
+        const questions = ['eager', 'quiet', 'fragile', 'bridge', 'recipe'].map((word, index) => ({
+          question: word + ' 的意思是什么？', options: [['渴望的', '安静的', '易碎的', '桥', '食谱'][index], '旅程'],
+          correctIndex: 0, explanation: '结合句子记住 ' + word + ' 的含义。',
+        }))
+        const tooShort = prompt === '出一个英语小测' && shortQuiz
+        if (tooShort) shortQuiz = false
+        const output = tooShort ? '五道一次出完。\n\n' + fence + 'costudy-quiz\n' +
+          JSON.stringify(questions[0]) + '\n' + fence :
+          fence + 'costudy-quiz-set\n' + JSON.stringify({ title: '英语小测', questions }) + '\n' + fence
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: output } }] }))
+        return
+      }
+      if (prompt === '演示斜面滑块接口修复') {
+        const repaired = guide.includes('【修复上一张卡片】')
+        const module = repaired ? { ...functionFixture, title: '可操作的参数演示' } :
+          { ...functionFixture, title: '斜面受力示意', js: "document.getElementById('theta').value" }
+        const output = fence + 'costudy-ui\n' + JSON.stringify(module) + '\n' + fence
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: output } }] }))
+        return
+      }
       if (prompt === '画一张斜面传送带上物块的受力示意图') {
         const exposed = payload.tools?.some(({ function: schema }) => /^(get_current_time|draw_forces|draw_diagram|render_experiment)$/.test(schema.name))
         if (exposed || guide.includes('直接调工具 render_experiment') || !guide.includes('普通教学示意图直接用 costudy-ui')) {
@@ -366,7 +391,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await stop()
     console.log('[GENUITEST] quadratic and narrow layout PASS')
 
-    await prompt('生成一个包含5道英语词汇题的交互测验。')
+    await prompt('做英语词汇题，提交后记录已核验成绩。')
     await widget('five questions', 'document.querySelectorAll("fieldset").length === 5 && !document.querySelector("#score")')
     for (const [index, answer] of [0, 1, 2, 0, 3].entries()) {
       await inFrame('document.querySelector(\'input[name="q' + index + '"][value="' + answer + '"]\').click()')
@@ -476,6 +501,36 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await verifyStreaming(false)
     await verifyDiagramFallback()
     check(requests === 24 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    await prompt('给我五道英语词汇题')
+    await widget('five questions displayed on the Web', 'document.querySelectorAll("fieldset").length === 5')
+    await stop()
+
+    surface = win
+    await prompt('演示斜面滑块接口修复')
+    await wait('unsupported browser API has a repair action', () => host('(' + card + ').textContent.includes("不受支持的浏览器接口")'))
+    check(await host('[...(' + card + ').querySelectorAll("button")].filter(el=>!el.hidden).every(el=>el.textContent==="重新生成")'),
+      'Browser API failure offered to rerun the same script')
+    await pickButton('重新生成')
+    await widget('repair requires and obtains a working script', 'Boolean(document.querySelector("input[type=range]"))')
+    await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
+    await widget('repaired control updates the graph', 'document.querySelector("#info")?.textContent.includes("a = 0")')
+    await stop()
+    await prompt('出一个英语小测')
+    check(await host('(' + card + ').textContent.includes("完整的 5 道题") && !(' + card + ').parentElement.textContent.includes("五道一次出完")'),
+      'Partial quiz was presented as complete')
+    await pickButton('重试')
+    await widget('five actual questions and no leaked answers',
+      'document.querySelectorAll("fieldset").length === 5 && !document.querySelector("fieldset p") && document.querySelector("[data-action=submit]").disabled')
+    for (let i = 0; i < 5; i++) {
+      await inFrame('document.querySelector(\'input[name="q' + i + '"][value="0"]\').click()')
+      await widget('answer ' + (i + 1) + ' saved',
+        'document.querySelector("[role=status]").textContent.includes("已作答 ' + (i + 1) + ' / 5")')
+    }
+    await visualClick('submit')
+    await widget('submit and show five explanations', 'document.querySelector("[role=status]").textContent.includes("自测得分 5 / 5") && document.querySelectorAll("fieldset p").length === 5')
+    await stop()
+    check(!badRequests.length, badRequests.join(', '))
+    console.log('[GENUITEST] PASS browser API repair and full quiz count, submission and explanations on desktop and Web')
     console.log('[GENUITEST] PASS continuous web Markdown, same message and interrupted stream')
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
   } finally {

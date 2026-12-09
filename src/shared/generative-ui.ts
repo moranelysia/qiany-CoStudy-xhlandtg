@@ -20,9 +20,11 @@ export interface GeneratedUi {
   js: string
   data: string
   assessment?: VocabularyItem[]
+  questionCount?: number
 }
 
-export type GeneratedActivity = { status: 'ready'; module: GeneratedUi } | { status: 'invalid' }
+export type GeneratedActivity = { status: 'ready'; module: GeneratedUi } | { status: 'invalid'; expectedQuestions?: number }
+export type UiRepair = 'browser-api'
 
 export interface UiInput {
   type: 'click' | 'input' | 'change'

@@ -1,4 +1,4 @@
-import { UI_LIMITS, VOCABULARY, validState, type ActivityAction, type ActivityRecord, type GeneratedActivity, type UiInput } from '../../../shared/generative-ui'
+import { UI_LIMITS, VOCABULARY, validState, type ActivityAction, type ActivityRecord, type GeneratedActivity, type UiInput, type UiRepair } from '../../../shared/generative-ui'
 import { openActivityFrame } from './frame'
 import './style.css'
 
@@ -15,7 +15,7 @@ function button(text: string, primary = false): HTMLButtonElement {
 export function renderGeneratedActivity(
   activity: GeneratedActivity,
   session: string,
-  regenerate: () => void,
+  regenerate: (repair?: UiRepair) => void,
   autoOpen = false,
 ): HTMLElement {
   const card = document.createElement('section')
@@ -27,10 +27,13 @@ export function renderGeneratedActivity(
   const actions = document.createElement('div')
   actions.className = 'generated-actions'
   const retry = button('重试')
-  retry.addEventListener('click', regenerate)
+  let repair: UiRepair | undefined
+  retry.addEventListener('click', () => regenerate(repair))
   if (activity.status === 'invalid') {
-    title.textContent = '交互卡片暂不可用'
-    status.textContent = '模型返回的卡片不完整。可以重试或继续对话。'
+    title.textContent = activity.expectedQuestions ? '小测题数不足或格式有误' : '交互卡片暂不可用'
+    status.textContent = activity.expectedQuestions
+      ? '需要完整的 ' + activity.expectedQuestions + ' 道题。请重试整套小测。'
+      : '模型返回的卡片不完整。可以重试或继续对话。'
     actions.append(retry)
     card.append(title, status, actions)
     return card
@@ -96,9 +99,9 @@ export function renderGeneratedActivity(
 
   function paintRecord(): void {
     if (!record) return
-    restart.hidden = record.attempts === 0
+    restart.hidden = record.attempts === 0 || Boolean(repair)
     launch.textContent = record.attempts ? '继续演示' : '运行演示'
-    finish.hidden = !running || Boolean(module.assessment || record.completedAt)
+    finish.hidden = !running || Boolean(module.assessment || module.questionCount || record.completedAt)
     if (record.completedAt) {
       if (output.dataset.completed !== record.completedAt) {
         output.dataset.completed = record.completedAt
@@ -231,8 +234,16 @@ export function renderGeneratedActivity(
         if (!stillRunning() || data?.id !== module.id) return
         lastSignal = performance.now()
         if (data.type === 'error') {
-          const message = typeof data.message === 'string' ? data.message.slice(0, 180) : ''
-          fail('交互已停止。' + message + ' 可以重新开始或重新生成。')
+          if (data.repair === 'browser-api') {
+            repair = 'browser-api'
+            fail('这张卡片使用了不受支持的浏览器接口。重新生成会尝试修正交互代码。')
+            launch.hidden = true
+            restart.hidden = true
+            retry.textContent = '重新生成'
+          } else {
+            const message = typeof data.message === 'string' ? data.message.slice(0, 180) : ''
+            fail('交互已停止。' + message + ' 可以重新开始或重新生成。')
+          }
         } else if (data.type === 'ready') {
           ready = true
           if (framed) status.textContent = ''

@@ -32,10 +32,10 @@ export function createLearnStreamPreview(publish: (text: string) => void) {
       if (now - updated < 65) return
       updated = now
       // Publish ordinary Markdown as it arrives. Cards and tools are handled when their protocol is complete.
-      const { text } = splitActivityFences(raw, ['costudy-ui', 'costudy-quiz'])
+      const { text } = splitActivityFences(raw, ['costudy-ui', 'costudy-quiz', 'costudy-quiz-set'])
       const visible = stripLearnToolTraces(text
         .replace(/\[(?:记住|经历|知识点|目标|薄弱点|讲完|画图|读|chart|图片)\s*[:：][^\]]*(?:\]|$)/gi, '')
-        .replace(/(?:^|\n) {0,3}(?:\x60{1,}|~{1,})[ \t]*(?:costudy(?:-[a-z]*)?|costud|costu|cost|cos|co|c)?$/i, '')
+        .replace(/(?:^|\n) {0,3}(?:\x60{1,}|~{1,})[ \t]*(?:costudy(?:-[a-z]*)*|costud|costu|cost|cos|co|c)?$/i, '')
       )
       if (visible && visible !== last) {
         last = visible

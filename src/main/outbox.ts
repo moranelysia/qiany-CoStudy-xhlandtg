@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import type { UiRepair } from '../shared/generative-ui'
 
 export interface OutboxItem {
   id: string
@@ -18,6 +19,7 @@ export interface OutboxItem {
   at: string
   practice?: boolean
   interactive?: boolean
+  repair?: UiRepair
   /** 上次失败原因，界面上直接显示 */
   error?: string
 }
@@ -48,7 +50,7 @@ function write(dataDir: string, items: OutboxItem[]): void {
   }
 }
 
-export function pushOutbox(dataDir: string, sessionId: string, text: string, error?: string, practice?: boolean, interactive?: boolean): OutboxItem {
+export function pushOutbox(dataDir: string, sessionId: string, text: string, error?: string, practice?: boolean, interactive?: boolean, repair?: UiRepair): OutboxItem {
   const item: OutboxItem = {
     id: 'o-' + randomUUID().replace(/-/g, '').slice(0, 10),
     sessionId,
@@ -57,6 +59,7 @@ export function pushOutbox(dataDir: string, sessionId: string, text: string, err
     error,
     ...(practice ? { practice } : {}),
     ...(interactive ? { interactive } : {}),
+    ...(repair ? { repair } : {}),
   }
   const items = listOutbox(dataDir)
   items.push(item)

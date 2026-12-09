@@ -28,6 +28,8 @@ CoStudy 使用 Electron、TypeScript、原生 DOM 和 electron-vite。桌面端�
 
 ## 安全边界
 
+整套小测使用 `costudy-quiz-set` 数据协议。题目数量和格式通过校验后，应用统一渲染选项、提交和解析。生成题的分数显示为自测结果。生成演示若调用了沙箱缺少的浏览器接口，可点「重新生成」发送带针对性修复要求的请求。
+
 - 模型脚本在 QuickJS 虚拟机中只获得自己的初始化对象、状态和控件事件。没有浏览器 DOM、Cookie、Web Storage、Node、Electron IPC、Fetch、WebSocket 或设备能力。
 - 画框的 `sandbox` 仅授予 `allow-scripts`，只运行随应用构建的引导脚本。它接收经过限长的 HTML 与 CSS，按元素和属性允许列表重建 DOM，并用 CSP 阻止外链、脚本、远程资源和嵌套页面。宿主用 `MessageChannel` 交换有限消息，握手校验父窗口，后续校验模块 ID、随机令牌、类型和大小。模型脚本接触不到传输端口。
 - 同时只运行一个模块。HTML、CSS、JS 和状态分别限制为 24,000、6,000、18,000 和 3,000 字符。画框最高 620 CSS 像素并支持内部滚动。WebAssembly 线性内存硬上限为 32 MiB，单次解释器运行预算约 85 ms，计时器间隔至少 120 ms。宿主监控启动、响应和心跳，停用时终止 Worker 并关闭端口。一次连续演示最长 12 分钟，之后可继续。 [QuickJS WebAssembly 配置](https://github.com/justjake/quickjs-emscripten/blob/main/doc/quickjs-emscripten-core/interfaces/CustomizeVariantOptions.md#wasmmemory)

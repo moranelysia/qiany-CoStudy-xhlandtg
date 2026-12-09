@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import type { LearnQuiz } from '../../shared/learn-quiz'
 import type { GeneratedActivity } from '../../shared/generative-ui'
 import { parseGeneratedUi, splitActivityFences } from '../../shared/genui-protocol'
+import { parseQuizSet } from '../../shared/quiz-set'
 
 export const QUIZ_GUIDE = [
-  '【可交互单选题】学生请你出选择题，或当前确实需要用单选题检验一个知识点时，用下列结构。学生明确要做单选题时，即使还没进入阶段检验，也可以直接练习。每次只出一道，等作答再继续。',
+  '【单道选择题】只有学习者要一道题、明确要求逐题作答，或当前教学步骤只需一道题时，才使用 costudy-quiz。整套小测和一次出多题按 costudy-quiz-set 提供。',
   '使用完整的 costudy-quiz 围栏代码块和合法 JSON。question 写题干，options 是 2 到 6 项不带字母的不同选项，correctIndex 是从 0 开始的正确选项下标，explanation 是提交后才显示的简短解析。只出有一个明确答案的题。',
   '单选题字段使用文本和 LaTeX，不放 HTML 或脚本。题干或选项中的 LaTeX 用 $...$、$$...$$，JSON 内的反斜杠要写成双反斜杠。',
   '示例格式（出题时换成不同题目）：',
@@ -34,10 +35,11 @@ function parseQuiz(input: string): LearnQuiz | undefined {
 }
 
 export function takeLearnActivities(reply: string): { text: string; quiz?: LearnQuiz; generated?: GeneratedActivity } {
-  const { text, blocks } = splitActivityFences(reply, ['costudy-ui', 'costudy-quiz'])
+  const { text, blocks } = splitActivityFences(reply, ['costudy-ui', 'costudy-quiz', 'costudy-quiz-set'])
   let quiz: LearnQuiz | undefined
   let seen = false
-  let generated: GeneratedActivity | undefined
+  const set = blocks.find((block) => block.tag === 'costudy-quiz-set')
+  let generated: GeneratedActivity | undefined = set ? parseQuizSet(set.wire ?? '') : undefined
 
   for (const block of blocks) {
     if (block.tag === 'costudy-quiz') {

@@ -1,7 +1,7 @@
 import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressStage } from '../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE } from '../shared/learn-response'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
-import type { ActivityAction, GeneratedActivity } from '../shared/generative-ui'
+import type { ActivityAction, GeneratedActivity, UiRepair } from '../shared/generative-ui'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,7 +56,8 @@ import { buildDimHints } from './prompt/layers'
 import { judgeAnswer, type JudgeResult } from './learn/evaluate'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
-import { GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
+import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
+import { matchesQuizSize, quizSetGuide, requestedQuizSize } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
@@ -1765,7 +1766,7 @@ function seedPointFromProfile(session: { id: string; point?: string }): void {
  *   2. 用 phaseGuide 告诉模型"这一步该干什么"
  *   3. 回复落盘
  */
-type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string }
+type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string; repair?: UiRepair }
 type LearnProgress = (stage: LearnProgressStage, text?: string) => void
 
 function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgress | undefined {
@@ -1935,7 +1936,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const card = cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
-  const incline = inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
+  const expectedQuestions = payload.practice ? 0 : requestedQuizSize(text)
+  const repair = payload.repair === 'browser-api' ? payload.repair : undefined
+  const incline = expectedQuestions || repair ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
     progress?.('drawing')
     try {
@@ -2081,7 +2084,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     MATH_GUIDE,
     QUIZ_GUIDE,
     GENERATIVE_UI_GUIDE,
-    payload.interactive ? '【本轮明确要求】使用 costudy-ui 协议生成实际可操作的模块。按学习者要求选择控件与布局，优先输出完整模块，省略冗长的开场。' : '',
+    quizSetGuide(expectedQuestions),
+    !expectedQuestions && repair ? BROWSER_REPAIR_GUIDE : '',
+    !expectedQuestions && payload.interactive ? '【本轮明确要求】使用 costudy-ui 协议生成实际可操作的模块。按学习者要求选择控件与布局，优先输出完整模块，省略冗长的开场。' : '',
     '【出题参考】当前科目：' + topic.course + '。当前学习目标：' + (state.goal || topic.goal) + '。如果学习者指定其他主题，以本轮明确要求为准。',
     // 语音输入专名表：只作谐音参考，不改写原文（用户可编辑 记忆/asr-词表.json）
     glossaryPrompt(config.dataDir),
@@ -2107,13 +2112,13 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   try {
     const thinking = learnThinkingMode(llmCfg)
     const learnModel = thinking ? { ...llmCfg, timeoutMs: Math.max(llmCfg.timeoutMs, 45000) } : llmCfg
-    const completion = { maxTokens: thinking || payload.interactive ? 8192 : 4096, temperature: 0.6, thinking }
+    const completion = { maxTokens: thinking || payload.interactive || expectedQuestions ? 8192 : 4096, temperature: 0.6, thinking }
     const client = createClient(learnModel)
     const stream = progress ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
     const failedReply = (reason: string) => {
       const interrupted = Boolean(stream?.hasText)
       const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text,
-        interrupted ? '流式输出已中断，等待手动重试' : reason.slice(0, 120), payload.practice, payload.interactive)
+        interrupted ? '流式输出已中断，等待手动重试' : reason.slice(0, 120), payload.practice, payload.interactive, repair)
       return { ok: false, queued: true, outboxId: item?.id, sessionId: session.id,
         error: interrupted ? '回复中途断开，可以重试。' : '模型回复失败，已保留这条消息。' }
     }
@@ -2162,6 +2167,11 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       } catch (err) {
         return failedReply(err instanceof Error ? err.message : String(err))
       }
+    }
+    if (!matchesQuizSize(generated, expectedQuestions)) {
+      reply = ''
+      quiz = undefined
+      generated = { status: 'invalid', expectedQuestions }
     }
     // 有的模型把工具调用写成正文文本（<tool_call>…</tool_call>）：
     // 这一层再剥一遍，保证落盘的消息和用户看到的都不带协议尾巴。
@@ -2308,7 +2318,7 @@ ipcMain.handle('outbox:retry', async (event, id: string, requestId?: string) => 
     return { ok: true, skipped: true }
   }
   const reply = await runLearnReply(
-    { sessionId: session.id, text: item.text, practice: item.practice, interactive: item.interactive },
+    { sessionId: session.id, text: item.text, practice: item.practice, interactive: item.interactive, repair: item.repair },
     messages.slice(0, last + 1),
     progressFor(event, requestId),
   )

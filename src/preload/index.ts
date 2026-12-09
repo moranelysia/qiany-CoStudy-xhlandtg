@@ -1,6 +1,6 @@
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
 import type { LearnQuiz, QuizSubmission } from '../shared/learn-quiz'
-import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../shared/generative-ui'
+import type { ActivityAction, ActivityRecord, GeneratedActivity, UiRepair } from '../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
 import type {
   MaterialChunk,
@@ -151,7 +151,7 @@ const api = {
     ipcRenderer.invoke('session:clear', id),
 
   /** P1：一轮学习对话（落盘 + 调模型） */
-  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean }): Promise<{
+  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; repair?: UiRepair }): Promise<{
     ok: boolean
     queued?: boolean
     busy?: boolean

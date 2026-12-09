@@ -1,6 +1,6 @@
 import type { WebAttachment } from '../../shared/web-attachment'
 import type { LearnQuiz, QuizSubmission } from '../../shared/learn-quiz'
-import type { ActivityAction, ActivityRecord, GeneratedActivity } from '../../shared/generative-ui'
+import type { ActivityAction, ActivityRecord, GeneratedActivity, UiRepair } from '../../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../../shared/lab-preview'
 import type {
   MaterialChunk,
@@ -105,7 +105,7 @@ declare global {
       outboxRetry?: (id: string, requestId?: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
       webAttachmentsValidate?: (files: File[]) => string | null
       webAttachmentGet?: (id: string) => Promise<Blob | null>
-      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[] }) => Promise<{
+      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[]; repair?: UiRepair }) => Promise<{
         ok: boolean
         queued?: boolean
         busy?: boolean
@@ -128,6 +128,9 @@ declare global {
       learnActivity?: (sessionId: string, moduleId: string, action: ActivityAction) => Promise<{ ok: boolean; record?: ActivityRecord; error?: string }>
       registerGeneratedUi?: (adapter: {
         guide: string
+        repairGuide: string
+        requestedQuizSize: typeof import('../../shared/quiz-set').requestedQuizSize
+        quizSetGuide: typeof import('../../shared/quiz-set').quizSetGuide
         parse: typeof import('../../shared/genui-protocol').parseWebGeneratedReply
         readStream: (response: Response, publish: (text: string) => void, onChunk: () => void) => Promise<string>
         transition: typeof import('../../shared/generative-ui').transitionActivity

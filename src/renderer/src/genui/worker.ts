@@ -31,9 +31,10 @@ function fail(error: unknown): void {
   stopTimer()
   clearInterval(beat)
   const detail = error instanceof Error ? error.message : String(error)
+  const browserApi = /['"]?(?:document|window|fetch|localStorage|sessionStorage|setTimeout|setInterval|requestAnimationFrame)['"]? is not defined/i.test(detail)
   const message = /interrupt/i.test(detail) ? '交互逻辑运行超时。'
     : /out of memory/i.test(detail) ? '交互逻辑超出内存上限。' : detail.slice(0, 180)
-  emit('error', { message })
+  emit('error', { message, ...(browserApi ? { repair: 'browser-api' } : {}) })
 }
 
 async function start(code: string, initial: string): Promise<void> {

@@ -281,7 +281,6 @@ let expandedUpcoming = new Set<string>()
 let completingStageId = ''
 
 function buildSummaryInnerHtml(
-  plan: StudyPlan,
   stage: StudyStage,
   summary: StageSummary,
   nextStage: StudyStage | null,
@@ -377,7 +376,6 @@ function openSummaryModal(plan: StudyPlan, stage: StudyStage): void {
   mask.className = 'sp-modal-mask'
   const nextStage = plan.stages[stage.index + 1] ?? null
   mask.innerHTML = `<div class="sp-modal"><div class="sp-modal-body">${buildSummaryInnerHtml(
-    plan,
     stage,
     stage.summary,
     nextStage,
@@ -441,7 +439,7 @@ function appendSummaryCardToThread(plan: StudyPlan, stage: StudyStage, summary: 
   if (!thread) return
   const card = document.createElement('div')
   card.className = 'sp-sum-card'
-  card.innerHTML = buildSummaryInnerHtml(plan, stage, summary, nextStage, false)
+  card.innerHTML = buildSummaryInnerHtml(stage, summary, nextStage, false)
   thread.appendChild(card)
   bindSummaryButtons(card, plan, summary)
   thread.scrollTop = thread.scrollHeight

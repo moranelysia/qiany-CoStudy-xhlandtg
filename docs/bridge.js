@@ -639,9 +639,14 @@
       var previousMessages = current.messages
       var recent = previousMessages.slice(-24)
       var instructions = systemPrompt()
+      var expectedQuestions = generatedAdapter?.requestedQuizSize?.(text) || 0
       if (generatedAdapter) {
         instructions += '\n\n' + generatedAdapter.guide
-        if (payload?.interactive) instructions += '\n本轮请直接生成 costudy-ui 交互演示。'
+        if (expectedQuestions) instructions += '\n' + generatedAdapter.quizSetGuide(expectedQuestions)
+        else {
+          if (payload?.repair === 'browser-api' && generatedAdapter.repairGuide) instructions += '\n' + generatedAdapter.repairGuide
+          if (payload?.interactive) instructions += '\n本轮请直接生成 costudy-ui 交互演示。'
+        }
       }
       var settings = Object.assign({}, S.settings)
       var provider = endpoint(settings.baseUrl) + '|' + settings.model
@@ -702,7 +707,7 @@
           userMessage.attachments = attachments
           userMessage.attachmentProvider = provider
         }
-        var structured = generatedAdapter?.parse(result.reply)
+        var structured = generatedAdapter?.parse(result.reply, expectedQuestions)
         var generated = structured?.generated || (generatedAdapter && payload?.interactive ? { status: 'invalid' } : undefined)
         var reply = structured ? structured.text : result.reply
         current.messages.push(userMessage, { role: 'assistant', text: reply, at: at, generated: generated })
