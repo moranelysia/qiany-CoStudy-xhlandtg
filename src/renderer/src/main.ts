@@ -26,6 +26,7 @@ import { syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './ca
 // + minimal-redesign（方案 B 冷钛极简、全宽双白卡、纯胶囊滑条、全局登录菜单与切屏零闪烁规则）
 import './styles/tokens.css'
 import './styles/window-controls.css'
+import './styles/home-dashboard.css'
 import './styles/minimal-redesign.css'
 
 // 原型是纯 JS 模块，这里按值导入；类型交给 allowJs，不做 checkJs

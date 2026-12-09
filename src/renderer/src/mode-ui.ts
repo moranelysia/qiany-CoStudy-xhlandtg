@@ -155,7 +155,6 @@ function mountPill(head: Element): void {
   btn.className = 'mode-pill'
   btn.dataset.modeToggle = ''
   paintPill(btn)
-  // 放在「改所学内容」之后
   head.appendChild(btn)
   btn.addEventListener('click', () => {
     void setMode(current === 'work' ? 'chat' : 'work')

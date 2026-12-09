@@ -51,9 +51,9 @@ function paintLearnHeader(root) {
 
 async function refreshLearnPlan(root) {
   const panel = root?.querySelector('[data-learn-plan]');
-  if (!panel || !state.drawerOpen) return;
+  if (!panel || !state.drawerOpen || panel.hasAttribute('data-study-plan-active')) return;
   const request = ++planRequest;
-  const current = () => request === planRequest && root === topicRoot && panel.isConnected;
+  const current = () => request === planRequest && root === topicRoot && panel.isConnected && !panel.hasAttribute('data-study-plan-active');
   try {
     const data = await window.costudy?.learnOverview?.();
     if (!data) throw new Error('学习计划不可用');
@@ -138,6 +138,7 @@ const STYLE = `/* Companion · 布局层 */
 .v-comp .learn-top h1 { font-size: var(--fs-title2); letter-spacing: -0.018em; }
 .v-comp .learn-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
 .v-comp .learn-actions button { white-space: nowrap; }
+.v-comp .learn-actions:empty { display: none; }
 .v-comp .goal-mini { padding: 11px 14px; border-radius: var(--r-md); background: var(--blue-tint); font-size: var(--fs-subhead); margin-bottom: 18px; }
 .v-comp .goal-mini b { color: var(--blue); font-weight: 600; }
 .v-comp .learn-thread { display: grid; gap: 11px; padding-bottom: 64px; }
@@ -401,6 +402,8 @@ const STYLE = `/* Companion · 布局层 */
 
 .v-comp .drawer { margin-top: 16px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--bg-elevated); }
 .v-comp .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.v-comp .learn-drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.v-comp .learn-drawer-actions .btn { white-space: nowrap; }
 .v-comp .plan-due { margin: 8px 0 0; padding-left: 20px; font-size: var(--fs-subhead); }
 .v-comp .hidden { display: none; }
 
@@ -533,7 +536,6 @@ body:has(#stage .v-comp .learn-wrap) {
 }
 
 @media (max-width: 700px) {
-  .v-comp .learn-actions { flex-basis: 100%; justify-content: flex-start; }
   .v-comp .learn-top { margin-bottom: 10px; }
   .v-comp .goal-mini { margin-bottom: 10px; }
   .v-comp .learn-bubble { overflow-wrap: anywhere; }
@@ -765,9 +767,7 @@ function renderLearn(root) {
             <div class="small muted" data-learn-name>${esc(state.name)}${topic.stage ? ' · ' + esc(topic.stage) : ''}</div>
           </div>
         </div>
-        <div class="learn-actions">
-          <button class="btn ghost" data-topic-edit>改所学内容</button>
-        </div>
+        <div class="learn-actions"></div>
       </div>
 
       <div class="goal-mini"><b>今天的目标</b> <span data-learn-goal>${esc(goalText())}</span></div>
@@ -782,6 +782,9 @@ function renderLearn(root) {
         <div class="drawer-head">
           <span style="font-size:12.5px;font-weight:600">学习计划</span>
           <button class="btn ghost" style="height:22px;padding:0 7px;font-size:11px" data-close>收起</button>
+        </div>
+        <div class="learn-drawer-actions" data-learn-tools role="group" aria-label="会话操作">
+          <button class="btn ghost" type="button" data-topic-edit>改所学内容</button>
         </div>
         ${web
           ? `<div class="small">当前学习目标：<span data-learn-goal>${esc(goalText())}</span></div>
@@ -812,6 +815,7 @@ function renderLearn(root) {
   root.querySelector('[data-topic-edit]')?.addEventListener('click', () => {
     void openTopicDialog();
   });
+  root.querySelector('[data-learn-plan]')?.addEventListener('costudy:study-plan-detached', () => void refreshLearnPlan(root));
   const planToggle = root.querySelector('[data-toggle-drawer]');
   const setDrawerOpen = (open) => {
     state.drawerOpen = open;

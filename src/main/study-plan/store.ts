@@ -30,8 +30,18 @@ function indexFile(dataDir: string): string {
   return path.join(planRootDir(dataDir), 'index.json')
 }
 
+function isPlanId(id: unknown): id is string {
+  // 与生成器的 plan-时间戳-随机串格式一致，仅允许单层目录名。
+  return typeof id === 'string' && /^plan-[a-z0-9]{1,20}-[a-z0-9]{1,12}$/.test(id)
+}
+
 function planDir(dataDir: string, planId: string): string {
-  return path.join(planRootDir(dataDir), planId)
+  if (!isPlanId(planId)) throw new Error('学习方案编号无效')
+  const dir = path.join(planRootDir(dataDir), planId)
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error('学习方案目录不能是链接')
+  }
+  return dir
 }
 
 function readIndex(dataDir: string): PlanIndex {
@@ -40,8 +50,8 @@ function readIndex(dataDir: string): PlanIndex {
     const parsed = JSON.parse(raw) as Partial<PlanIndex>
     return {
       version: 1,
-      activePlanId: typeof parsed.activePlanId === 'string' ? parsed.activePlanId : null,
-      ids: Array.isArray(parsed.ids) ? parsed.ids.filter((id): id is string => typeof id === 'string') : [],
+      activePlanId: isPlanId(parsed.activePlanId) ? parsed.activePlanId : null,
+      ids: Array.isArray(parsed.ids) ? parsed.ids.filter(isPlanId) : [],
     }
   } catch {
     return { version: 1, activePlanId: null, ids: [] }
@@ -208,13 +218,12 @@ export function selectActivePlan(dataDir: string, planId: string): StudyPlan | n
 
 export function deletePlan(dataDir: string, planId: string): boolean {
   const idx = readIndex(dataDir)
-  idx.ids = idx.ids.filter((id) => id !== planId)
-  if (idx.activePlanId === planId) {
-    idx.activePlanId = idx.ids[0] ?? null
-  }
-  writeIndex(dataDir, idx)
+  if (!idx.ids.includes(planId)) return false
   try {
     fs.rmSync(planDir(dataDir, planId), { recursive: true, force: true })
+    idx.ids = idx.ids.filter((id) => id !== planId)
+    if (idx.activePlanId === planId) idx.activePlanId = idx.ids[0] ?? null
+    writeIndex(dataDir, idx)
     return true
   } catch {
     return false

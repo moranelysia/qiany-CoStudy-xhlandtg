@@ -727,7 +727,7 @@ async function doClearMessages(btn: HTMLButtonElement): Promise<void> {
 }
 
 function ensureClearButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
+  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
   if (!top || top.querySelector('[data-clear-thread]')) return
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -756,7 +756,7 @@ function ensureClearButton(): void {
 }
 
 function ensureLearnSettingsButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
+  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
   if (!top || top.querySelector('[data-learn-model]')) return
   const button = document.createElement('button')
   button.type = 'button'
@@ -768,7 +768,7 @@ function ensureLearnSettingsButton(): void {
 }
 
 /**
- * 顶部「学习报告」按钮：把当前会话导出成一份可打印的 HTML。
+ * 学习计划抽屉中的「学习报告」按钮：把当前会话导出成一份可打印的 HTML。
  *
  * 为什么用导出而不是在页面上画图表：报告能截图、能打印、能直接贴进比赛材料，
  * 而且不用碰原型 UI 的渲染逻辑（那里动一下容易连锁坏）。
@@ -776,7 +776,7 @@ function ensureLearnSettingsButton(): void {
 function ensureReportButton(): void {
   // 浏览器体验版没有 learnReportOpen（报告要读主进程的会话状态），不挂一个点不动的按钮
   if (!window.costudy?.learnReportOpen) return
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
+  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
   if (!top || top.querySelector('[data-learn-report]')) return
   const btn = document.createElement('button')
   btn.type = 'button'

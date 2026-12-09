@@ -1,5 +1,5 @@
 /**
- * 伴学页「添加资料」按钮 + 右侧可收起学习进度/计划侧栏 + 阶段学习总结卡片。
+ * 教材学习方案侧栏与阶段学习总结卡片。
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
  */
@@ -20,19 +20,6 @@ const CSS = `
     flex: 1 1 auto;
     min-width: 0;
   }
-  #stage .app.v-comp.sp-rail-open .learn-top {
-    flex-wrap: wrap !important;
-    gap: 8px 10px !important;
-    padding-right: 0 !important;
-  }
-  #stage .app.v-comp.sp-rail-open .learn-top > div:first-of-type {
-    min-width: 140px;
-  }
-  #stage .app.v-comp.sp-rail-open .learn-top .btn.ghost {
-    padding: 4px 8px !important;
-    font-size: 13px !important;
-    white-space: nowrap;
-  }
   #stage .app.v-comp.sp-rail-open .sp-rail {
     display: flex !important;
     flex: 0 0 clamp(308px, 27vw, 368px);
@@ -41,6 +28,11 @@ const CSS = `
     flex-direction: column;
   }
 }
+
+@media (max-width: 999px) {
+  .v-comp [data-toggle-sp-rail] { display: none; }
+}
+.v-comp [data-learn-plan] [data-sp-collapse] { display: none; }
 
 .sp-rail {
   display: none;
@@ -518,7 +510,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
       <div class="sp-rail-body">
         <div class="sp-empty">
           <b>传一份教材，立刻规划学习路线</b>
-          <span>点击右上角「添加资料」，上传 PDF / Word / PPT / MD / TXT，自动生成分阶段计划，每完成一阶段输出学习总结。</span>
+          <span>从首页点击「添加资料」，上传 PDF / Word / PPT / MD / TXT，自动生成分阶段计划，每完成一阶段输出学习总结。</span>
           <button class="sp-complete-btn" style="max-width:210px;margin-top:6px" type="button" data-sp-add>＋ 添加学习资料</button>
         </div>
       </div>`
@@ -705,53 +697,29 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
   )
 }
 
-function ensureHeaderButtons(): void {
-  const topicBtn = document.querySelector<HTMLElement>('#stage .v-comp .learn-top [data-topic-edit]')
-  const top =
-    document.querySelector<HTMLElement>('#stage .v-comp .learn-actions') ??
-    topicBtn?.parentElement ??
-    document.querySelector<HTMLElement>('#stage .v-comp .learn-top')
-  if (!top) return
+function paintRailRestore(comp: HTMLElement): void {
+  const tools = comp.querySelector<HTMLElement>('[data-learn-tools]')
+  if (!tools) return
 
-  // 1. 「添加资料」按钮：放在「改所学内容」左侧第一位，完全符合用户截图位置
-  let addBtn = top.querySelector<HTMLButtonElement>('[data-add-material]')
-  if (!addBtn) {
-    addBtn = document.createElement('button')
-    addBtn.type = 'button'
-    addBtn.className = 'btn ghost'
-    addBtn.setAttribute('data-add-material', '')
-    addBtn.textContent = '添加资料'
-    addBtn.title = '导入教材或教学文件，生成分阶段学习方案'
-    addBtn.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      void openStudyPlanDialog()
+  let planBtn = tools.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
+  if (!cachedPlan || !railCollapsed) {
+    planBtn?.remove()
+    return
+  }
+  if (!planBtn) {
+    planBtn = document.createElement('button')
+    planBtn.type = 'button'
+    planBtn.className = 'btn ghost'
+    planBtn.dataset.toggleSpRail = ''
+    planBtn.addEventListener('click', () => {
+      railCollapsed = false
+      paintAll()
+      comp.querySelector<HTMLButtonElement>('[data-toggle-drawer][aria-expanded="true"]')?.click()
     })
-    if (topicBtn && topicBtn.parentElement === top) topicBtn.before(addBtn)
-    else top.prepend(addBtn)
+    tools.append(planBtn)
   }
-
-  // 2. 右侧计划栏收起时，在顶栏给出轻量「学习计划 (x/y)」恢复按钮
-  let planBtn = top.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
-  if (cachedPlan && railCollapsed) {
-    if (!planBtn) {
-      planBtn = document.createElement('button')
-      planBtn.type = 'button'
-      planBtn.className = 'btn ghost'
-      planBtn.setAttribute('data-toggle-sp-rail', '')
-      planBtn.addEventListener('click', (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        railCollapsed = false
-        paintAll()
-      })
-      addBtn.after(planBtn)
-    }
-    const p = calcProgress(cachedPlan)
-    planBtn.textContent = `学习计划 ${p.completed}/${p.total}`
-  } else if (planBtn) {
-    planBtn.remove()
-  }
+  const progress = calcProgress(cachedPlan)
+  planBtn.textContent = `展开学习计划 ${progress.completed}/${progress.total}`
 }
 
 function paintAll(): void {
@@ -759,7 +727,7 @@ function paintAll(): void {
   const comp = document.querySelector<HTMLElement>('#stage .app.v-comp')
   if (!comp || !comp.querySelector('.learn-wrap')) return
 
-  ensureHeaderButtons()
+  paintRailRestore(comp)
 
   let rail = comp.querySelector<HTMLElement>('.sp-rail')
   if (!rail) {
@@ -775,13 +743,20 @@ function paintAll(): void {
   if (shouldOpenRail) {
     rail.innerHTML = buildPlanHtml(cachedPlan)
     bindPlanEvents(rail, cachedPlan)
+  } else {
+    rail.replaceChildren()
   }
 
-  // 窄屏下同时增强底部 ☰ 抽屉 [data-learn-plan]
   const drawerPlan = comp.querySelector<HTMLElement>('[data-learn-plan]')
-  if (drawerPlan && cachedPlan) {
+  if (!drawerPlan) return
+  if (cachedPlan) {
+    drawerPlan.setAttribute('data-study-plan-active', '')
     drawerPlan.innerHTML = buildPlanHtml(cachedPlan)
     bindPlanEvents(drawerPlan, cachedPlan)
+  } else if (drawerPlan.hasAttribute('data-study-plan-active')) {
+    drawerPlan.removeAttribute('data-study-plan-active')
+    drawerPlan.textContent = '正在读取学习计划…'
+    drawerPlan.dispatchEvent(new Event('costudy:study-plan-detached'))
   }
 }
 
@@ -800,19 +775,18 @@ export function installStudyPlanUi(): void {
   if (!window.costudy?.studyPlan) return
   ensureStyle()
 
-  let timer: number | undefined
-  const schedule = (): void => {
-    window.clearTimeout(timer)
-    timer = window.setTimeout(() => {
-      if (document.querySelector('#stage .v-comp .learn-wrap')) {
-        paintAll()
-      }
-    }, 30)
-  }
-
   const stage = document.getElementById('stage')
   if (stage) {
-    new MutationObserver(schedule).observe(stage, { childList: true, subtree: true })
+    let mountedView: Element | null = null
+    // 重挂只跟随视图切换。侧栏与抽屉里的 DOM 更新不需要触发新的重绘。
+    const mountView = (): void => {
+      const view = stage.querySelector('.v-comp .learn-wrap')
+      if (view === mountedView) return
+      mountedView = view
+      if (view) paintAll()
+    }
+    new MutationObserver(mountView).observe(stage, { childList: true, subtree: true })
+    mountView()
   }
 
   window.addEventListener('costudy:plan-changed', (e) => {

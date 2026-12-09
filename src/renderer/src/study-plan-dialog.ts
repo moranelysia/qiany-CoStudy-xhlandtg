@@ -492,19 +492,15 @@ export async function openStudyPlanDialog(options?: {
       dz?.addEventListener('drop', (e) => {
         e.preventDefault()
         dz.removeAttribute('data-drag')
-        const files = Array.from(e.dataTransfer?.files ?? []) as Array<File & { path?: string }>
-        const paths = files.map((f) => f.path).filter((p): p is string => Boolean(p))
-        if (!paths.length) {
-          void pickFiles()
-          return
-        }
+        const files = Array.from(e.dataTransfer?.files ?? [])
+        if (!files.length) return
         void (async () => {
           busyText = '正在解析拖入的学习资料…'
           render()
           try {
             const parsedAll: ParsedMaterialFile[] = []
-            for (const p of paths) {
-              const res = await api.parsePath(p)
+            for (const file of files) {
+              const res = await api.parseDroppedFile(file)
               if (res.ok && res.files?.length) parsedAll.push(...res.files)
               else if (res.error) window.__toast?.(res.error)
             }
@@ -512,6 +508,8 @@ export async function openStudyPlanDialog(options?: {
               addParsedFiles(parsedAll)
               window.__toast?.(`已解析 ${parsedAll.length} 份资料`)
             }
+          } catch {
+            window.__toast?.('无法解析拖入的资料，请重新选择文件。')
           } finally {
             busyText = ''
             render()

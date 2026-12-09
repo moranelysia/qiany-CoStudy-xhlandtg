@@ -2,7 +2,7 @@
  * 首页（v-home）：伴学仪表盘。
  *
  * 【排版参考】按用户给的第二张参考图（CoStudy）的**结构**来：
- *   顶部品牌 + 灵动岛（应用级导航）→ 大标语 + 右侧「待复习 / 开始学习」→
+ *   顶部品牌 + 灵动岛（应用级导航）→ 大标语 + 右侧学习入口→
  *   四张指标卡 → 两栏：左边「今日学习计划 / 接下来要复习 / 最近学习记录」，
  *   右边「我的伴学角色 / 本周学习趋势 / 今日观察」。
  *
@@ -14,233 +14,6 @@
  *
  * 纯 JS，不要在这里写 TS 类型注解。
  */
-
-const CSS_ID = 'home-variant-style'
-
-const CSS = `
-.v-home { min-height: 100vh; box-sizing: border-box; padding: 62px clamp(24px, 2.6vw, 44px) 32px; font-size: 16.5px; }
-.v-home.app { max-width: none; }
-.v-home::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: #f5f4f0;
-}
-.v-home::after { display: none; }
-.hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 18px; position: relative; z-index: 1; }
-
-/* ---------- 大标语 ---------- */
-.hm-hero { display: grid; gap: 6px; padding: 4px 2px 2px; }
-.hm-hero-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.hm-hero-l { min-width: 0; }
-.hm-title {
-  margin: 0;
-  font-size: clamp(32px, 2.6vw, 44px);
-  line-height: 1.15; font-weight: 800; letter-spacing: -0.03em;
-  color: #0f172a;
-  width: fit-content; max-width: 100%;
-}
-.hm-hero-r { display: flex; align-items: center; gap: 10px; flex: none; }
-.hm-cta {
-  display: inline-flex; align-items: center; gap: 9px;
-  height: 48px; padding: 0 28px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 16.5px; font-weight: 600; color: #ffffff;
-  background: #2f4d41;
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
-  transition: background-color 140ms ease, transform 100ms ease;
-}
-.hm-cta:hover { background: #243d33; }
-.hm-cta svg { width: 17px; height: 17px; }
-.hm-cta:active { transform: scale(0.98); }
-
-/* ---------- 顶部五合一指标条 ---------- */
-.hm-stats {
-  display: flex; align-items: stretch;
-  background: #ffffff;
-  border: 1px solid #e8e5df;
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
-  overflow: hidden;
-}
-.hm-stat {
-  flex: 1 1 0; min-width: 0;
-  display: flex; align-items: center; gap: 16px;
-  padding: 20px 26px;
-  background: transparent; border: 0; border-radius: 0; box-shadow: none;
-  text-align: left; font: inherit; color: inherit;
-  cursor: default; user-select: none;
-}
-.hm-stat:not([hidden]) ~ .hm-stat:not([hidden]) { border-left: 1px solid #f0ede8; }
-.hm-stat-i {
-  width: 46px; height: 46px; flex: none; border-radius: 999px; display: grid; place-items: center;
-  background: #f5f3ee; color: #6e6a64;
-}
-.hm-stat-i svg { width: 22px; height: 22px; }
-.hm-stat-k { display: block; font-size: 15.5px; font-weight: 600; color: #78736c; }
-.hm-stat-v {
-  display: block; margin-top: 4px;
-  font-size: 32px; font-weight: 800; letter-spacing: -0.03em; color: #1c1917;
-  font-variant-numeric: tabular-nums; line-height: 1.15;
-}
-.hm-stat-v small { font-size: 15.5px; font-weight: 500; color: #78736c; margin-left: 4px; }
-
-/* ---------- 三行两列主网格（左右对齐） ---------- */
-.hm-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
-
-/* ---------- 卡片 ---------- */
-.hm-card {
-  background: #ffffff;
-  border: 1px solid #e8e5df;
-  border-radius: 16px;
-  padding: 24px 28px;
-  min-width: 0;
-  display: flex; flex-direction: column;
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
-}
-.hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
-.hm-card-t { display: inline-flex; align-items: center; gap: 9px; font-size: 20px; font-weight: 800; letter-spacing: -0.018em; color: #1c1917; }
-.hm-card-t svg { width: 20px; height: 20px; color: #78736c; }
-
-/* 今日学习计划 */
-.hm-plan { display: flex; flex: 1; }
-.hm-plan-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.hm-plan-k {
-  display: inline-flex; align-items: center; width: fit-content;
-  padding: 4px 12px; border-radius: 999px;
-  background: #f3f1ec; color: #57534e;
-  font-size: 14px; font-weight: 600;
-}
-.hm-plan-goal { display: flex; align-items: flex-start; gap: 9px; font-size: 19px; font-weight: 700; color: #1c1917; line-height: 1.45; }
-.hm-plan-goal i { width: 6px; height: 6px; border-radius: 50%; background: #44403c; margin-top: 11px; flex: none; }
-.hm-plan-d { font-size: 15.5px; color: #78736c; line-height: 1.6; }
-.hm-progress-row { display: flex; align-items: center; gap: 14px; margin-top: auto; padding-top: 12px; }
-.hm-progress { flex: 1; height: 6px; border-radius: 999px; background: #efede8; overflow: hidden; }
-.hm-progress i { display: block; height: 100%; min-width: 6px; border-radius: 999px; background: #3f6354; transition: width 260ms ease; }
-.hm-progress-n { font-size: 14.5px; color: #78736c; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 9px; }
-.hm-progress-n b { color: #1c1917; font-weight: 700; }
-
-/* 我的伴学角色 */
-.hm-role { display: flex; align-items: center; gap: 20px; flex: 1; }
-.hm-role-ava {
-  width: 80px; height: 80px; flex: none; border-radius: 999px; display: grid; place-items: center;
-  font-size: 36px;
-  background: #fdf2f4;
-  border: 1px solid #f7e3e7;
-}
-.hm-role-ava svg { width: 48px; height: 48px; }
-.hm-role-b { flex: 1; min-width: 0; }
-.hm-role-n { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: #1c1917; }
-.hm-role-d {
-  margin-top: 6px; font-size: 15.5px; line-height: 1.55; color: #78736c;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.hm-role-btn {
-  margin-top: 14px; display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 20px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 15px; font-weight: 600; color: #1c1917;
-  background: #ffffff;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.hm-role-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
-.hm-role-btn svg { width: 15px; height: 15px; color: #57534e; }
-
-/* 列表行（接下来要复习 / 最近学习记录） */
-.hm-rowlist { display: grid; gap: 0; }
-.hm-rowlist.has-rows { border: 1px solid #eeebe5; border-radius: 13px; overflow: hidden; }
-.hm-row {
-  display: flex; align-items: center; gap: 14px;
-  padding: 15px 18px;
-  background: #ffffff;
-}
-.hm-row + .hm-row { border-top: 1px solid #f3f1ec; }
-.hm-row-i {
-  width: 40px; height: 40px; flex: none; border-radius: 10px; display: grid; place-items: center;
-  background: #f5f3ee; color: #6e6a64;
-}
-.hm-row-i svg { width: 19px; height: 19px; }
-.hm-row-b { flex: 1; min-width: 0; }
-.hm-row-n { font-size: 17px; font-weight: 700; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hm-row-s { font-size: 14.5px; color: #78736c; margin-top: 3px; }
-.hm-tag {
-  flex: none; padding: 5px 13px; border-radius: 999px; font-size: 14px; font-weight: 600;
-  background: #f3f1ec; color: #57534e; border: 1px solid #e6e2da;
-}
-.hm-tag[data-tone='done'] { background: #edf3f0; color: #2f4d41; border-color: #d5e3dc; }
-.hm-tag[data-tone='due'] { background: #faf5eb; color: #8c6a43; border-color: #ede2ce; }
-.hm-row-btn {
-  flex: none; padding: 7px 17px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 14.5px; font-weight: 600;
-  background: #ffffff; color: #1c1917;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.hm-row-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
-.hm-empty { font-size: 15.5px; color: #78736c; padding: 6px 2px; line-height: 1.65; }
-
-/* 本周学习趋势 */
-.hm-chart { position: relative; flex: 1 1 auto; min-height: 170px; }
-.hm-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.hm-chart text { font-family: inherit; font-size: 14px; fill: #94a3b8; font-variant-numeric: tabular-nums; }
-.hm-chart text[data-val] { font-size: 13.5px; font-weight: 600; fill: #3f6b5c; }
-.hm-chart text[data-today-label] { fill: #334155; font-weight: 700; }
-.hm-chart-foot {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin-top: 10px; font-size: 14.5px; color: #78736c;
-}
-.hm-chart-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; flex: none; }
-
-/* 今日观察 & 底部行 */
-.hm-card-compact { min-height: 122px; }
-.hm-observe { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
-.hm-observe-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; flex: none; transform: translateY(-2px); }
-.hm-observe-t { font-size: 16px; line-height: 1.65; color: #334155; }
-.hm-observe-t b { color: #1c1917; font-weight: 700; }
-
-/* ---------- 响应式 ---------- */
-@media (max-width: 1080px) {
-  .hm-grid { grid-template-columns: minmax(0, 1fr); }
-  .hm-stats { flex-wrap: wrap; }
-  .hm-stat { flex: 1 1 33%; border-top: 1px solid #eef2f6; }
-  .hm-stat:nth-child(-n+3) { border-top: 0; }
-}
-@media (max-width: 820px) {
-  .v-home { padding: 56px 16px 28px; }
-  .hm-hero-row { flex-direction: column; align-items: flex-start; gap: 14px; }
-  .hm-stat { flex: 1 1 50%; }
-}
-@media (max-height: 860px) {
-  .v-home { padding: 52px clamp(20px, 2.2vw, 36px) 22px; }
-  .hm-shell, .hm-grid { gap: 14px; }
-  .hm-title { font-size: clamp(27px, 2.2vw, 36px); }
-  .hm-stat { padding: 14px 20px; }
-  .hm-stat-i { width: 40px; height: 40px; }
-  .hm-stat-i svg { width: 19px; height: 19px; }
-  .hm-stat-k { font-size: 14px; }
-  .hm-stat-v { font-size: 26px; }
-  .hm-stat-v small { font-size: 14px; }
-  .hm-card { padding: 18px 22px; }
-  .hm-card-h { margin-bottom: 12px; }
-  .hm-card-t { font-size: 18px; }
-  .hm-plan-goal { font-size: 17px; }
-  .hm-plan-d, .hm-role-d, .hm-empty, .hm-observe-t { font-size: 14.5px; }
-  .hm-role-ava { width: 68px; height: 68px; }
-  .hm-role-n { font-size: 18.5px; }
-  .hm-row { padding: 12px 15px; }
-  .hm-row-n { font-size: 15.5px; }
-  .hm-row-s { font-size: 13.5px; }
-  .hm-chart { min-height: 130px; }
-  .hm-card-compact { min-height: 98px; }
-}
-`
-
-function ensureStyle() {
-  if (document.getElementById(CSS_ID)) return
-  const el = document.createElement('style')
-  el.id = CSS_ID
-  el.textContent = CSS
-  document.head.appendChild(el)
-}
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>
@@ -308,7 +81,6 @@ function readAccountNickname() {
 }
 
 export function mount(stage) {
-  ensureStyle()
   const web = document.documentElement.dataset.platform === 'web'
 
   stage.innerHTML = `
@@ -320,9 +92,10 @@ export function mount(stage) {
             <h1 class="hm-title" data-hm-title data-hm-hi>欢迎回来，今天也一起进步</h1>
           </div>
           <div class="hm-hero-r">
-            <!-- 「今日待复习」胶囊已按需求移除，右上角只留「开始学习」 -->
+            ${window.costudy?.studyPlan ? `<button class="hm-material" type="button" data-add-material>${ICON.books}添加资料</button>` : ''}
             <button class="hm-cta" type="button" data-hm-start>开始学习${ICON.arrow}</button>
           </div>
+        </div>
       </header>
 
       <section class="hm-stats">
@@ -420,6 +193,7 @@ export function mount(stage) {
   const on = (sel, fn) => stage.querySelector(sel)?.addEventListener('click', fn)
   // 指标卡（今日对话/待复习/知识点/连续学习/今日学习）不接点击：它们是展示，不是入口
   on('[data-hm-start]', openLearn)
+  on('[data-add-material]', () => window.dispatchEvent(new Event('costudy:open-study-plan-dialog')))
   on('[data-hm-role]', () => setActiveIndex(0))
   on('[data-hm-profile]', openOverview)
   on('[data-hm-profile4]', openOverview)
@@ -434,6 +208,7 @@ export function mount(stage) {
   }
   syncGreeting()
   window.addEventListener('costudy:account-changed', syncGreeting, { signal: lifecycle.signal })
+  window.addEventListener('costudy:plan-changed', () => void fill(stage, lifecycle.signal), { signal: lifecycle.signal })
   void fill(stage, lifecycle.signal)
   return () => lifecycle.abort()
 }

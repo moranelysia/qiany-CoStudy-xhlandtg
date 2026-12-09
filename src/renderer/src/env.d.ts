@@ -347,7 +347,7 @@ declare global {
       /** 教材驱动学习方案（DeepTutor 风格） */
       studyPlan?: {
         pickFiles: () => Promise<StudyPlanPickResult>
-        parsePath: (filePath: string) => Promise<StudyPlanPickResult>
+        parseDroppedFile: (file: File) => Promise<StudyPlanPickResult>
         generate: (req: StudyPlanDraftRequest) => Promise<StudyPlanDraftResult>
         save: (payload: { plan: StudyPlan; chunks?: MaterialChunk[] }) => Promise<{ ok: boolean; plan?: StudyPlan; error?: string }>
         active: () => Promise<StudyPlan | null>

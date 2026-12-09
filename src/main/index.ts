@@ -5,7 +5,7 @@ import type { ActivityAction, GeneratedActivity, UiRepair } from '../shared/gene
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, extname, join } from 'node:path'
+import { basename, extname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LEGACY_NAMES, ensureDirs, loadConfig } from './config'
 import type { CostudyConfig } from './config'
@@ -1210,9 +1210,13 @@ ipcMain.handle('plan:pick-files', async () => {
   }
 })
 
-ipcMain.handle('plan:parse-path', (_e, filePath: string) => {
+ipcMain.handle('plan:parse-path', (event, filePath: string) => {
+  if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) ||
+    typeof filePath !== 'string' || !isAbsolute(filePath)) {
+    return { ok: false, error: '请选择本地学习资料。' }
+  }
   try {
-    const parsed = parseMaterialFile(String(filePath ?? ''))
+    const parsed = parseMaterialFile(filePath)
     return { ok: true, files: [parsed] }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -4034,12 +4038,13 @@ if (isCardViewTest) {
             console.log('[CLEARTEST] 引导遮罩 ' + JSON.stringify(obState))
             await new Promise((r) => setTimeout(r, 600))
             check('引导遮罩已收起', (await run("!document.querySelector('.ob-mask')")) === true)
-            check('头部出现清空按钮', (await run("!!document.querySelector('.v-comp .learn-top [data-clear-thread]')")) === true)
+            await run("document.querySelector('[data-toggle-drawer][aria-expanded=false]')?.click()")
+            check('学习计划抽屉出现清空按钮', (await run("!!document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')")) === true)
             check('清空前线程里有 2 条', (await run("document.querySelectorAll('.v-comp .learn-msg').length")) === 2)
             // 真实鼠标点两次：第一次只是上膛，第二次才真清
             for (let i = 0; i < 2; i += 1) {
               const rect = (await run(`(() => {
-                const b = document.querySelector('.v-comp .learn-top [data-clear-thread]')
+                const b = document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')
                 if (!b) return null
                 const r = b.getBoundingClientRect()
                 return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
@@ -4054,7 +4059,7 @@ if (isCardViewTest) {
               await new Promise((r) => setTimeout(r, 700))
               // 点完立刻回读按钮状态：命中测试/上膛状态一旦不对，这里能直接看出来
               const dbg = (await run(`(() => {
-                const b = document.querySelector('.v-comp .learn-top [data-clear-thread]')
+                const b = document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')
                 if (!b) return { found: false, count: document.querySelectorAll('[data-clear-thread]').length }
                 const r = b.getBoundingClientRect()
                 const cx = Math.round(r.x + r.width / 2)
@@ -4307,6 +4312,7 @@ if (isCardViewTest) {
               islandActive: items.map((e) => e.hasAttribute('data-active')),
               highlightW: (() => { const h = document.querySelector('.proto-picker-highlight'); return h ? Math.round(h.getBoundingClientRect().width) : -1 })(),
               hasStart: !!document.querySelector('.v-home [data-hm-start]'),
+              hasMaterials: !!document.querySelector('.v-home .hm-hero [data-add-material]'),
               hasRole: !!document.querySelector('.v-home [data-hm-role]'),
             hasProfile: !!document.querySelector('.v-home [data-hm-profile]'),
             chipRemoved: !document.querySelector('.v-home .hm-chip'),
@@ -4318,6 +4324,7 @@ if (isCardViewTest) {
             islandActive: boolean[]
             highlightW: number
             hasStart: boolean
+            hasMaterials: boolean
             hasRole: boolean
           hasProfile: boolean
           chipRemoved: boolean
@@ -4331,7 +4338,61 @@ if (isCardViewTest) {
           check('胶囊自己进入选中态', home.pillActive)
           check('岛里没有任何一项被选中', home.islandActive.every((v) => v === false), home.islandActive)
           check('岛里的高亮条收起来了', home.highlightW <= 1, home.highlightW)
-          check('右上角只剩「开始学习」（待复习胶囊已移除）', home.hasStart && home.chipRemoved && !home.hasProfile, { start: home.hasStart, chip: home.chipRemoved })
+          check('首页展示「添加资料」和「开始学习」', home.hasStart && home.hasMaterials && home.chipRemoved && !home.hasProfile)
+          const [minWidth, minHeight] = win.getMinimumSize()
+          win.setMinimumSize(0, 0)
+          for (const width of [1180, minWidth, 780]) {
+            win.setContentSize(width, 800)
+            const resized = await waitFor(`Math.abs(innerWidth - ${width}) <= 2`)
+            check('测试窗口达到指定宽度 ' + width + 'px', resized)
+            const actionsFit = await run(`(() => {
+              const elements = [...document.querySelectorAll('.hm-title, .hm-hero-r button')]
+              const boxes = elements.map(el => el.getBoundingClientRect())
+              const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+              const ok = boxes.length === 3 && boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1)
+                && boxes.every((a, i) => boxes.slice(i + 1).every(b => !overlaps(a, b)))
+              return { ok, boxes: boxes.map(r => [r.left, r.top, r.right, r.bottom].map(Math.round)) }
+            })()`) as { ok: boolean; boxes: number[][] }
+            check('首页入口无重叠或溢出 ' + width + 'px', actionsFit.ok, actionsFit.boxes)
+          }
+          win.setMinimumSize(minWidth, minHeight)
+          win.setContentSize(1180, 800)
+          await waitFor('innerWidth === 1180')
+          const materialsButton = (await run(`(() => {
+            const button = document.querySelector('.v-home [data-add-material]')
+            const box = button?.getBoundingClientRect()
+            return box ? { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) } : null
+          })()`)) as { x: number; y: number } | null
+          if (materialsButton) await clickAt(materialsButton.x, materialsButton.y)
+          const importOpened = await waitFor("!!document.querySelector('.spd-mask [data-dropzone]')")
+          check('首页可打开资料导入', importOpened)
+          if (importOpened) {
+            const debuggerSession = win.webContents.debugger
+            const fixture = join(mkdtempSync(join(tmpdir(), 'costudy-drop-')), '学习资料验收.txt')
+            writeFileSync(fixture, '二次函数学习资料\n观察系数变化时函数图像的变化。')
+            try {
+              // 让 Chromium 读取真实文件，再把 File 放入资料面板接收的 drop 事件。
+              await run("document.body.insertAdjacentHTML('beforeend', '<input type=file hidden data-test-fixture>')")
+              debuggerSession.attach('1.3')
+              const { root } = await debuggerSession.sendCommand('DOM.getDocument')
+              const { nodeId } = await debuggerSession.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-test-fixture]' })
+              await debuggerSession.sendCommand('DOM.setFileInputFiles', { nodeId, files: [fixture] })
+              await run(`(() => {
+                const file = document.querySelector('[data-test-fixture]').files[0]
+                const dataTransfer = new DataTransfer()
+                dataTransfer.items.add(file)
+                document.querySelector('.spd-mask [data-dropzone]').dispatchEvent(
+                  new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true })
+                )
+              })()`)
+              check('拖入本地资料后列出已解析文件', await waitFor("!!document.querySelector('.spd-mask [data-rm-file]')"))
+            } finally {
+              if (debuggerSession.isAttached()) debuggerSession.detach()
+              await run("document.querySelector('[data-test-fixture]')?.remove()")
+              rmSync(fixture, { force: true })
+            }
+          }
+          await run("document.querySelector('.spd-mask [data-close]')?.click()")
 
           // 「这一周」必须是曲线分布（SVG 折线/面），不是柱状图；
           // 七个点、每个点一颗圆点、路径里真的有三次贝塞尔段

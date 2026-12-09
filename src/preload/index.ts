@@ -11,7 +11,7 @@ import type {
   StudyPlanPickResult,
   StudyPlanSummaryItem,
 } from '../shared/study-plan'
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 export interface AppInfo {
   name: string
@@ -367,7 +367,16 @@ const api = {
   /** 教材驱动学习方案（DeepTutor 风格） */
   studyPlan: {
     pickFiles: (): Promise<StudyPlanPickResult> => ipcRenderer.invoke('plan:pick-files'),
-    parsePath: (filePath: string): Promise<StudyPlanPickResult> => ipcRenderer.invoke('plan:parse-path', filePath),
+    parseDroppedFile: async (file: File): Promise<StudyPlanPickResult> => {
+      let filePath: string
+      try {
+        filePath = webUtils.getPathForFile(file)
+      } catch {
+        return { ok: false, error: '无法读取拖入的文件。请从文件选择窗口添加。' }
+      }
+      if (!filePath) return { ok: false, error: '请从文件管理器拖入本地资料。' }
+      return ipcRenderer.invoke('plan:parse-path', filePath)
+    },
     generate: (req: StudyPlanDraftRequest): Promise<StudyPlanDraftResult> => ipcRenderer.invoke('plan:generate', req),
     save: (payload: { plan: StudyPlan; chunks?: MaterialChunk[] }): Promise<{ ok: boolean; plan?: StudyPlan; error?: string }> =>
       ipcRenderer.invoke('plan:save', payload),

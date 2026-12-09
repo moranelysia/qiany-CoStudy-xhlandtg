@@ -314,8 +314,17 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       if (overlaps(home, nav)) errors.push('navigation overlaps')
       if (dock && dock.bottom > innerHeight + 1) errors.push('composer bottom ' + dock.bottom + ' exceeds viewport height ' + innerHeight)
       if (input && send && input.right > send.left + 1) errors.push('input overlaps send')
-      const actions = [...document.querySelectorAll('.learn-actions button')].map(el => el.getBoundingClientRect())
-      if (actions.length < 3 || !actions.every(within) || actions.some(box => box.bottom > goals.top + 1)) errors.push('lesson actions overflow')
+      const actions = [...document.querySelectorAll('.learn-actions button')]
+      const desktop = document.documentElement.dataset.platform !== 'web'
+      if (desktop) {
+        const modeBox = actions[0]?.getBoundingClientRect()
+        if (actions.length !== 1 || !actions[0].hasAttribute('data-mode-toggle') || !within(modeBox)
+          || modeBox.bottom > goals.top + 1 || overlaps(title, modeBox)) errors.push('lesson mode alignment')
+      } else if (actions.length) errors.push('unexpected Web lesson header actions')
+      const tools = ['data-topic-edit', 'data-clear-thread', 'data-learn-model']
+      if (desktop) tools.push('data-learn-report')
+      if (!tools.every(key => document.querySelector('[data-learn-tools] [' + key + ']'))
+        || document.querySelector('.learn-wrap [data-add-material]')) errors.push('lesson tools in wrong location')
       if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('horizontal overflow')
       if (${pairedCharts !== undefined}) {
         const charts = [...document.querySelectorAll('.chart-list')].at(-1)?.querySelectorAll('.chart-box')
