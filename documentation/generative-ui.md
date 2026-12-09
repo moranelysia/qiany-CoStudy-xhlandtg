@@ -36,6 +36,8 @@ CoStudy 使用 Electron、TypeScript、原生 DOM 和 electron-vite。桌面端�
 
 ## 代码位置
 
+桌面和网页版的生成请求共用 [交互界面 Skill](../src/shared/skills/costudy-learning-ui/SKILL.md)。应用统一设置嵌入卡片的宽度、画框上限、原生控件和亮暗主题。图表对比在窄屏纵向排列，各卡按自己的内容确定高度。模型仍按课程内容组织图形、步骤和操作逻辑。
+
 | 路径 | 内容 |
 | --- | --- |
 | `src/shared/genui-protocol.ts`、`src/shared/generative-ui.ts` | 模型提示、围栏解析、限额、交互协议、评分和记录状态转换 |

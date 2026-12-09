@@ -42,17 +42,20 @@ const text = (x, y, s, o = {}) =>
   '"' + (o.anchor ? ' text-anchor="' + o.anchor + '"' : '') + (o.weight ? ' font-weight="' + o.weight + '"' : '') +
   '>' + esc(s) + '</text>'
 
-function frame(title, inner, caption, height = H) {
+function frame(title, inner, caption, height = H, palette = {}) {
+  const ink = palette.ink ?? INK
+  const label = palette.label ?? LABEL
+  const paper = palette.paper ?? 'rgba(255,255,255,0.94)'
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + height + '" width="' + W + '" height="' + height + '">' +
     '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
-    '<path d="M 0 0 L 10 5 L 0 10 z" fill="' + INK + '"/></marker>' +
+    '<path d="M 0 0 L 10 5 L 0 10 z" fill="' + ink + '"/></marker>' +
     '<marker id="ar-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
     '<path d="M 0 0 L 10 5 L 0 10 z" fill="' + ACCENT + '"/></marker></defs>' +
-    '<rect width="100%" height="100%" fill="rgba(255,255,255,0.94)"/>' +
-    (title ? '<text x="' + W / 2 + '" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="' + INK + '">' + esc(shortTitle(title)) + '</text>' : '') +
+    '<rect width="100%" height="100%" fill="' + paper + '"/>' +
+    (title ? '<text x="' + W / 2 + '" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="' + ink + '">' + esc(shortTitle(title)) + '</text>' : '') +
     inner +
-    (caption ? '<text x="' + W / 2 + '" y="' + (height - 12) + '" text-anchor="middle" font-size="12.5" fill="' + LABEL + '">' + esc(caption) + '</text>' : '') +
+    (caption ? '<text x="' + W / 2 + '" y="' + (height - 12) + '" text-anchor="middle" font-size="12.5" fill="' + label + '">' + esc(caption) + '</text>' : '') +
     '</svg>'
   )
 }
@@ -704,15 +707,17 @@ export function renderForces(p) {
   }
 
   const art = []
-  const W2 = 720
-  const H2 = 420
-  const ax = 90
-  const ay = 330
-  const hyp = 380
+  const height = 384
+  const ax = 0
+  const ay = 302
+  const hyp = Math.min(448, 212 / Math.max(Math.sin(rad), 0.01))
   const bx = ax + hyp * Math.cos(rad)
   const by = ay - hyp * Math.sin(rad)
-  art.push('<polygon points="' + f1(ax) + ',' + ay + ' ' + f1(bx) + ',' + f1(by) + ' ' + f1(bx) + ',' + ay + '" fill="rgba(120,148,178,.12)" stroke="' + INK + '" stroke-width="2"/>')
-  art.push(text(ax + 12, ay - 8, 'θ=' + num(theta) + '°', { size: 12, fill: ACCENT }))
+  const bounds = [ax, bx, ax + 64]
+  const ink = 'var(--study-ink,#252822)'
+  const accent = 'var(--study-accent,#2f4d41)'
+  art.push('<polygon points="' + f1(ax) + ',' + ay + ' ' + f1(bx) + ',' + f1(by) + ' ' + f1(bx) + ',' + ay + '" fill="var(--study-panel,#edece5)" stroke="' + ink + '" stroke-width="2"/>')
+  art.push(text(ax + 12, ay - 8, 'θ=' + num(theta) + '°', { size: 13, fill: accent }))
 
   // 物块放在斜面中段
   const t = 0.52
@@ -725,31 +730,39 @@ export function renderForces(p) {
     [cx + s * Math.cos(rad) - s * Math.sin(rad), cy2 - s * Math.sin(rad) - s * Math.cos(rad)],
     [cx - s * Math.cos(rad) - s * Math.sin(rad), cy2 + s * Math.sin(rad) - s * Math.cos(rad)],
   ]
-  art.push('<polygon points="' + pts.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ') + '" fill="' + ACCENT + '" opacity="0.85"/>')
+  bounds.push(...pts.map(([x]) => x))
+  art.push('<polygon points="' + pts.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ') + '" fill="' + accent + '" opacity="0.85"/>')
 
   const arrow = (dx, dy, color, label) => {
     const lx = cx + dx
     const ly = cy2 + dy
+    const labelX = lx + Math.sign(dx) * 6
+    const left = dx < -8
+    bounds.push(lx, labelX, labelX + (left ? -1 : 1) * label.length * 8)
     art.push('<line x1="' + f1(cx) + '" y1="' + f1(cy2) + '" x2="' + f1(lx) + '" y2="' + f1(ly) + '" stroke="' + color + '" stroke-width="2.4" marker-end="url(#ar)"/>')
-    art.push(text(lx + Math.sign(dx || 0) * 6, ly + (dy < 0 ? -8 : 16), label, { size: 12, fill: color, anchor: dx < -8 ? 'end' : 'start' }))
+    art.push(text(labelX, ly + (dy < 0 ? -8 : 16), label, { size: 13, fill: color, anchor: left ? 'end' : 'start' }))
   }
   // 重力竖直向下
-  arrow(0, 84, INK, 'G=' + num(G, 1) + 'N')
+  arrow(0, 60, ink, 'G=' + num(G, 1) + 'N')
   // 支持力垂直斜面
-  arrow(-Math.sin(rad) * 76, -Math.cos(rad) * 76, '#b42318', 'N=' + num(N, 1) + 'N')
+  arrow(-Math.sin(rad) * 76, -Math.cos(rad) * 76, 'var(--study-negative,#a53b30)', 'N=' + num(N, 1) + 'N')
   // 摩擦力沿斜面
   if (Math.abs(f) > 1e-9) {
     const fdir = Math.sign(f)
-    arrow(fdir * Math.cos(rad) * 70, -fdir * Math.sin(rad) * 70, '#8a5a00', 'f=' + num(Math.abs(f), 1) + 'N')
+    arrow(fdir * Math.cos(rad) * 70, -fdir * Math.sin(rad) * 70, 'var(--study-warning,#82581f)', 'f=' + num(Math.abs(f), 1) + 'N')
   }
   // 拉力
   if (Math.abs(F) > 1e-9) {
     const sgn = Math.sign(F)
-    arrow(sgn * Math.cos(rad) * 70, -sgn * Math.sin(rad) * 70, '#0b7d5b', 'F=' + num(Math.abs(F), 1) + 'N')
+    arrow(sgn * Math.cos(rad) * 70, -sgn * Math.sin(rad) * 70, 'var(--study-positive,#367158)', 'F=' + num(Math.abs(F), 1) + 'N')
   }
 
   const caption = 'θ=' + num(theta) + '°  m=' + num(m) + 'kg  μ=' + num(mu) + '  →  ' + state + (a ? '，a=' + num(a, 2) + 'm/s²' : '')
-  const svg = frame(String(p.title ?? '斜面上的受力分析'), art.join(''), caption, H2)
+  const shift = (W - Math.min(...bounds) - Math.max(...bounds)) / 2
+  const plot = '<g data-study-plot="incline" transform="translate(' + f1(shift) + ' 0)">' + art.join('') + '</g>'
+  const svg = frame(String(p.title ?? '斜面上的受力分析'), plot, caption, height, {
+    ink, label: 'var(--study-muted,#5e665d)', paper: 'var(--study-surface,#fffdfa)',
+  })
   return {
     ok: true,
     issues,

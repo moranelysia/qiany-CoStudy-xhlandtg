@@ -20,14 +20,14 @@ export const sortingFixture: Fixture = {
   title: '选择排序',
   topic: 'C 语言选择排序',
   instruction: '比较未排序元素，找到最小值后交换。',
-  css: base.css + '.nums {display:flex;gap:8px;flex-wrap:wrap}.nums span{padding:8px;background:#e2ebff;color:#132d54}.nums .scan{outline:2px solid #2362cf}.nums .min{background:#b8efca}',
+  css: base.css + 'button{background:#e91e63}.nums{display:flex;gap:8px;flex-wrap:wrap}.nums span{padding:8px;background:var(--study-panel);color:var(--study-ink)}.nums .scan{outline:2px solid var(--study-accent)}.nums .min{outline:2px solid var(--study-positive)}',
   js: `
     const fresh = () => ({list:[7,3,5,1], i:0, j:1, min:0, note:'点击下一步'});
     let s = ui.load(); if (!s.list) s = fresh();
     function paint(){
       ui.render('<div class="nums">' + s.list.map((n, k) =>
         '<span class="'+(k===s.j?'scan ':'')+(k===s.min?'min':'')+'">'+n+'</span>').join('') +
-        '</div><p id="info">'+s.note+'</p><button data-action="step">下一步</button>' +
+        '</div><p id="info">'+s.note+'</p><button class="study-primary" data-action="step">下一步</button>' +
         '<button data-action="play">播放</button><button data-action="pause">暂停</button><button data-action="reset">重置</button>');
     }
     function step(){

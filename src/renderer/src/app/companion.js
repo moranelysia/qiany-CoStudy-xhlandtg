@@ -453,11 +453,6 @@ body:has(#stage .v-comp .learn-wrap) {
 .v-comp .learn-top,
 .v-comp .goal-mini { flex: 0 0 auto; }
 
-.v-comp .chart-list { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; max-width: 1520px; }
-.v-comp .chart-list:has(> :only-child) { max-width: 760px; }
-.v-comp .chart-box { min-width: 0; padding: clamp(7px, 1.35vw, 14px); background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(30, 44, 62, 0.08); overflow: hidden; }
-.v-comp .chart-box > .img-tools { position: static; flex-wrap: wrap; margin-bottom: 4px; opacity: 1; }
-.v-comp .chart-box svg { display: block; width: 100%; height: auto; max-width: 100%; }
 .v-comp .learn-chart { min-width: 0 !important; }
 
 .v-comp .learn-stage { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;

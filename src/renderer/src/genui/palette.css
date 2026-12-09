@@ -1,0 +1,27 @@
+:root {
+  --study-paper: #f6f4ef;
+  --study-surface: #fffdfa;
+  --study-panel: #edece5;
+  --study-line: #dddcd3;
+  --study-ink: #252822;
+  --study-muted: #5e665d;
+  --study-accent: #2f4d41;
+  --study-on-accent: #ffffff;
+  --study-positive: #367158;
+  --study-negative: #a53b30;
+  --study-warning: #82581f;
+}
+
+:root[data-theme='dark'] {
+  --study-paper: #242923;
+  --study-surface: #2b312b;
+  --study-panel: #363e35;
+  --study-line: #515b50;
+  --study-ink: #f1f0e9;
+  --study-muted: #bcc5b9;
+  --study-accent: #b5cfb8;
+  --study-on-accent: #18251c;
+  --study-positive: #8bc6a4;
+  --study-negative: #ffa999;
+  --study-warning: #e4ba7e;
+}

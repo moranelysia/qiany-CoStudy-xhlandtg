@@ -109,7 +109,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const wire = fixture === 'bad-format' ? fence + 'costudy-ui\n{"version":1}\n' + fence
         : typeof fixture === 'string' ? fixture
           : '先观察变化，再动手验证。\n\n' + fence + 'costudy-ui\n' + JSON.stringify(fixture) + '\n' + fence
-      if (!guide.includes('动态交互演示')) {
+      if (!guide.includes('动态交互演示') || !guide.includes('name: costudy-learning-ui')) {
         res.writeHead(422).end()
         return
       }
@@ -277,7 +277,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
           for (const box of charts) {
             const tools = box.querySelector('.img-tools').getBoundingClientRect()
             const figure = box.querySelector('svg').getBoundingClientRect()
+            const plot = box.querySelector('[data-study-plot="incline"]').getBoundingClientRect()
             if (tools.bottom > figure.top + 1) errors.push('chart controls cover diagram')
+            if (box.getBoundingClientRect().bottom - figure.bottom > 24) errors.push('excess blank space below chart')
+            if (Math.abs((figure.left + figure.right) - (plot.left + plot.right)) > figure.width * .16) errors.push('incline is off center')
           }
         }
       }
@@ -292,6 +295,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await prompt('选择排序为什么要先记住最小值的位置？')
     check(await host('document.querySelector(".learn-thread .learn-bubble.ai, .learn-msg.ai .learn-bubble") !== null'), 'Explanation missing')
     await widget('initial array', 'document.querySelector(".nums")?.textContent === "7351"')
+    await widget('CoStudy theme overrides the generated primary button color',
+      'getComputedStyle(document.querySelector(".study-primary")).backgroundColor === "rgb(47, 77, 65)"')
     check(await host('document.querySelector(".generated-frame iframe").sandbox.value === "allow-scripts"'), 'Wrong iframe sandbox')
     check(await host('document.querySelector(".generated-frame iframe").contentDocument === null'), 'Frame must have opaque origin')
     await visualClick('step')
@@ -430,7 +435,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await prompt('二次函数的 a、b、c 分别怎么改变图像？')
     await widget('web curve at 390px', 'document.querySelector("#info")?.textContent.includes("开口向上") && document.documentElement.scrollWidth <= innerWidth')
     await host('document.documentElement.dataset.theme="dark"')
-    await widget('web dark mode', 'document.documentElement.dataset.theme === "dark"')
+    await widget('web dark mode', 'document.documentElement.dataset.theme === "dark" && getComputedStyle(document.querySelector("#exercise")).backgroundColor === "rgb(43, 49, 43)"')
     await host('document.documentElement.dataset.theme="light"')
     await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
     await widget('web update', 'document.querySelector("#info")?.textContent.includes("a = 0")')

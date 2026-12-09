@@ -442,7 +442,6 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
     } else {
       const chartWrap = document.createElement('div')
       chartWrap.className = 'learn-chart'
-      chartWrap.style.cssText = 'width:100%;max-width:78%;margin-top:6px'
       wrap.appendChild(chartWrap)
       void renderChart(seg.spec, chartWrap)
     }

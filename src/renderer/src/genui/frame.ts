@@ -1,4 +1,6 @@
 import { UI_LIMITS, type UiInput } from '../../../shared/generative-ui'
+import paletteCss from './palette.css?raw'
+import frameCss from './frame.css?raw'
 
 // This function is bundled application code, serialized into the opaque iframe.
 // Model HTML and CSS arrive only through the port. No model JS is run here.
@@ -122,7 +124,7 @@ export function openActivityFrame(
     if (closed || !data || data.id !== id || data.token !== token) return
     if (data.type === 'bound') onBound()
     else if (data.type === 'size' && Number.isFinite(data.height)) {
-      const height = Math.min(620, Math.max(120, data.height + 2))
+      const height = Math.min(620, Math.max(88, Math.ceil(data.height) + 2))
       if (frame.height !== String(height)) frame.height = String(height)
     } else if (data.type === 'event') {
       const input = data.event
@@ -135,15 +137,7 @@ export function openActivityFrame(
   const csp = "default-src 'none'; script-src 'nonce-" + token + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'"
   frame.srcdoc = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
-    '<style>html{color-scheme:light;background:#fff;color:#142139;--line:#cbd7e7;--panel:#f4f7fc}html[data-theme=dark]{color-scheme:dark;background:#1d2430;color:#edf3ff;--line:#53647c;--panel:#293546}' +
-    'body{font:15px/1.5 system-ui,sans-serif;margin:0}#exercise{display:flow-root;padding:12px;overflow-wrap:anywhere}' +
-    '*,*::before,*::after{box-sizing:border-box}button,input,select,textarea{font:inherit}svg{max-width:100%}' +
-    'fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 9px;min-inline-size:0}legend{font-weight:650;padding:0 4px}' +
-    'button{border:1px solid var(--line);padding:7px 12px;border-radius:8px;color:inherit;background:var(--panel);cursor:pointer}button:disabled{opacity:.55;cursor:default}' +
-    'input{accent-color:#356ed2}input[type=range]{max-width:min(42vw,200px)}label{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin-right:6px}' +
-    ':focus-visible{outline:2px solid #487de1;outline-offset:2px}' +
-    '@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style>' +
-    '<style id="model-style"></style><main id="exercise"></main>' +
+    '<style id="model-style"></style><style>' + paletteCss + '\n' + frameCss + '</style><main id="exercise"></main>' +
     '<script nonce="' + token + '">(' + frameBootstrap.toString() + ')(' + [id, token, UI_LIMITS.html, UI_LIMITS.css].map((value) => JSON.stringify(value)).join(',') + ')</script>'
   return {
     element: frame,
