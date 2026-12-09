@@ -19,7 +19,7 @@ import { motionAllowed, pageTransition, type Dir } from './page-transition'
 import { installHealthBanner } from './health-ui'
 import { installModePill } from './mode-ui'
 import { installChartZoom } from './chart-zoom'
-import { installStudyPlanUi } from './study-plan-panel'
+import { installStudyPlanUi } from './study-plan'
 import { mountPlugins } from './plugins-ui'
 import { syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
 // 样式入口：tokens（基础设计变量与控件） + window-controls（自绘窗口按钮）

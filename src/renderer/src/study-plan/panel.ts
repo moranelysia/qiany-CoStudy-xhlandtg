@@ -3,8 +3,8 @@
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
  */
-import type { StageSummary, StudyPlan, StudyStage } from '../../shared/study-plan'
-import { openStudyPlanDialog } from './study-plan-dialog'
+import type { StageSummary, StudyPlan, StudyStage } from '../../../shared/study-plan'
+import { openStudyPlanDialog } from './dialog'
 
 const STYLE_ID = 'study-plan-panel-style'
 
@@ -44,13 +44,19 @@ const CSS = `
 
 .sp-rail {
   display: none;
+  position: relative;
+  z-index: 4;
   background: #ffffff;
   border: 1px solid #e8e5df;
   border-radius: 18px;
   box-shadow: 0 2px 10px rgba(28, 25, 23, 0.04);
   overflow: hidden;
   color: #1c1917;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+}
+.sp-rail * {
+  -webkit-app-region: no-drag !important;
 }
 .sp-rail-head {
   padding: 16px 18px 14px;
@@ -279,6 +285,24 @@ let cachedPlan: StudyPlan | null = null
 let railCollapsed = false
 let expandedUpcoming = new Set<string>()
 let completingStageId = ''
+let isPainting = false
+let lastRenderSig = ''
+
+function currentRenderSig(): string {
+  if (!cachedPlan) return 'none|' + String(railCollapsed)
+  const stSig = (cachedPlan.stages ?? [])
+    .map((s) => s.id + ':' + s.status + ':' + (s.keyPoints ?? []).map((k) => (k.done ? '1' : '0')).join(''))
+    .join(',')
+  return [
+    cachedPlan.id,
+    cachedPlan.updatedAt || '',
+    cachedPlan.activeStageIndex,
+    railCollapsed ? '1' : '0',
+    completingStageId,
+    Array.from(expandedUpcoming).sort().join(','),
+    stSig,
+  ].join('|')
+}
 
 function buildSummaryInnerHtml(
   stage: StudyStage,
@@ -754,34 +778,48 @@ function ensureHeaderButtons(): void {
   }
 }
 
-function paintAll(): void {
-  ensureStyle()
-  const comp = document.querySelector<HTMLElement>('#stage .app.v-comp')
-  if (!comp || !comp.querySelector('.learn-wrap')) return
+function paintAll(force = false): void {
+  if (isPainting) return
+  isPainting = true
+  try {
+    ensureStyle()
+    const comp = document.querySelector<HTMLElement>('#stage .app.v-comp')
+    if (!comp || !comp.querySelector('.learn-wrap')) return
 
-  ensureHeaderButtons()
+    ensureHeaderButtons()
 
-  let rail = comp.querySelector<HTMLElement>('.sp-rail')
-  if (!rail) {
-    rail = document.createElement('aside')
-    rail.className = 'sp-rail'
-    rail.setAttribute('aria-label', '教材学习计划与进度')
-    comp.appendChild(rail)
-  }
+    let rail = comp.querySelector<HTMLElement>('.sp-rail')
+    let created = false
+    if (!rail) {
+      rail = document.createElement('aside')
+      rail.className = 'sp-rail'
+      rail.setAttribute('aria-label', '教材学习计划与进度')
+      comp.appendChild(rail)
+      created = true
+    }
 
-  const shouldOpenRail = Boolean(cachedPlan) && !railCollapsed
-  comp.classList.toggle('sp-rail-open', shouldOpenRail)
+    const shouldOpenRail = Boolean(cachedPlan) && !railCollapsed
+    comp.classList.toggle('sp-rail-open', shouldOpenRail)
 
-  if (shouldOpenRail) {
-    rail.innerHTML = buildPlanHtml(cachedPlan)
-    bindPlanEvents(rail, cachedPlan)
-  }
+    const sig = currentRenderSig()
+    if (shouldOpenRail && (force || created || !rail.firstElementChild || sig !== lastRenderSig)) {
+      const prevScroll = rail.querySelector<HTMLElement>('.sp-rail-body')?.scrollTop ?? 0
+      rail.innerHTML = buildPlanHtml(cachedPlan)
+      bindPlanEvents(rail, cachedPlan)
+      const nextBody = rail.querySelector<HTMLElement>('.sp-rail-body')
+      if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll
+      lastRenderSig = sig
+    }
 
-  // 窄屏下同时增强底部 ☰ 抽屉 [data-learn-plan]
-  const drawerPlan = comp.querySelector<HTMLElement>('[data-learn-plan]')
-  if (drawerPlan && cachedPlan) {
-    drawerPlan.innerHTML = buildPlanHtml(cachedPlan)
-    bindPlanEvents(drawerPlan, cachedPlan)
+    // 窄屏下同时增强底部 ☰ 抽屉 [data-learn-plan]
+    const drawerPlan = comp.querySelector<HTMLElement>('[data-learn-plan]')
+    if (drawerPlan && cachedPlan && (force || drawerPlan.dataset.spSig !== sig)) {
+      drawerPlan.innerHTML = buildPlanHtml(cachedPlan)
+      bindPlanEvents(drawerPlan, cachedPlan)
+      drawerPlan.dataset.spSig = sig
+    }
+  } finally {
+    isPainting = false
   }
 }
 
@@ -793,7 +831,7 @@ async function refreshActivePlan(): Promise<void> {
   } catch {
     /* 保留旧缓存 */
   }
-  paintAll()
+  paintAll(true)
 }
 
 export function installStudyPlanUi(): void {
@@ -801,13 +839,28 @@ export function installStudyPlanUi(): void {
   ensureStyle()
 
   let timer: number | undefined
-  const schedule = (): void => {
+  const schedule = (mutations?: MutationRecord[]): void => {
+    if (isPainting) return
+    if (Array.isArray(mutations) && mutations.length) {
+      const allOwn = mutations.every((m) => {
+        const t = m.target
+        return (
+          t instanceof Element &&
+          Boolean(
+            t.closest(
+              '.sp-rail, [data-learn-plan], [data-add-material], [data-toggle-sp-rail], .sp-sum-card, .spd-mask, .sp-modal-mask',
+            ),
+          )
+        )
+      })
+      if (allOwn) return
+    }
     window.clearTimeout(timer)
     timer = window.setTimeout(() => {
       if (document.querySelector('#stage .v-comp .learn-wrap')) {
-        paintAll()
+        paintAll(false)
       }
-    }, 30)
+    }, 40)
   }
 
   const stage = document.getElementById('stage')
@@ -819,7 +872,7 @@ export function installStudyPlanUi(): void {
     const detail = (e as CustomEvent<StudyPlan | null>).detail
     cachedPlan = detail ?? null
     if (cachedPlan) railCollapsed = false
-    paintAll()
+    paintAll(true)
   })
   window.addEventListener('costudy:open-study-plan-dialog', () => {
     void openStudyPlanDialog()
