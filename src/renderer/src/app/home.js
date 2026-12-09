@@ -18,7 +18,7 @@
 const CSS_ID = 'home-variant-style'
 
 const CSS = `
-.v-home { min-height: 100vh; box-sizing: border-box; padding: 56px clamp(24px, 2.6vw, 44px) 28px; font-size: 15px; }
+.v-home { min-height: 100vh; box-sizing: border-box; padding: 62px clamp(24px, 2.6vw, 44px) 32px; font-size: 16.5px; }
 .v-home.app { max-width: none; }
 .v-home::before {
   content: '';
@@ -29,7 +29,7 @@ const CSS = `
   background: #f5f4f0;
 }
 .v-home::after { display: none; }
-.hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 16px; position: relative; z-index: 1; }
+.hm-shell { width: 100%; margin: 0 auto; display: grid; gap: 18px; position: relative; z-index: 1; }
 
 /* ---------- 大标语 ---------- */
 .hm-hero { display: grid; gap: 6px; padding: 4px 2px 2px; }
@@ -37,22 +37,22 @@ const CSS = `
 .hm-hero-l { min-width: 0; }
 .hm-title {
   margin: 0;
-  font-size: clamp(28px, 2.35vw, 40px);
+  font-size: clamp(32px, 2.6vw, 44px);
   line-height: 1.15; font-weight: 800; letter-spacing: -0.03em;
   color: #0f172a;
   width: fit-content; max-width: 100%;
 }
 .hm-hero-r { display: flex; align-items: center; gap: 10px; flex: none; }
 .hm-cta {
-  display: inline-flex; align-items: center; gap: 8px;
-  height: 44px; padding: 0 24px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 15px; font-weight: 600; color: #ffffff;
+  display: inline-flex; align-items: center; gap: 9px;
+  height: 48px; padding: 0 28px; border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 16.5px; font-weight: 600; color: #ffffff;
   background: #2f4d41;
   box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
   transition: background-color 140ms ease, transform 100ms ease;
 }
 .hm-cta:hover { background: #243d33; }
-.hm-cta svg { width: 15px; height: 15px; }
+.hm-cta svg { width: 17px; height: 17px; }
 .hm-cta:active { transform: scale(0.98); }
 
 /* ---------- 顶部五合一指标条 ---------- */
@@ -66,135 +66,136 @@ const CSS = `
 }
 .hm-stat {
   flex: 1 1 0; min-width: 0;
-  display: flex; align-items: center; gap: 14px;
-  padding: 18px 24px;
+  display: flex; align-items: center; gap: 16px;
+  padding: 20px 26px;
   background: transparent; border: 0; border-radius: 0; box-shadow: none;
   text-align: left; font: inherit; color: inherit;
   cursor: default; user-select: none;
 }
 .hm-stat:not([hidden]) ~ .hm-stat:not([hidden]) { border-left: 1px solid #f0ede8; }
 .hm-stat-i {
-  width: 38px; height: 38px; flex: none; border-radius: 999px; display: grid; place-items: center;
+  width: 46px; height: 46px; flex: none; border-radius: 999px; display: grid; place-items: center;
   background: #f5f3ee; color: #6e6a64;
 }
-.hm-stat-i svg { width: 18px; height: 18px; }
-.hm-stat-k { display: block; font-size: 13px; font-weight: 500; color: #78736c; }
+.hm-stat-i svg { width: 22px; height: 22px; }
+.hm-stat-k { display: block; font-size: 15.5px; font-weight: 600; color: #78736c; }
 .hm-stat-v {
-  display: block; margin-top: 3px;
-  font-size: 25px; font-weight: 800; letter-spacing: -0.03em; color: #1c1917;
+  display: block; margin-top: 4px;
+  font-size: 32px; font-weight: 800; letter-spacing: -0.03em; color: #1c1917;
   font-variant-numeric: tabular-nums; line-height: 1.15;
 }
-.hm-stat-v small { font-size: 13px; font-weight: 500; color: #78736c; margin-left: 3px; }
+.hm-stat-v small { font-size: 15.5px; font-weight: 500; color: #78736c; margin-left: 4px; }
 
 /* ---------- 三行两列主网格（左右对齐） ---------- */
-.hm-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.hm-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 
 /* ---------- 卡片 ---------- */
 .hm-card {
   background: #ffffff;
   border: 1px solid #e8e5df;
   border-radius: 16px;
-  padding: 20px 24px;
+  padding: 24px 28px;
   min-width: 0;
   display: flex; flex-direction: column;
   box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
 }
-.hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-.hm-card-t { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.012em; color: #1c1917; }
-.hm-card-t svg { width: 16px; height: 16px; color: #78736c; }
+.hm-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.hm-card-t { display: inline-flex; align-items: center; gap: 9px; font-size: 20px; font-weight: 800; letter-spacing: -0.018em; color: #1c1917; }
+.hm-card-t svg { width: 20px; height: 20px; color: #78736c; }
 
 /* 今日学习计划 */
 .hm-plan { display: flex; flex: 1; }
-.hm-plan-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.hm-plan-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .hm-plan-k {
   display: inline-flex; align-items: center; width: fit-content;
-  padding: 3px 10px; border-radius: 999px;
+  padding: 4px 12px; border-radius: 999px;
   background: #f3f1ec; color: #57534e;
-  font-size: 12px; font-weight: 600;
+  font-size: 14px; font-weight: 600;
 }
-.hm-plan-goal { display: flex; align-items: flex-start; gap: 8px; font-size: 15.5px; font-weight: 700; color: #1c1917; line-height: 1.45; }
-.hm-plan-goal i { width: 5px; height: 5px; border-radius: 50%; background: #44403c; margin-top: 9px; flex: none; }
-.hm-plan-d { font-size: 13px; color: #78736c; line-height: 1.55; }
-.hm-progress-row { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 10px; }
-.hm-progress { flex: 1; height: 5px; border-radius: 999px; background: #efede8; overflow: hidden; }
-.hm-progress i { display: block; height: 100%; min-width: 5px; border-radius: 999px; background: #3f6354; transition: width 260ms ease; }
-.hm-progress-n { font-size: 12.5px; color: #78736c; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 8px; }
+.hm-plan-goal { display: flex; align-items: flex-start; gap: 9px; font-size: 19px; font-weight: 700; color: #1c1917; line-height: 1.45; }
+.hm-plan-goal i { width: 6px; height: 6px; border-radius: 50%; background: #44403c; margin-top: 11px; flex: none; }
+.hm-plan-d { font-size: 15.5px; color: #78736c; line-height: 1.6; }
+.hm-progress-row { display: flex; align-items: center; gap: 14px; margin-top: auto; padding-top: 12px; }
+.hm-progress { flex: 1; height: 6px; border-radius: 999px; background: #efede8; overflow: hidden; }
+.hm-progress i { display: block; height: 100%; min-width: 6px; border-radius: 999px; background: #3f6354; transition: width 260ms ease; }
+.hm-progress-n { font-size: 14.5px; color: #78736c; flex: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 9px; }
 .hm-progress-n b { color: #1c1917; font-weight: 700; }
 
 /* 我的伴学角色 */
-.hm-role { display: flex; align-items: center; gap: 18px; flex: 1; }
+.hm-role { display: flex; align-items: center; gap: 20px; flex: 1; }
 .hm-role-ava {
-  width: 68px; height: 68px; flex: none; border-radius: 999px; display: grid; place-items: center;
-  font-size: 30px;
+  width: 80px; height: 80px; flex: none; border-radius: 999px; display: grid; place-items: center;
+  font-size: 36px;
   background: #fdf2f4;
   border: 1px solid #f7e3e7;
 }
+.hm-role-ava svg { width: 48px; height: 48px; }
 .hm-role-b { flex: 1; min-width: 0; }
-.hm-role-n { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
+.hm-role-n { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: #1c1917; }
 .hm-role-d {
-  margin-top: 4px; font-size: 13px; line-height: 1.5; color: #78736c;
+  margin-top: 6px; font-size: 15.5px; line-height: 1.55; color: #78736c;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .hm-role-btn {
-  margin-top: 12px; display: inline-flex; align-items: center; gap: 6px;
-  padding: 7px 16px; border: 1px solid #dfdCD6; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 13px; font-weight: 600; color: #1c1917;
+  margin-top: 14px; display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 20px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 600; color: #1c1917;
   background: #ffffff;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
-.hm-role-btn:hover { background: #f8f7f4; border-color: #cfcbbF; }
-.hm-role-btn svg { width: 13px; height: 13px; color: #57534e; }
+.hm-role-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
+.hm-role-btn svg { width: 15px; height: 15px; color: #57534e; }
 
 /* 列表行（接下来要复习 / 最近学习记录） */
 .hm-rowlist { display: grid; gap: 0; }
-.hm-rowlist.has-rows { border: 1px solid #eeebe5; border-radius: 12px; overflow: hidden; }
+.hm-rowlist.has-rows { border: 1px solid #eeebe5; border-radius: 13px; overflow: hidden; }
 .hm-row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 13px 16px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 15px 18px;
   background: #ffffff;
 }
 .hm-row + .hm-row { border-top: 1px solid #f3f1ec; }
 .hm-row-i {
-  width: 32px; height: 32px; flex: none; border-radius: 8px; display: grid; place-items: center;
+  width: 40px; height: 40px; flex: none; border-radius: 10px; display: grid; place-items: center;
   background: #f5f3ee; color: #6e6a64;
 }
-.hm-row-i svg { width: 15px; height: 15px; }
+.hm-row-i svg { width: 19px; height: 19px; }
 .hm-row-b { flex: 1; min-width: 0; }
-.hm-row-n { font-size: 14px; font-weight: 700; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hm-row-s { font-size: 12.5px; color: #78736c; margin-top: 2px; }
+.hm-row-n { font-size: 17px; font-weight: 700; color: #1c1917; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-row-s { font-size: 14.5px; color: #78736c; margin-top: 3px; }
 .hm-tag {
-  flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  flex: none; padding: 5px 13px; border-radius: 999px; font-size: 14px; font-weight: 600;
   background: #f3f1ec; color: #57534e; border: 1px solid #e6e2da;
 }
 .hm-tag[data-tone='done'] { background: #edf3f0; color: #2f4d41; border-color: #d5e3dc; }
 .hm-tag[data-tone='due'] { background: #faf5eb; color: #8c6a43; border-color: #ede2ce; }
 .hm-row-btn {
-  flex: none; padding: 6px 14px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 12.5px; font-weight: 600;
+  flex: none; padding: 7px 17px; border: 1px solid #dfdcd6; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 14.5px; font-weight: 600;
   background: #ffffff; color: #1c1917;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 .hm-row-btn:hover { background: #f8f7f4; border-color: #cfcbc2; }
-.hm-empty { font-size: 13.5px; color: #78736c; padding: 4px 2px; line-height: 1.6; }
+.hm-empty { font-size: 15.5px; color: #78736c; padding: 6px 2px; line-height: 1.65; }
 
 /* 本周学习趋势 */
-.hm-chart { position: relative; flex: 1 1 auto; min-height: 150px; }
+.hm-chart { position: relative; flex: 1 1 auto; min-height: 170px; }
 .hm-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.hm-chart text { font-family: inherit; font-size: 11.5px; fill: #94a3b8; font-variant-numeric: tabular-nums; }
-.hm-chart text[data-val] { font-size: 11px; font-weight: 600; fill: #3f6b5c; }
+.hm-chart text { font-family: inherit; font-size: 14px; fill: #94a3b8; font-variant-numeric: tabular-nums; }
+.hm-chart text[data-val] { font-size: 13.5px; font-weight: 600; fill: #3f6b5c; }
 .hm-chart text[data-today-label] { fill: #334155; font-weight: 700; }
 .hm-chart-foot {
-  display: inline-flex; align-items: center; gap: 7px;
-  margin-top: 8px; font-size: 12.5px; color: #64748b;
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: 10px; font-size: 14.5px; color: #78736c;
 }
-.hm-chart-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex: none; }
+.hm-chart-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; flex: none; }
 
 /* 今日观察 & 底部行 */
-.hm-card-compact { min-height: 108px; }
-.hm-observe { display: flex; gap: 9px; align-items: baseline; padding: 2px 0; }
-.hm-observe-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex: none; transform: translateY(-1px); }
-.hm-observe-t { font-size: 13.5px; line-height: 1.65; color: #334155; }
-.hm-observe-t b { color: #0f172a; font-weight: 700; }
+.hm-card-compact { min-height: 122px; }
+.hm-observe { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
+.hm-observe-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; flex: none; transform: translateY(-2px); }
+.hm-observe-t { font-size: 16px; line-height: 1.65; color: #334155; }
+.hm-observe-t b { color: #1c1917; font-weight: 700; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
@@ -209,15 +210,27 @@ const CSS = `
   .hm-stat { flex: 1 1 50%; }
 }
 @media (max-height: 860px) {
-  .v-home { padding: 50px clamp(20px, 2.2vw, 36px) 20px; }
-  .hm-shell, .hm-grid { gap: 12px; }
-  .hm-title { font-size: clamp(24px, 2vw, 34px); }
-  .hm-stat { padding: 13px 18px; }
-  .hm-stat-v { font-size: 22px; }
-  .hm-card { padding: 16px 20px; }
-  .hm-card-h { margin-bottom: 10px; }
-  .hm-chart { min-height: 120px; }
-  .hm-card-compact { min-height: 88px; }
+  .v-home { padding: 52px clamp(20px, 2.2vw, 36px) 22px; }
+  .hm-shell, .hm-grid { gap: 14px; }
+  .hm-title { font-size: clamp(27px, 2.2vw, 36px); }
+  .hm-stat { padding: 14px 20px; }
+  .hm-stat-i { width: 40px; height: 40px; }
+  .hm-stat-i svg { width: 19px; height: 19px; }
+  .hm-stat-k { font-size: 14px; }
+  .hm-stat-v { font-size: 26px; }
+  .hm-stat-v small { font-size: 14px; }
+  .hm-card { padding: 18px 22px; }
+  .hm-card-h { margin-bottom: 12px; }
+  .hm-card-t { font-size: 18px; }
+  .hm-plan-goal { font-size: 17px; }
+  .hm-plan-d, .hm-role-d, .hm-empty, .hm-observe-t { font-size: 14.5px; }
+  .hm-role-ava { width: 68px; height: 68px; }
+  .hm-role-n { font-size: 18.5px; }
+  .hm-row { padding: 12px 15px; }
+  .hm-row-n { font-size: 15.5px; }
+  .hm-row-s { font-size: 13.5px; }
+  .hm-chart { min-height: 130px; }
+  .hm-card-compact { min-height: 98px; }
 }
 `
 
@@ -788,10 +801,10 @@ function drawWeek(stage, stats, signal) {
     if (W === width && H === height) return
     width = W
     height = H
-    const padL = 12
-    const padR = 12
-    const padT = 18
-    const padB = 22
+    const padL = 16
+    const padR = 16
+    const padT = 22
+    const padB = 26
     const iw = Math.max(1, W - padL - padR)
     const ih = Math.max(1, H - padT - padB)
     const max = Math.max(1, ...days.map((x) => x.n))
@@ -838,7 +851,7 @@ function drawWeek(stage, stats, signal) {
       .map(
         (p) =>
           '<text' + (p.today ? ' data-today-label' : '') + ' x="' + p.x.toFixed(1) + '" y="' +
-          (baseY + 16).toFixed(1) + '" text-anchor="middle">' + p.label + '</text>',
+          (baseY + 20).toFixed(1) + '" text-anchor="middle">' + p.label + '</text>',
       )
       .join('')
 
