@@ -4,7 +4,7 @@ import { transitionActivity, type GeneratedActivity } from '../../shared/generat
 import { GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
-import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
+import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisualRedraw, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
 /**
  * 学习界面接线（P1 最后一步）。
  *
@@ -536,10 +536,12 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
     const submit = open ? (optionIndex: number) => submitQuiz(origin, { quizId: quiz.id, optionIndex }) : undefined
     wrap.appendChild(renderLearnQuiz(quiz, submit, saved))
   }
-  if (generated) {
+  const redraw = generated ? isVisualRedraw(generated.request) : false
+  if (generated && !(redraw && chartIds.length && generated.activity.status === 'invalid')) {
     wrap.appendChild(renderGeneratedActivity(generated.activity, generated.origin, () => {
       if (generated.origin !== sessionId || !wrap.isConnected) return
-      if (generated.request) void send(generated.request, undefined, true)
+      const forceInteractive = !redraw || !isDesktop() || generated.activity.status === 'ready'
+      if (generated.request) void send(generated.request, undefined, forceInteractive)
     }, generated.autoOpen))
   }
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）

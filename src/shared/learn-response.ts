@@ -11,6 +11,10 @@ export const VISUAL_FALLBACK_GUIDE = [
 
 export const LAB_FALLBACK_NOTICE = '当前无法使用专用实验绘图。学生要求受力图、光路图、装置图等教学示意时，这轮直接在 costudy-ui 卡片画 SVG。'
 
+export function isVisualRedraw(text: string): boolean {
+  return /^(?:请|麻烦)?(?:再画|重新画|重画)(?:一下|一遍|一次|一张|吧|这张图|刚才那张图)?[。！!.\s]*$/.test(text.trim())
+}
+
 export function stripLearnToolTraces(text: string): string {
   return text
     .replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/gi, '')

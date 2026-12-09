@@ -1798,7 +1798,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const card = cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
-  const incline = payload.interactive ? undefined : inclineDrawing(text, allMessages.slice(0, -1))
+  const incline = inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
     progress?.('drawing')
     try {
@@ -1808,6 +1808,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         : { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     } catch (error) {
       diagAppend({ stage: 'local-incline-failed', error: String(error).slice(0, 100) })
+      const failed = retryMessages ? null : pushOutbox(config.dataDir, session.id, text, '斜面图未能保存', payload.practice, payload.interactive)
+      return { ok: false, queued: true, outboxId: failed?.id, sessionId: session.id, error: '斜面图暂时未能保存，可以重试。' }
     }
   }
   let summaryBlock = ''

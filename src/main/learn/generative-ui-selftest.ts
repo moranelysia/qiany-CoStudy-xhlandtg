@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, type WebFrameMain } from 'electron'
 import { genUiFixtureFor } from './generative-ui-fixtures'
+import { appendMessage, loadMessages } from './session-store'
 
 const fence = '\x60\x60\x60'
 
@@ -234,8 +235,31 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await send('重画吧')
     await wait('comparison redrawn', () => host('(() => {const e=' + lastReply +
       '; return e?.querySelectorAll(".chart-box svg").length===2 && e.textContent.includes("支持力相同")})()'))
+
+    const sessionId = String(await host('(async()=> (await window.costudy.sessionEnsure()).id)()'))
+    const dataDir = process.env.COSTUDY_DATA_DIR!
+    const previous = loadMessages(dataDir, sessionId).at(-1)?.text ?? ''
+    const priorCharts = [...previous.matchAll(/\[chart:(c-[a-f0-9]+)\]/g)].map(([, id]) => id)
+    check(priorCharts.length === 2, 'Regression fixture is missing stored comparison charts')
+    check(appendMessage(dataDir, sessionId, 'user', '重画').ok, 'Could not stage retry request')
+    check(appendMessage(dataDir, sessionId, 'assistant', '上面已经画了光滑和粗糙两张图。', undefined,
+      { generated: { status: 'invalid' } }).ok, 'Could not stage failed activity')
+    await host('window.dispatchEvent(new Event("costudy:session-updated"))')
+    await wait('historical redraw failure can be retried', () => host(lastReply + '?.textContent.includes("交互卡片暂不可用")'))
+    await pickButton('重试')
+    await wait('retry uses native comparison renderer', () => host('(() => {const e=' + lastReply +
+      '; return e?.querySelectorAll(".chart-box svg").length===2 && !e.querySelector(".learn-generated")})()'))
+    const reopened = loadMessages(dataDir, sessionId).at(-1)?.text ?? ''
+    check(reopened.includes('倾角 37°') && reopened.includes('μ = 0.5') && priorCharts.every((id) => !reopened.includes(id)),
+      'Retry changed comparison parameters or reused old charts')
+
+    const forced = await host(`window.costudy.learnReply({sessionId:${JSON.stringify(sessionId)},text:"重画",interactive:true})`) as {
+      ok?: boolean; reply?: string; generated?: unknown
+    }
+    check(forced.ok && !forced.generated && (forced.reply?.match(/\[chart:/g)?.length === 2),
+      'A stale interactive retry flag bypassed the native chart renderer')
     check(requests === before, 'Slope drawing or redraw depended on the language model')
-    console.log('[GENUITEST] PASS local smooth/rough charts, three follow-ups and no model calls')
+    console.log('[GENUITEST] PASS native smooth/rough charts, historical failed-card retry and stale interactive flag without model calls')
   }
 
   async function verifyResponsiveLayout(width: number, height: number, pairedCharts?: boolean): Promise<void> {
