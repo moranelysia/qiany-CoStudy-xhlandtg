@@ -240,7 +240,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
 
   async function verifyResponsiveLayout(width: number, height: number, pairedCharts?: boolean): Promise<void> {
     surface.setContentSize(width, height)
-    await wait('responsive viewport ' + width, () => host('Math.abs(innerWidth-' + width + ') <= 2'))
+    await wait('responsive viewport ' + width + '×' + height, () => host(
+      `Math.abs(innerWidth - ${width}) <= 2 && Math.abs(innerHeight - ${height}) <= 2`,
+    ))
     await host('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     const issues = await host(`(() => {
       const errors = []
@@ -259,7 +261,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       if (!header || !title || header.bottom > title.top + 1) errors.push('app header obscures the title')
       if (!account || !home || account.bottom > home.top + 1) errors.push('account obscures navigation')
       if (home && nav && home.right > nav.left + 1 && home.bottom > nav.top + 1 && nav.bottom > home.top + 1) errors.push('navigation overlaps')
-      if (dock && dock.bottom > innerHeight + 1) errors.push('composer is below the viewport')
+      if (dock && dock.bottom > innerHeight + 1) errors.push('composer bottom ' + dock.bottom + ' exceeds viewport height ' + innerHeight)
       if (input && send && input.right > send.left + 1) errors.push('input overlaps send')
       const actions = [...document.querySelectorAll('.learn-actions button')].map(el => el.getBoundingClientRect())
       if (actions.length < 3 || !actions.every(within) || actions.some(box => box.bottom > goals.top + 1)) errors.push('lesson actions overflow')
@@ -406,6 +408,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await verifyInclineRetry()
     await verifyResponsiveLayout(900, 640, false)
     await verifyResponsiveLayout(1180, 800, true)
+    await verifyResponsiveLayout(1650, 960, true)
+    await screenshot('genui-desktop-layout.png')
     console.log('[GENUITEST] PASS responsive desktop header, controls and chart comparison')
     console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')

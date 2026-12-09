@@ -404,25 +404,34 @@ const STYLE = `/* Companion · 布局层 */
 .v-comp .plan-due { margin: 8px 0 0; padding-left: 20px; font-size: var(--fs-subhead); }
 .v-comp .hidden { display: none; }
 
-/* ---------- 全屏对话布局（ChatGPT 式） ---------- */
-/* 窗口高度整块给对话：标题与目标固定在顶部，消息区自己滚动，输入条钉在底部。
-   这样输入条不会再随页面滚走。 */
-/* 整页锁定：伴学这一屏只允许消息区滚，页面本身不许滚。
-   body 在无边框窗口里留了 42px 的标题栏内边距，所以高度必须减掉这 42px ——
-   之前写的是 100vh，整块比视口高 42px，结果就是"滚轮能滚整页、消息区滚动条底部被切掉一截"。 */
-html:has(.v-comp .learn-wrap),
-body:has(.v-comp .learn-wrap) {
+/* 伴学对话占用顶栏余下的高度。窗口很矮时由舞台承接滚动，输入条仍可到达。 */
+body:has(#stage .v-comp .learn-wrap) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
   overflow: hidden;
-  height: 100%;
 }
 
-/* 只对学习界面生效（含 .learn-wrap）。问答界面是左右两栏，不能被这条规则拉成单列。 */
-.app.v-comp:has(.learn-wrap) {
-  height: var(--app-content-height);
-  min-height: max(410px, var(--app-content-height));
-  /* 全屏：不再卡 820px，两侧的空白正是消息被挤窄的原因 */
+#stage:has(.v-comp .learn-wrap) {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#stage > .page-layer:has(.v-comp .learn-wrap) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+#stage .app.v-comp:has(.learn-wrap) {
+  flex: 1;
+  min-width: 0;
+  min-height: 340px;
+  height: auto;
   max-width: none;
-  margin: 0 auto;
+  margin: 0;
   box-sizing: border-box;
   padding: clamp(10px, 1.5vw, 22px) var(--app-inline-gutter) 14px;
   display: flex;
