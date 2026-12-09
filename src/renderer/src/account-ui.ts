@@ -59,7 +59,7 @@ export function installAccountEntry(): void {
   trigger.setAttribute('data-acc-trigger', '')
   trigger.setAttribute('aria-haspopup', 'dialog')
   trigger.setAttribute('aria-expanded', 'false')
-  document.body.appendChild(trigger)
+  ;(document.querySelector('.app-titlebar') ?? document.body).appendChild(trigger)
 
   let hasApiKey = false
   let mask: HTMLDivElement | null = null

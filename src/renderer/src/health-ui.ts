@@ -24,18 +24,9 @@ const HIDE_AFTER_MS = 10_000
 
 const CSS = `
 .health-banner {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  /* 【为什么不是 52px】灵动岛（.proto-picker）也钉在顶部正中：
-       top = 标题区 42px + 8px = 50px，高 38px（悬停 40px），z-index 拉到最大值。
-     保障条原来写死 top:52px —— 两块叠在同一条线上，而岛的层级更高，
-     于是保障条被压在岛身后面，只在左右两端各露出 20~30px：
-     左端那颗橙点（.health-dot）+ 右端被截掉的「重试」按钮（.health-btn）。
-     用户看到的就是"灵动岛后面一条奶油黄胶囊"，而且怎么改都改不掉背景色。
-     现在让到岛下面一行（50 + 38 + 12），两块彻底分开。 */
-  top: calc(var(--titlebar-overlay, 42px) + 58px);
-  z-index: 90;
   display: none; align-items: center; gap: 10px;
-  max-width: min(760px, calc(100vw - 120px));
+  width: fit-content; max-width: min(760px, calc(100% - 24px));
+  margin: 6px auto 0;
   padding: 7px 14px; border-radius: 999px;
   font-size: 12px; line-height: 1.4;
   color: #8a5a00; background: rgba(255, 244, 224, 0.94);
@@ -229,7 +220,7 @@ export function installHealthBanner(): void {
     muted.clear()
     void refresh()
   })
-  document.body.appendChild(banner)
+  ;(document.querySelector('.app-header') ?? document.body).appendChild(banner)
   window.setTimeout(() => void refresh(), 2500)
   timer = window.setInterval(() => void refresh(), 60_000)
   window.addEventListener('beforeunload', () => window.clearInterval(timer), { once: true })

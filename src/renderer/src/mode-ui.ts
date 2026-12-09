@@ -216,7 +216,7 @@ export function installModePill(): void {
   ensureStyle()
   watch()
   const mountAll = (): void => {
-    document.querySelectorAll('.v-comp .learn-top').forEach(mountPill)
+    document.querySelectorAll('.v-comp .learn-actions').forEach(mountPill)
   }
   void refreshMode().then(mountAll)
   const observer = new MutationObserver(mountAll)

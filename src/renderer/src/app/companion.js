@@ -40,7 +40,7 @@ function paintLearnHeader(root) {
     ['[data-learn-course]', courseText()],
     ['[data-learn-name]', state.name + (topic.stage ? ' · ' + topic.stage : '')],
     ['[data-learn-goal]', goalText()],
-    ['.learn-top > .avatar', state.emoji || state.name.slice(0, 1)],
+    ['.learn-identity > .avatar', state.emoji || state.name.slice(0, 1)],
   ];
   for (const [selector, value] of nodes) {
     root.querySelectorAll(selector).forEach((node) => {
@@ -131,10 +131,13 @@ const STYLE = `/* Companion · 布局层 */
 
 /* 学习界面：对话优先 */
 .v-comp .learn-wrap { max-width: 100%; margin: 0; position: relative; }
-/* 右边留 16px：删掉「开场 / 今天没有要到期的」两个胶囊之后，
-   「清空对话」会顶到窗口最右边（容器 padding-right 是 0），看着像被切掉半截。 */
-.v-comp .learn-top { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding-right: 16px; }
+.v-comp .learn-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 14px; }
+.v-comp .learn-identity { display: flex; align-items: center; gap: 10px; flex: 1 1 230px; min-width: 0; }
+.v-comp .learn-identity .avatar { flex: none; }
+.v-comp .learn-title { min-width: 0; overflow-wrap: anywhere; }
 .v-comp .learn-top h1 { font-size: var(--fs-title2); letter-spacing: -0.018em; }
+.v-comp .learn-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.v-comp .learn-actions button { white-space: nowrap; }
 .v-comp .goal-mini { padding: 11px 14px; border-radius: var(--r-md); background: var(--blue-tint); font-size: var(--fs-subhead); margin-bottom: 18px; }
 .v-comp .goal-mini b { color: var(--blue); font-weight: 600; }
 .v-comp .learn-thread { display: grid; gap: 11px; padding-bottom: 64px; }
@@ -358,7 +361,8 @@ const STYLE = `/* Companion · 布局层 */
   border-top: 1px solid rgba(255, 255, 255, 0.6);
   transition: background-color var(--dur-pop) ease;
 }
-.v-comp .dock .input { flex: 1; border: 0; background: transparent; box-shadow: none; padding: 7px 8px; }
+.v-comp .dock .input { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; padding: 7px 8px; }
+.v-comp .dock > [hidden] { display: none; }
 .v-comp .dock .input:focus { background: transparent; box-shadow: none; }
 .v-comp .dock-btn {
   width: 34px; height: 34px; border-radius: var(--r-full); border: 0;
@@ -414,17 +418,13 @@ body:has(.v-comp .learn-wrap) {
 
 /* 只对学习界面生效（含 .learn-wrap）。问答界面是左右两栏，不能被这条规则拉成单列。 */
 .app.v-comp:has(.learn-wrap) {
-  height: calc(100vh - 42px);
+  height: var(--app-content-height);
+  min-height: max(410px, var(--app-content-height));
   /* 全屏：不再卡 820px，两侧的空白正是消息被挤窄的原因 */
   max-width: none;
   margin: 0 auto;
   box-sizing: border-box;
-  /* 顶部留出灵动岛的安全区：岛在 y=9~43，这里从 56px 起 */
-  padding-top: 56px;
-  padding-bottom: 16px;
-  /* 内容靠左内边距、右侧完全贴边：滚动条才能落在窗口最右 */
-  padding-left: 16px;
-  padding-right: 0;
+  padding: clamp(10px, 1.5vw, 22px) var(--app-inline-gutter) 14px;
   display: flex;
   flex-direction: column;
   grid-template-columns: none;
@@ -444,13 +444,12 @@ body:has(.v-comp .learn-wrap) {
 .v-comp .learn-top,
 .v-comp .goal-mini { flex: 0 0 auto; }
 
-/* 图表：MCP 生成的是固定宽 SVG，必须按容器缩放，否则撑破消息区。
-   对齐：TA 发的图靠左（跟文字同一个左边缘，图是正文的一部分）；
-   我说的话下面的图靠右（跟右侧蓝色气泡同一侧）。以前所有图都 margin-left:auto，
-   助手消息里就出现"文字在左、图飘到右边"，中间一大片空白。 */
-.v-comp .chart-box { margin: 12px 0 6px 0; max-width: min(88%, 760px); padding: 12px 14px 10px; background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(30, 44, 62, 0.08); }
-.v-comp .learn-msg.me .chart-box { margin-left: auto; max-width: min(78%, 620px); }
+.v-comp .chart-list { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; max-width: 1520px; }
+.v-comp .chart-list:has(> :only-child) { max-width: 760px; }
+.v-comp .chart-box { min-width: 0; padding: clamp(7px, 1.35vw, 14px); background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(30, 44, 62, 0.08); overflow: hidden; }
+.v-comp .chart-box > .img-tools { position: static; flex-wrap: wrap; margin-bottom: 4px; opacity: 1; }
 .v-comp .chart-box svg { display: block; width: 100%; height: auto; max-width: 100%; }
+.v-comp .learn-chart { min-width: 0 !important; }
 
 .v-comp .learn-stage { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
   gap: 10px; margin: -3px 0 12px; color: var(--label-2); font-size: var(--fs-subhead); }
@@ -513,20 +512,32 @@ body:has(.v-comp .learn-wrap) {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;   /* 图不撑出横向滚动条 */
-  /* 滚动条推到窗口最右：负边距抵掉容器的左右留白 */
-  margin-right: 0;
-  padding-right: 18px;
+  align-content: start;
   scrollbar-width: thin;
   scrollbar-color: rgba(120, 148, 178, 0.32) transparent;
   overscroll-behavior: contain;
   padding-right: 6px;
-  margin-bottom: 14px;
+  padding-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 /* 输入条钉在底部 */
 .v-comp .dock {
+  position: static;
   flex: 0 0 auto;
   margin-top: auto;
+}
+
+@media (max-width: 700px) {
+  .v-comp .learn-actions { flex-basis: 100%; justify-content: flex-start; }
+  .v-comp .learn-top { margin-bottom: 10px; }
+  .v-comp .goal-mini { margin-bottom: 10px; }
+  .v-comp .learn-bubble { overflow-wrap: anywhere; }
+  .v-comp .dock { display: grid; grid-template-columns: repeat(auto-fit, minmax(30px, 1fr)); }
+  .v-comp .dock .input { grid-area: 1 / 1 / 2 / -2; width: 100%; font-size: 16px; }
+  .v-comp .dock .send { grid-area: 1 / -2 / 2 / -1; justify-self: end; }
+  .v-comp .dock-btn.search-toggle { padding-inline: 4px; }
+  .v-comp .dock > :not(.input, .send, [hidden]) { justify-self: center; margin-left: 0; max-width: 100%; }
 }
 
 /* 抽屉展开时不要挤压消息区到不可用 */
@@ -743,12 +754,16 @@ function renderLearn(root) {
   <div class="app v-comp" style="grid-template-columns:1fr;max-width:none">
     <div class="learn-wrap">
       <div class="learn-top">
-        ${avatar(state.name, state.emoji, 34)}
-        <div style="flex:1">
-          <h1 data-learn-course>${esc(courseText())}</h1>
-          <div class="small muted" data-learn-name>${esc(state.name)}${topic.stage ? ' · ' + esc(topic.stage) : ''}</div>
+        <div class="learn-identity">
+          ${avatar(state.name, state.emoji, 34)}
+          <div class="learn-title">
+            <h1 data-learn-course>${esc(courseText())}</h1>
+            <div class="small muted" data-learn-name>${esc(state.name)}${topic.stage ? ' · ' + esc(topic.stage) : ''}</div>
+          </div>
         </div>
-        <button class="btn ghost" data-topic-edit>改所学内容</button>
+        <div class="learn-actions">
+          <button class="btn ghost" data-topic-edit>改所学内容</button>
+        </div>
       </div>
 
       <div class="goal-mini"><b>今天的目标</b> <span data-learn-goal>${esc(goalText())}</span></div>

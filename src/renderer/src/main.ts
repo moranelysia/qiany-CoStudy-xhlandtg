@@ -57,22 +57,27 @@ const VARIANTS: Mount[] = [mountStudio, mountPlugins, mountCompanion, mountHome]
 /** 首页在变体表里的索引 */
 const HOME_INDEX = 3
 
-/** 原型里的提示条依赖 window.__toast，这里补一个最小实现 */
-/**
- * 顶部拖拽带。
- *
- * titleBarStyle: 'hidden' 之后系统只在右上角画按钮，
- * 除此之外整条顶栏都不会拖窗口 —— 必须显式声明一块拖拽区。
- * 这块带子落在 body 的 42px 内边距里，不覆盖任何可点内容。
- */
-function installTitlebarDrag(): void {
-  if (document.querySelector('.titlebar-drag')) return
-  const strip = document.createElement('div')
-  strip.className = 'titlebar-drag'
-  strip.setAttribute('aria-hidden', 'true')
-  document.body.appendChild(strip)
+/** 顶栏随界面换行，伴学区按顶栏的实际高度分配剩余空间。 */
+function installAppHeader(stage: HTMLElement): void {
+  const header = document.createElement('header')
+  header.className = 'app-header'
+  const titlebar = document.createElement('div')
+  titlebar.className = 'app-titlebar'
+  const nav = document.createElement('div')
+  nav.className = 'app-navigation'
+  for (const el of document.querySelectorAll('.home-pill, .proto-picker')) nav.append(el)
+  const intro = document.getElementById('web-badge')
+  if (intro) titlebar.append(intro)
+  header.append(titlebar, nav)
+  stage.before(header)
+  const measure = (): void => {
+    document.documentElement.style.setProperty('--app-header-height', header.offsetHeight + 'px')
+  }
+  measure()
+  new ResizeObserver(measure).observe(header)
 }
 
+/** 原型里的提示条依赖 window.__toast，这里补一个最小实现。 */
 function installToast(): void {
   const host = document.getElementById('toasts')
   if (!host) return
@@ -106,59 +111,9 @@ function installScrollShade(): void {
   ;(window as unknown as Record<string, () => void>).__applyScrollShade = apply
 }
 
-/** 在导航栏右侧插入全屏按钮；状态由主进程广播，F11 也会同步 */
-
-/**
- * 自绘窗口按钮：小窗化 / 最小化 / 退出。
- *
- * 窗口是 frame:false（无边框），系统标题栏不存在，这三个必须自己画。
- * 做成固定在右上角的一小块，而不是挂进导航栏：
- *   学习界面（Companion）根本没有 .nav，挂导航栏的话那两屏就没有关闭按钮。
- * 退出走主进程的 app:close —— destroy 窗口后 quit 整个应用。
- */
-
-/**
- * 首页入口：灵动岛左侧那个独立胶囊。
- *
- * 位置不能写死 —— 岛是 `left:50%` 居中的，而且鼠标悬停时 padding 会变、岛会变宽，
- * 写死坐标一定错位。这里每次都实测岛的矩形，再把胶囊贴到它左边缘外面 8px、垂直居中。
- *
- * 触发点：resize（窗口宽度变了）、ResizeObserver（岛悬停展开/字体加载后变宽）、
- * 以及每次切变体（DOM 重建后要重新摆）。实测在离屏窗口里 rAF 会被节流，
- * 所以另有一条 setTimeout 兜底，别只等 rAF。
- */
+/** 首页入口与其余导航按钮同排，保留独立的选中状态。 */
 function installHomePill(setActive: (i: number) => void): void {
-  const pill = document.querySelector<HTMLElement>('.home-pill')
-  const picker = document.querySelector<HTMLElement>('.proto-picker')
-  if (!pill || !picker) return
-
-  const place = (): void => {
-    const pr = picker.getBoundingClientRect()
-    if (pr.width === 0) return
-    const pw = pill.offsetWidth
-    const ph = pill.offsetHeight
-    const left = Math.max(10, Math.round(pr.left - pw - 8))
-    pill.style.left = left + 'px'
-    pill.style.top = Math.round(pr.top + (pr.height - ph) / 2) + 'px'
-  }
-
-  if (pill.dataset.bound !== '1') {
-    pill.dataset.bound = '1'
-    pill.addEventListener('click', () => setActive(HOME_INDEX))
-  }
-
-  place()
-  requestAnimationFrame(place)
-  window.setTimeout(place, 160)
-  window.addEventListener('resize', place)
-  if (typeof ResizeObserver !== 'undefined') {
-    try {
-      new ResizeObserver(place).observe(picker)
-    } catch {
-      /* 老内核没有就不跟悬停，静置位置仍然正确 */
-    }
-  }
-  ;(window as unknown as Record<string, () => void>).__costudyPlaceHomePill = place
+  document.querySelector('.home-pill')?.addEventListener('click', () => setActive(HOME_INDEX))
 }
 
 /**
@@ -411,6 +366,7 @@ function installVariantPicker(stage: HTMLElement): () => void {
   )
 
   // 岛不再有展开态，原来「点岛外收起」的监听一并去掉
+  if (picker) new ResizeObserver(moveHighlight).observe(picker)
   window.addEventListener('resize', moveHighlight)
 
   /**
@@ -443,7 +399,7 @@ function installVariantPicker(stage: HTMLElement): () => void {
   // 让高亮条在布局完成后就位
   requestAnimationFrame(() => requestAnimationFrame(() => picker?.setAttribute('data-ready', '')))
 
-  // 首页胶囊：贴岛左侧，跟着岛的位置/宽度走
+  // 首页与导航位于同一布局容器。
   installHomePill(setActive)
 
   return () => setActive(start)
@@ -457,7 +413,7 @@ function boot(): void {
   document.body.dataset.backdrop = 'mesh'
 
   installToast()
-  installTitlebarDrag()
+  installAppHeader(stage)
 
   ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = () => void openOverview()
   installSettingsEntry()

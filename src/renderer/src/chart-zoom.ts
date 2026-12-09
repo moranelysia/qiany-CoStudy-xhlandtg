@@ -19,7 +19,7 @@ const STYLE_ID = 'chart-zoom-style'
 const CSS = `
 /* 消息里的图给个"可点"的暗示 */
 .chart-box, .learn-chart, .img-box { position: relative; cursor: zoom-in; }
-.chart-box:hover::after, .learn-chart:hover::after, .img-box:hover::after {
+.learn-chart:hover::after, .img-box:hover::after {
   content: '点击放大';
   position: absolute; right: 8px; top: 8px; z-index: 2;
   padding: 3px 9px; border-radius: 999px;
@@ -41,14 +41,6 @@ const CSS = `
   -webkit-app-region: no-drag;
 }
 .cz-bar, .cz-stage, .cz-btn, .cz-close { -webkit-app-region: no-drag; }
-/* 浮层打开时把灵动岛和「首页」胶囊隐掉：它们的 z-index 是 int 上限（压在浮层之上），
-   留着会像"悬浮在暗色遮罩上的两块亮片"，很脏。 */
-body:has(.cz-overlay) .proto-picker,
-body:has(.cz-overlay) .home-pill,
-body:has(.cz-overlay) .winbar {
-  opacity: 0;
-  pointer-events: none;
-}
 @keyframes cz-in { from { opacity: 0 } to { opacity: 1 } }
 .cz-bar {
   display: flex; align-items: center; gap: 8px;

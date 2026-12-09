@@ -238,6 +238,50 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] PASS local smooth/rough charts, three follow-ups and no model calls')
   }
 
+  async function verifyResponsiveLayout(width: number, height: number, pairedCharts?: boolean): Promise<void> {
+    surface.setContentSize(width, height)
+    await wait('responsive viewport ' + width, () => host('Math.abs(innerWidth-' + width + ') <= 2'))
+    await host('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const issues = await host(`(() => {
+      const errors = []
+      const rect = selector => document.querySelector(selector)?.getBoundingClientRect()
+      const within = box => box && box.left >= -1 && box.right <= innerWidth + 1
+      const header = rect('.app-header')
+      const account = rect('.acc-trigger')
+      const home = rect('.home-pill')
+      const nav = rect('.proto-picker')
+      const title = rect('.learn-identity')
+      const goals = rect('.goal-mini')
+      const dock = rect('.dock')
+      const input = rect('.dock input.input')
+      const send = rect('.dock .send')
+      if (![account, home, nav, title, goals, dock, input, send].every(within)) errors.push('outside viewport')
+      if (!header || !title || header.bottom > title.top + 1) errors.push('app header obscures the title')
+      if (!account || !home || account.bottom > home.top + 1) errors.push('account obscures navigation')
+      if (home && nav && home.right > nav.left + 1 && home.bottom > nav.top + 1 && nav.bottom > home.top + 1) errors.push('navigation overlaps')
+      if (dock && dock.bottom > innerHeight + 1) errors.push('composer is below the viewport')
+      if (input && send && input.right > send.left + 1) errors.push('input overlaps send')
+      const actions = [...document.querySelectorAll('.learn-actions button')].map(el => el.getBoundingClientRect())
+      if (actions.length < 3 || !actions.every(within) || actions.some(box => box.bottom > goals.top + 1)) errors.push('lesson actions overflow')
+      if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('horizontal overflow')
+      if (${pairedCharts !== undefined}) {
+        const charts = [...document.querySelectorAll('.chart-list')].at(-1)?.querySelectorAll('.chart-box')
+        if (charts?.length !== 2) errors.push('comparison charts missing')
+        else {
+          const [left, right] = [...charts].map(el => el.getBoundingClientRect())
+          if (![left, right].every(within) || ((Math.abs(left.top - right.top) < 2) !== ${Boolean(pairedCharts)})) errors.push('incorrect chart arrangement')
+          for (const box of charts) {
+            const tools = box.querySelector('.img-tools').getBoundingClientRect()
+            const figure = box.querySelector('svg').getBoundingClientRect()
+            if (tools.bottom > figure.top + 1) errors.push('chart controls cover diagram')
+          }
+        }
+      }
+      return errors
+    })()`) as string[]
+    check(issues.length === 0, width + '×' + height + ': ' + issues.join(', '))
+  }
+
   try {
     await openChat()
     await host('window.costudy.profileSetEnabled(false)')
@@ -360,6 +404,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await stop()
     console.log('[GENUITEST] PASS diagram fallback, disabled plugin boundary and sandboxed math plot')
     await verifyInclineRetry()
+    await verifyResponsiveLayout(900, 640, false)
+    await verifyResponsiveLayout(1180, 800, true)
+    console.log('[GENUITEST] PASS responsive desktop header, controls and chart comparison')
     console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 
@@ -370,6 +417,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     surface = web
     await web.loadURL(local + '/app.html')
     await openChat()
+    await verifyResponsiveLayout(320, 640)
+    await verifyResponsiveLayout(390, 820)
+    console.log('[GENUITEST] PASS responsive Web header and composer at 320px and 390px')
     await host('window.costudy.settingsSave({baseUrl:' + JSON.stringify(local) + ',model:"mock-genui"})')
     await prompt('二次函数的 a、b、c 分别怎么改变图像？')
     await widget('web curve at 390px', 'document.querySelector("#info")?.textContent.includes("开口向上") && document.documentElement.scrollWidth <= innerWidth')

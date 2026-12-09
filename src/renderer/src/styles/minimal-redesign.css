@@ -12,6 +12,70 @@ body {
   background: transparent;
 }
 
+:root {
+  --app-header-height: 0px;
+  --app-inline-gutter: clamp(12px, 1.5vw, 24px);
+  --app-titlebar-height: 54px;
+  --app-content-height: calc(100dvh - var(--app-header-height));
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  padding-bottom: 6px;
+  background: #f5f4f0;
+}
+
+.app-titlebar {
+  min-height: var(--app-titlebar-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline-start: var(--app-inline-gutter);
+}
+
+html:not([data-platform="web"]) .app-titlebar { -webkit-app-region: drag; }
+html[data-platform="web"] .app-titlebar { padding-inline-end: var(--app-inline-gutter); }
+
+.app-titlebar .wincontrols {
+  position: static;
+  flex: none;
+  height: var(--app-titlebar-height);
+}
+
+.app-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  padding: 2px var(--app-inline-gutter) 0;
+}
+
+.app-header #web-badge {
+  position: static;
+  min-width: 0;
+  max-width: 50%;
+  margin-left: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#stage, :is(#stage, .page-ghost) .app {
+  min-height: var(--app-content-height);
+}
+
+:is(#stage, .page-ghost) :is(.v-home, .v-plugins).app {
+  padding-top: clamp(12px, 1.6vw, 24px);
+}
+
+:is(#stage, .page-ghost) .v-studio :is(.rail, .preview) {
+  top: calc(var(--app-header-height) + 12px);
+}
+
 /* 顶部透明栏与滚动细边 */
 :is(#stage, .page-ghost) .nav {
   background: transparent;
@@ -32,8 +96,13 @@ body {
   transition: none !important;
 }
 .proto-picker {
-  top: calc(var(--titlebar-overlay, 42px) + 8px);
+  position: relative;
+  top: auto;
   bottom: auto;
+  left: auto;
+  transform: none;
+  z-index: auto;
+  max-width: 100%;
   padding: 4px;
   border-radius: 999px;
   font-size: 14.5px;
@@ -49,6 +118,7 @@ body {
   color: #6b6361;
   font-weight: 500;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .proto-picker-item:hover {
   color: #1c1917;
@@ -81,6 +151,9 @@ body {
   font-weight: 600;
   color: #8e6a72;
   letter-spacing: 0.01em;
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .proto-picker-status-sub {
   max-width: 0;
@@ -98,10 +171,7 @@ body {
 }
 
 .home-pill {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 2147483646;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -141,6 +211,16 @@ body {
     font-size: 12.5px;
     padding: 0 11px;
   }
+}
+
+@media (max-width: 600px) {
+  :root { --app-titlebar-height: 44px; }
+  .app-navigation { gap: 4px 6px; }
+  .home-pill { height: 36px; padding-inline: 9px; }
+  .proto-picker { font-size: 13px; }
+  .proto-picker-item { padding-inline: clamp(6px, 2vw, 10px); }
+  .proto-picker-status, .proto-picker-divider { display: none; }
+  .app-titlebar .wincontrols-btn { width: 40px; }
 }
 
 /* 通用 DOM 滑条与进度条（干净极简，无拟物冰块） */
@@ -342,13 +422,13 @@ body:has(#stage .v-studio.studio-editor) {
 :is(#stage, .page-ghost) .v-studio.studio-editor {
   max-width: none;
   width: 100%;
-  min-height: calc(100vh - var(--titlebar-overlay, 42px));
+  min-height: var(--app-content-height);
   background: #f5f4f0;
   grid-template-columns: minmax(0, 1fr);
   column-gap: 0;
   row-gap: 0;
   align-items: start;
-  padding: 36px clamp(24px, 2.5vw, 44px) 24px;
+  padding: clamp(12px, 1.6vw, 24px) clamp(24px, 2.5vw, 44px) 24px;
 }
 
 /* 顶部主标题已按需求移除，顶部留出悬浮导航胶囊高度避免重叠 */
@@ -1347,39 +1427,6 @@ kbd,
   -webkit-app-region: no-drag;
 }
 
-/* 顶部 12px 拖拽条：保证任何界面都能挪窗口，且不覆盖可点内容 */
-.drag-strip {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  z-index: 2147483647;
-  -webkit-app-region: drag;
-}
-
-body {
-  padding-top: var(--titlebar-overlay);
-  -webkit-app-region: no-drag;
-}
-
-/* 顶栏右侧给按钮留空 */
-.nav-inner {
-  padding-right: var(--titlebar-buttons);
-}
-
-/* 顶部 42px 是系统拖拽区：放一个透明层，避免内容伸进去 */
-.titlebar-drag {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: var(--titlebar-buttons, 150px);
-  height: var(--titlebar-overlay, 42px);
-  z-index: 2147483646;
-  -webkit-app-region: drag;
-}
-
-
 /* ==========================================================
    禁止选中非输入区文字
    ----------------------------------------------------------
@@ -1536,21 +1583,20 @@ option,
    全局左上角登录入口与账号/配置浮层（全四大模块常驻）
    ========================================================== */
 .acc-trigger {
-  position: fixed;
-  top: 14px;
-  left: 24px;
-  z-index: 2147483647;
+  order: -1;
+  min-width: 0;
+  max-width: min(50%, 280px);
   display: inline-flex;
   align-items: center;
-  gap: 13px;
-  height: 56px;
-  padding: 0 24px 0 10px;
+  gap: clamp(6px, 1vw, 12px);
+  height: calc(var(--app-titlebar-height) - 6px);
+  padding: 0 clamp(8px, 1.4vw, 20px) 0 7px;
   border: 1px solid #e8e5df;
   border-radius: 999px;
   background: #ffffff;
   color: #1c1917;
   font-family: "Noto Sans SC", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  font-size: 20px;
+  font-size: clamp(13px, 1.55vw, 19px);
   font-weight: 700;
   line-height: 1;
   box-shadow: 0 3px 10px -2px rgba(28, 25, 23, 0.07), 0 1px 3px rgba(28, 25, 23, 0.04);
@@ -1568,8 +1614,8 @@ option,
   background: #ffffff;
 }
 .acc-avatar {
-  width: 38px;
-  height: 38px;
+  width: calc(var(--app-titlebar-height) - 18px);
+  height: calc(var(--app-titlebar-height) - 18px);
   border-radius: 999px;
   display: grid;
   place-items: center;
@@ -1588,6 +1634,7 @@ option,
   color: #8c6244;
 }
 .acc-trigger-label {
+  min-width: 0;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1620,10 +1667,12 @@ option,
 
 .acc-panel {
   position: fixed;
-  top: 78px;
-  left: 24px;
+  top: var(--app-titlebar-height);
+  left: var(--app-inline-gutter);
   width: 360px;
-  max-width: calc(100vw - 36px);
+  max-width: calc(100vw - 2 * var(--app-inline-gutter));
+  max-height: calc(100dvh - var(--app-titlebar-height) - 12px);
+  overflow-y: auto;
   padding: 18px;
   border-radius: 16px;
   background: #ffffff;

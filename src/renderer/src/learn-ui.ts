@@ -462,12 +462,14 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
   }
 
   // 图表：凭 id 向主进程取 SVG 再塞进来（消息里只有标记，图不在正文里）
+  const figures = document.createElement('div')
+  figures.className = 'chart-list'
+  if (chartIds.length) wrap.appendChild(figures)
   for (const id of chartIds) {
     const box = document.createElement('div')
     box.className = 'chart-box'
-    box.style.cssText = 'margin-top:8px;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.72)'
     box.textContent = '画图中…'
-    wrap.appendChild(box)
+    figures.appendChild(box)
     void (async () => {
       const svg = await window.costudy?.chartsGet?.(id)
       // 空串/半截内容也算没取到，否则界面上就是空白小方块（用户只会说"图又加载不出来了"）
@@ -499,7 +501,7 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
       box.textContent = ''
       // 这一行被误删过一次：没有它，卡片里就只剩工具条，图是空白（25 个卡片 0 个 svg）
       box.innerHTML = svg
-      box.appendChild(saveTools('chart', id))
+      box.prepend(saveTools('chart', id))
       // 「调参数」：光学/受力/电磁可调，拖滑杆就重画
       void attachParamPanel(box, id)
     })()
@@ -723,7 +725,7 @@ async function doClearMessages(btn: HTMLButtonElement): Promise<void> {
 }
 
 function ensureClearButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-top')
+  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
   if (!top || top.querySelector('[data-clear-thread]')) return
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -752,7 +754,7 @@ function ensureClearButton(): void {
 }
 
 function ensureLearnSettingsButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-top')
+  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
   if (!top || top.querySelector('[data-learn-model]')) return
   const button = document.createElement('button')
   button.type = 'button'
@@ -772,7 +774,7 @@ function ensureLearnSettingsButton(): void {
 function ensureReportButton(): void {
   // 浏览器体验版没有 learnReportOpen（报告要读主进程的会话状态），不挂一个点不动的按钮
   if (!window.costudy?.learnReportOpen) return
-  const top = document.querySelector<HTMLElement>('.v-comp .learn-top')
+  const top = document.querySelector<HTMLElement>('.v-comp .learn-actions')
   if (!top || top.querySelector('[data-learn-report]')) return
   const btn = document.createElement('button')
   btn.type = 'button'

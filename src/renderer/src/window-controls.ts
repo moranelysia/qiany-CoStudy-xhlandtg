@@ -10,9 +10,7 @@
  *   不是 window.close()。用户点"关闭"要的是整个程序退出，主进程那边是
  *   destroy + quit（见 src/main/index.ts 的 app:close 注释）。
  *
- * 【位置为什么是 46px × 3】
- *   squircle.css 里 .titlebar-drag 的右边界是 --titlebar-buttons: 138px，
- *   正好给这三个按钮留的；改按钮宽度就要同步改那个变量，否则拖拽区会盖住按钮。
+ * 窗口按钮与账号入口排列在同一标题行。按钮区域排除在原生拖拽区之外。
  */
 interface WinApi {
   minimize: () => void
@@ -63,7 +61,7 @@ export function installWindowControls(): void {
     '<button type="button" class="wincontrols-btn is-close" data-win="close" title="退出" aria-label="退出">' +
     ICON_CLOSE +
     '</button>'
-  document.body.appendChild(host)
+  ;(document.querySelector('.app-titlebar') ?? document.body).appendChild(host)
 
   const maxBtn = host.querySelector<HTMLButtonElement>('[data-win="max"]')
   const paintMax = (on: boolean): void => {

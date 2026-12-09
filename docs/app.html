@@ -89,9 +89,8 @@
         #stage .app.studio-editor {
           grid-template-columns: minmax(0, 1fr);
           gap: 16px;
-          padding: 66px 14px 28px;
+          padding-inline: 14px;
         }
-        #stage .app.v-plugins { padding: 86px 14px 20px; }
         #stage .studio-editor > * { min-width: 0; }
         #stage .studio-editor > .hero { padding: 2px 0 6px; }
         #stage .studio-editor > .hero::before { display: none; }
@@ -108,48 +107,8 @@
       }
 
       @media (max-width: 600px) {
-        body .proto-picker { top: 8px; width: max-content; }
-        .proto-picker .proto-picker-item { white-space: nowrap; padding-inline: 9px; }
-        .proto-picker .proto-picker-status,
-        .proto-picker .proto-picker-divider { display: none; }
-        #web-badge { top: 51px; right: 12px; bottom: auto; left: auto; }
-
-        #stage .app.v-comp:has(.learn-wrap) {
-          height: 100dvh;
-          padding: 88px 12px 12px;
-        }
-        #stage .v-comp .learn-top {
-          flex-wrap: wrap;
-          gap: 6px 8px;
-          padding-right: 0;
-          margin-bottom: 10px;
-        }
-        #stage .v-comp .learn-top > div:nth-child(2) {
-          flex: 1 0 calc(100% - 56px) !important;
-          min-width: 0;
-        }
-        #stage .v-comp .learn-top h1 { overflow-wrap: anywhere; }
-        #stage .v-comp .learn-top button { white-space: nowrap; }
         #stage .v-comp .learn-bubble { overflow-wrap: anywhere; }
         #stage .v-comp .learn-thread { padding-bottom: 16px; margin-bottom: 8px; }
-        #stage .v-comp .dock {
-          display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-          justify-items: center;
-          bottom: 0;
-        }
-        #stage .v-comp .dock > :not(.input, .send) {
-          grid-row: 2;
-          max-width: 100%;
-          margin-left: 0;
-        }
-        #stage .v-comp .dock .input {
-          grid-area: 1 / 1 / 2 / -2;
-          width: 100%;
-          min-width: 0;
-          font-size: 16px;
-        }
-        #stage .v-comp .dock .send { grid-area: 1 / -2 / 2 / -1; }
         #stage .v-comp .math-pad {
           bottom: 104px;
           right: 12px;
@@ -160,7 +119,7 @@
         #stage .v-comp .mp-key { min-width: 0; padding-inline: 2px; }
       }
     </style>
-    <link rel="stylesheet" id="boot-css" href="./assets/index-DjiVnI-z.css" />
+    <link rel="stylesheet" id="boot-css" href="./assets/index-XBkNQc1-.css" />
   </head>
   <body>
     <div id="stage"></div>
@@ -196,10 +155,10 @@
     <script>
       (function () {
         var fallback = {
-          entry: 'assets/index-C4pvBqXs.js',
-          css: 'assets/index-DjiVnI-z.css',
+          entry: 'assets/index-B9N_I-LM.js',
+          css: 'assets/index-XBkNQc1-.css',
           bridge: 'bridge.js',
-          v: '20261209-v1.0.20'
+          v: '20261209-v1.0.21'
         }
         function asset(path, v) {
           return './' + path + '?v=' + encodeURIComponent(v)
