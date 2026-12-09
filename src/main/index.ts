@@ -2888,6 +2888,34 @@ if (isCardViewTest) {
 
           // 编辑器：改一行字 → 保存 → 从仓库读回来确认落盘
           out.editorMounted = await run("!!document.querySelector('.card-editor')")
+          const editable = ['personality', 'opening']
+          const scrolled: string[] = []
+          win.webContents.debugger.attach('1.3')
+          try {
+            for (const field of editable) {
+              const point = (await run(`(() => {
+                const input = document.querySelector('.card-editor [data-ce="${field}"]')
+                if (!input) return null
+                input.value = Array.from({ length: 15 }, (_, index) => '角色内容 ' + index).join(String.fromCharCode(10))
+                input.dispatchEvent(new Event('input', { bubbles: true }))
+                input.scrollIntoView({ block: 'center', behavior: 'instant' })
+                input.blur()
+                input.scrollTop = 0
+                const rect = input.getBoundingClientRect()
+                return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }
+              })()`)) as { x: number; y: number } | null
+              if (!point) continue
+              await new Promise((r) => setTimeout(r, 150))
+              await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+                type: 'mouseWheel', ...point, deltaY: 190, deltaX: 0,
+              })
+              await new Promise((r) => setTimeout(r, 150))
+              if (await run(`document.querySelector('.card-editor [data-ce="${field}"]').scrollTop > 0`)) scrolled.push(field)
+            }
+          } finally {
+            win.webContents.debugger.detach()
+          }
+          out.editorScrolled = scrolled
           await run(`(() => {
             const ta = document.querySelector('.card-editor [data-ce="personality"]')
             if (!ta) return false
@@ -2986,6 +3014,7 @@ if (isCardViewTest) {
             rail.some((r) => r.on === true) &&
             after.island === 'UITEST-乙' &&
             after.nameInput === 'UITEST-乙' &&
+            scrolled.length === editable.length &&
             out.savedPersonality === 'UITEST 写入的性格' &&
             (out.overview as { open: boolean; chars: number; hasWeak: boolean }).open &&
             (out.overview as { chars: number }).chars > 80 &&
@@ -3714,15 +3743,7 @@ if (isCardViewTest) {
       }, 2600)
     }
 
-    /* ---------- 顶栏图层自检：保障条 vs 灵动岛 ----------
-     * 起因：灵动岛后面压着一条奶油黄胶囊，点过岛之后出现（用户截图）。
-     * 根因是 .health-banner（保障条）和 .proto-picker（灵动岛）都是
-     * `position: fixed; left: 50%; transform: translateX(-50%)` 的顶部居中浮层，
-     * 保障条 top:52px 正好落在岛身上，又被岛挡住大半 —— 只剩左端橙点与右端按钮露出来。
-     *
-     * 这个自检把保障条强制点亮（不依赖网络探活），量两块的矩形并截图，
-     * 一旦再次重叠就 FAIL，避免下一个人再靠肉眼猜。
-     */
+    /* 验证服务提示出现时保持顶栏高度，且胶囊之间有足够空间。 */
     if (isLayerTest) {
       setTimeout(async () => {
         const run = (js: string): Promise<unknown> => win.webContents.executeJavaScript(js)
@@ -3730,7 +3751,11 @@ if (isCardViewTest) {
           const m = (await run(`(() => {
             const b = document.querySelector('.health-banner')
             const p = document.querySelector('.proto-picker')
-            if (!b || !p) return { error: '.health-banner 或 .proto-picker 不存在' }
+            const header = document.querySelector('.app-header')
+            const controls = document.querySelector('.wincontrols')
+            if (!b || !p || !header || !controls) return { error: '顶栏未挂载' }
+            b.removeAttribute('data-show')
+            const collapsedHeight = header.offsetHeight
             b.setAttribute('data-show', '')
             b.setAttribute('data-kind', 'health')
             const t = b.querySelector('.health-text')
@@ -3742,6 +3767,9 @@ if (isCardViewTest) {
             return {
               banner: { x: Math.round(rb.x), y: Math.round(rb.y), w: Math.round(rb.width), h: Math.round(rb.height) },
               picker: { x: Math.round(rp.x), y: Math.round(rp.y), w: Math.round(rp.width), h: Math.round(rp.height) },
+              layoutStable: collapsedHeight === header.offsetHeight
+                && rb.right <= controls.getBoundingClientRect().left + 1
+                && getComputedStyle(header).backgroundColor === 'rgba(0, 0, 0, 0)',
               bannerBg: getComputedStyle(b).backgroundColor,
               dotBg: dot ? getComputedStyle(dot).backgroundColor : null,
               btnBg: btn ? getComputedStyle(btn).backgroundColor : null,
@@ -3767,12 +3795,11 @@ if (isCardViewTest) {
           const b = m.picker
           // 只要一块压在另一块上就算重叠（矩形相交即可，不要求完全包含）
           const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-          const gap = b.y + b.h - a.y
           console.log('[LAYERTEST] banner = ' + JSON.stringify(a))
           console.log('[LAYERTEST] picker = ' + JSON.stringify(b))
           console.log('[LAYERTEST] bannerBg = ' + String(m.bannerBg) + ', dotBg = ' + String(m.dotBg) + ', display = ' + String(m.display))
           console.log('[LAYERTEST] zIndex banner/picker = ' + String(m.zBanner) + ' / ' + String(m.zPicker))
-          console.log('[LAYERTEST] overlap = ' + overlap + ', picker bottom - banner top = ' + gap + 'px')
+          console.log('[LAYERTEST] overlap = ' + overlap + ', header remains compact = ' + m.layoutStable)
 
           // 截一张顶部 240px，留给人眼确认（PNG 落在临时目录，不进仓库）
           const png = join(app.getPath('temp'), 'costudy-layertest.png')
@@ -3783,8 +3810,9 @@ if (isCardViewTest) {
           } catch (e) {
             console.log('[LAYERTEST] screenshot failed: ' + String(e))
           }
-          console.log('[LAYERTEST] result: ' + (overlap ? 'FAIL（保障条压在灵动岛上）' : 'PASS（两块分开了）'))
-          app.exit(overlap ? 2 : 0)
+          const ok = !overlap && m.layoutStable === true
+          console.log('[LAYERTEST] result: ' + (ok ? 'PASS' : 'FAIL'))
+          app.exit(ok ? 0 : 2)
         } catch (err) {
           console.log('[LAYERTEST] FAIL ' + String(err))
           app.exit(1)

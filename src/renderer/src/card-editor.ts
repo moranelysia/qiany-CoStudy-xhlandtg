@@ -65,9 +65,11 @@ function ensureStyle(): void {
 .ce-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
 .ce-row { display: block; }
 .ce-row > span { display: block; font-size: 12px; color: var(--label-2); margin-bottom: 4px; }
-/* 输入框不再有自己的滚动条：高度由内容撑开，超长时收成固定高度 + 展开按钮 */
+/* 内容超出折叠高度时，可以直接在框内滚动，也可以展开。 */
 .ce-row textarea {
-  width: 100%; min-height: 54px; resize: none; overflow: hidden; box-sizing: border-box;
+  --ce-collapsed-lines: 5;
+  width: 100%; min-height: 54px; resize: none; overflow-y: auto; box-sizing: border-box;
+  scrollbar-width: thin;
   padding: 8px 10px; border-radius: 14px; font: inherit; font-size: 13px; line-height: 1.5;
   color: inherit; border: 0; background: rgba(255,255,255,.55);
   box-shadow: 0 1px 2px rgba(92,118,152,.10);
@@ -99,30 +101,29 @@ function field(label: string, key: keyof CardDetailLike, value: string, hint?: s
     <span>${label}${hint ? ' · ' + hint : ''}</span>
     <div class="ce-box">
       <textarea data-ce="${key}" aria-label="${label}" rows="2">${safe}</textarea>
-      <button type="button" class="ce-expand" data-ce-expand hidden>展开</button>
+      <button type="button" class="ce-expand" data-ce-expand aria-expanded="false" hidden>展开</button>
     </div>
   </div>`
 }
 
-/**
- * 让 textarea 跟着内容长高，而不是自己出滚动条。
- *
- * 收起时最高 5 行；内容超过才显示「展开」，展开后铺全高、按钮变「收起」。
- * overflow 在 CSS 里已经设成 hidden，所以任何状态下都不会出现内部滚动条。
- */
-const CE_COLLAPSED_LINES = 5
-
 function autoSizeTextarea(el: HTMLTextAreaElement): void {
   const expanded = el.dataset.ceExpanded === '1'
-  el.style.height = 'auto'
-  const full = el.scrollHeight
-  const line = parseFloat(getComputedStyle(el).lineHeight) || 20
-  const cap = Math.round(line * CE_COLLAPSED_LINES)
+  const scrollTop = el.scrollTop
+  const style = getComputedStyle(el)
+  const line = parseFloat(style.lineHeight) || 20
+  const lines = Number(style.getPropertyValue('--ce-collapsed-lines')) || 5
+  const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+  const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+  const cap = Math.ceil(line * lines + padding + border)
+  el.style.height = '0px'
+  const full = el.scrollHeight + border
   el.style.height = (expanded ? full : Math.min(full, cap)) + 'px'
+  el.scrollTop = scrollTop
   const btn = el.parentElement?.querySelector<HTMLElement>('[data-ce-expand]')
   if (!btn) return
-  const overflows = full > cap + 2
+  const overflows = el.scrollHeight > el.clientHeight + 1
   btn.hidden = !overflows && !expanded
+  btn.setAttribute('aria-expanded', String(expanded))
   btn.textContent = expanded ? '收起' : '展开'
 }
 
@@ -243,10 +244,18 @@ export async function mountCardEditor(): Promise<boolean> {
       autoSizeTextarea(el)
     })
   })
-  // 字体加载完行高会变，量出来的高度会偏；等一帧再补一次
-  window.requestAnimationFrame(() => {
+  // 窗口变窄时重新计算换行后的高度。仅观察宽度变化，避免高度调整触发连锁重排。
+  let editorWidth = 0
+  const observer = new ResizeObserver(([entry]) => {
+    if (!section.isConnected) {
+      observer.disconnect()
+      return
+    }
+    if (entry.contentRect.width === editorWidth) return
+    editorWidth = entry.contentRect.width
     section.querySelectorAll<HTMLTextAreaElement>('textarea[data-ce]').forEach(autoSizeTextarea)
   })
+  observer.observe(section)
 
   const advBox = section.querySelector<HTMLElement>('[data-ce-adv]')
   const advToggle = section.querySelector<HTMLButtonElement>('[data-ce-adv-toggle]')

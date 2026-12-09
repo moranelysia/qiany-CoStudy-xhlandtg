@@ -248,6 +248,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const errors = []
       const rect = selector => document.querySelector(selector)?.getBoundingClientRect()
       const within = box => box && box.left >= -1 && box.right <= innerWidth + 1
+      const overlaps = (a, b) => a && b && a.left < b.right - 1 && b.left < a.right - 1
+        && a.top < b.bottom - 1 && b.top < a.bottom - 1
       const header = rect('.app-header')
       const account = rect('.acc-trigger')
       const home = rect('.home-pill')
@@ -259,8 +261,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const send = rect('.dock .send')
       if (![account, home, nav, title, goals, dock, input, send].every(within)) errors.push('outside viewport')
       if (!header || !title || header.bottom > title.top + 1) errors.push('app header obscures the title')
-      if (!account || !home || account.bottom > home.top + 1) errors.push('account obscures navigation')
-      if (home && nav && home.right > nav.left + 1 && home.bottom > nav.top + 1 && nav.bottom > home.top + 1) errors.push('navigation overlaps')
+      if (overlaps(account, home) || overlaps(account, nav)) errors.push('account obscures navigation')
+      if (overlaps(home, nav)) errors.push('navigation overlaps')
       if (dock && dock.bottom > innerHeight + 1) errors.push('composer bottom ' + dock.bottom + ' exceeds viewport height ' + innerHeight)
       if (input && send && input.right > send.left + 1) errors.push('input overlaps send')
       const actions = [...document.querySelectorAll('.learn-actions button')].map(el => el.getBoundingClientRect())

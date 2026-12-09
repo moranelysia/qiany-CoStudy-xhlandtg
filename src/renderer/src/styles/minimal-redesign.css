@@ -23,21 +23,31 @@ body {
   position: sticky;
   top: 0;
   z-index: 80;
-  padding-bottom: 6px;
-  background: #f5f4f0;
+  padding-bottom: 2px;
 }
 
 .app-titlebar {
   min-height: var(--app-titlebar-height);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "account navigation status";
+  grid-template-rows: minmax(var(--app-titlebar-height), auto);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  column-gap: 8px;
   padding-inline-start: var(--app-inline-gutter);
 }
 
 html:not([data-platform="web"]) .app-titlebar { -webkit-app-region: drag; }
 html[data-platform="web"] .app-titlebar { padding-inline-end: var(--app-inline-gutter); }
+
+.app-titlebar-status {
+  grid-area: status;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 
 .app-titlebar .wincontrols {
   position: static;
@@ -46,18 +56,28 @@ html[data-platform="web"] .app-titlebar { padding-inline-end: var(--app-inline-g
 }
 
 .app-navigation {
+  grid-area: navigation;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px 8px;
-  padding: 2px var(--app-inline-gutter) 0;
+  min-width: 0;
+}
+
+@media (max-width: 1040px) {
+  .app-titlebar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "account status" "navigation navigation";
+    row-gap: 2px;
+  }
+  .app-navigation { padding-inline-end: var(--app-inline-gutter); }
 }
 
 .app-header #web-badge {
   position: static;
   min-width: 0;
-  max-width: 50%;
+  max-width: 100%;
   margin-left: auto;
   white-space: nowrap;
   overflow: hidden;
@@ -216,6 +236,7 @@ html[data-platform="web"] .app-titlebar { padding-inline-end: var(--app-inline-g
 @media (max-width: 600px) {
   :root { --app-titlebar-height: 44px; }
   .app-navigation { gap: 4px 6px; }
+  .app-titlebar .acc-trigger { max-width: 45vw; }
   .home-pill { height: 36px; padding-inline: 9px; }
   .proto-picker { font-size: 13px; }
   .proto-picker-item { padding-inline: clamp(6px, 2vw, 10px); }
@@ -843,7 +864,7 @@ body:has(#stage .v-studio.studio-editor) {
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .ce-grid:not(.ce-adv-grid) > .ce-row:nth-child(4) textarea {
   min-height: 46px;
-  height: 46px !important;
+  --ce-collapsed-lines: 1;
   padding-top: 9px;
   padding-bottom: 9px;
 }
@@ -1583,9 +1604,10 @@ option,
    全局左上角登录入口与账号/配置浮层（全四大模块常驻）
    ========================================================== */
 .acc-trigger {
-  order: -1;
+  grid-area: account;
+  justify-self: start;
   min-width: 0;
-  max-width: min(50%, 280px);
+  max-width: min(100%, 240px);
   display: inline-flex;
   align-items: center;
   gap: clamp(6px, 1vw, 12px);

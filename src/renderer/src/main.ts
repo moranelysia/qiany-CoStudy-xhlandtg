@@ -66,9 +66,12 @@ function installAppHeader(stage: HTMLElement): void {
   const nav = document.createElement('div')
   nav.className = 'app-navigation'
   for (const el of document.querySelectorAll('.home-pill, .proto-picker')) nav.append(el)
+  const status = document.createElement('div')
+  status.className = 'app-titlebar-status'
   const intro = document.getElementById('web-badge')
-  if (intro) titlebar.append(intro)
-  header.append(titlebar, nav)
+  if (intro) status.append(intro)
+  titlebar.append(nav, status)
+  header.append(titlebar)
   stage.before(header)
   const measure = (): void => {
     document.documentElement.style.setProperty('--app-header-height', header.offsetHeight + 'px')

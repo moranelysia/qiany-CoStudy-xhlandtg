@@ -25,8 +25,7 @@ const HIDE_AFTER_MS = 10_000
 const CSS = `
 .health-banner {
   display: none; align-items: center; gap: 10px;
-  width: fit-content; max-width: min(760px, calc(100% - 24px));
-  margin: 6px auto 0;
+  flex: 0 1 auto; min-width: 0; max-width: 100%;
   padding: 7px 14px; border-radius: 999px;
   font-size: 12px; line-height: 1.4;
   color: #8a5a00; background: rgba(255, 244, 224, 0.94);
@@ -85,7 +84,10 @@ function setBanner(kind: 'health' | 'queue', text: string, action: string): void
   banner.setAttribute('data-show', '')
   banner.setAttribute('data-kind', kind)
   const label = banner.querySelector<HTMLElement>('.health-text')
-  if (label) label.textContent = text
+  if (label) {
+    label.textContent = text
+    label.title = text
+  }
   const btn = banner.querySelector<HTMLButtonElement>('[data-health-action]')
   if (btn) btn.textContent = action
   /* 两类提示一视同仁：10 秒后自己收起来。
@@ -208,7 +210,7 @@ export function installHealthBanner(): void {
   banner = document.createElement('div')
   banner.className = 'health-banner'
   banner.innerHTML =
-    '<span class="health-dot"></span><span class="health-text"></span>' +
+    '<span class="health-dot" aria-hidden="true"></span><span class="health-text" role="status"></span>' +
     '<button class="health-btn" data-health-action>重试</button>'
   banner.querySelector('[data-health-action]')?.addEventListener('click', () => {
     const kind = banner?.getAttribute('data-kind')
@@ -220,7 +222,7 @@ export function installHealthBanner(): void {
     muted.clear()
     void refresh()
   })
-  ;(document.querySelector('.app-header') ?? document.body).appendChild(banner)
+  ;(document.querySelector('.app-titlebar-status') ?? document.body).prepend(banner)
   window.setTimeout(() => void refresh(), 2500)
   timer = window.setInterval(() => void refresh(), 60_000)
   window.addEventListener('beforeunload', () => window.clearInterval(timer), { once: true })

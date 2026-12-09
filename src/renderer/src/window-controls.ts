@@ -61,7 +61,7 @@ export function installWindowControls(): void {
     '<button type="button" class="wincontrols-btn is-close" data-win="close" title="退出" aria-label="退出">' +
     ICON_CLOSE +
     '</button>'
-  ;(document.querySelector('.app-titlebar') ?? document.body).appendChild(host)
+  ;(document.querySelector('.app-titlebar-status') ?? document.body).appendChild(host)
 
   const maxBtn = host.querySelector<HTMLButtonElement>('[data-win="max"]')
   const paintMax = (on: boolean): void => {
