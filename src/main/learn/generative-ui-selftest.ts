@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, type WebFrameMain } from 'electron'
 import { functionFixture, genUiFixtureFor } from './generative-ui-fixtures'
+import type { StudyPlan } from '../../shared/study-plan'
 import { appendMessage, loadMessages } from './session-store'
 
 const fence = '\x60\x60\x60'
@@ -542,6 +543,53 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] PASS browser API repair and full quiz count, submission and explanations on desktop and Web')
     console.log('[GENUITEST] PASS continuous web Markdown, same message and interrupted stream')
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
+
+    surface = win
+    const now = new Date().toISOString()
+    const studyPlan: StudyPlan = {
+      id: 'plan-fixture-rail', title: '二次函数学习计划', course: '数学', stage: '高中', pace: 'standard',
+      sourceFiles: [], createdAt: now, updatedAt: now, activeStageIndex: 0,
+      stages: [{
+        id: 'stage-fixture', index: 0, title: '观察开口方向', goal: '理解系数 a 对图像的影响',
+        estimatedMinutes: 5, sourceRefs: [], chunkIds: [], status: 'active',
+        keyPoints: [{ id: 'point-fixture', name: '区分正负系数', done: true, mastery: 100 }],
+      }],
+    }
+    const updateStudyPlan = (plan: StudyPlan | null): string =>
+      'window.dispatchEvent(new CustomEvent("costudy:plan-changed", {detail:' + JSON.stringify(plan) + '}))'
+    const railVisible = 'document.querySelector(".sp-rail")?.getBoundingClientRect().width > 0'
+    const expandVisible = 'document.querySelector("[data-toggle-sp-rail]")?.getBoundingClientRect().width > 0'
+    win.setContentSize(1180, 800)
+    await wait('study plan wide viewport', () => host('innerWidth === 1180'))
+    await host(updateStudyPlan(studyPlan))
+    await wait('study plan sidebar mounted', () => host(railVisible))
+    await host('document.querySelector(".sp-rail [data-sp-collapse]").click()')
+    await wait('standalone expand control after collapse', () => host('!(' + railVisible + ') && ' + expandVisible))
+    check(await host(`(() => {
+      const button = document.querySelector('[data-toggle-sp-rail]')
+      const rect = button.getBoundingClientRect()
+      return button.textContent === '展开学习计划' && button === document.activeElement
+        && button.getAttribute('aria-controls') === document.querySelector('.sp-rail').id
+        && !button.closest('[data-drawer], .learn-top')
+        && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button
+    })()`), 'Study plan expand control is not visible or reachable independently of the drawer')
+    await host(updateStudyPlan({ ...studyPlan, updatedAt: new Date().toISOString() }))
+    check(await host('!(' + railVisible + ') && ' + expandVisible), 'Updating the same plan reopened the collapsed sidebar')
+    win.setContentSize(900, 720)
+    await wait('study plan narrow viewport', () => host('innerWidth === 900'))
+    check(await host('!(' + expandVisible + ')'), 'Desktop restore control shown in narrow layout')
+    await host('document.querySelector("[data-toggle-drawer][aria-expanded=false]")?.click()')
+    await wait('narrow learning drawer still displays the plan',
+      () => host('!!document.querySelector("[data-drawer]:not(.hidden) [data-study-plan-active] [data-sp-kp]:checked")'))
+    await host('document.querySelector("[data-drawer] [data-close]").click()')
+    win.setContentSize(1180, 800)
+    await wait('expand control returns after widening', () => host(expandVisible))
+    await host('document.querySelector("[data-toggle-sp-rail]").click()')
+    await wait('study plan restored with original progress',
+      () => host(railVisible + ' && !!document.querySelector(".sp-rail [data-sp-kp]:checked") && !document.querySelector("[data-toggle-sp-rail]")'))
+    await host(updateStudyPlan(null))
+    console.log('[GENUITEST] PASS study plan collapse and restore, progress preservation, responsive drawer')
+
   } finally {
     if (web && !web.isDestroyed()) web.destroy()
     server.close()

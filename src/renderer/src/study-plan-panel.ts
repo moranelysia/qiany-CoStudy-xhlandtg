@@ -8,8 +8,18 @@ import { openStudyPlanDialog } from './study-plan-dialog'
 
 const STYLE_ID = 'study-plan-panel-style'
 
+const RAIL_ID = 'study-plan-rail'
+
 const CSS = `
+.sp-rail-restore {
+  display: none;
+  align-self: flex-end;
+  flex: none;
+  margin: 0 0 10px;
+  -webkit-app-region: no-drag;
+}
 @media (min-width: 1000px) {
+  .v-comp .sp-rail-restore { display: inline-block; }
   #stage .app.v-comp.sp-rail-open:has(.learn-wrap) {
     flex-direction: row !important;
     align-items: stretch !important;
@@ -29,9 +39,6 @@ const CSS = `
   }
 }
 
-@media (max-width: 999px) {
-  .v-comp [data-toggle-sp-rail] { display: none; }
-}
 .v-comp [data-learn-plan] [data-sp-collapse] { display: none; }
 
 .sp-rail {
@@ -647,8 +654,10 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
   )
   container.querySelectorAll('[data-sp-collapse]').forEach((b) =>
     b.addEventListener('click', () => {
+      const comp = container.closest('.v-comp')
       railCollapsed = true
       paintAll()
+      comp?.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')?.focus()
     }),
   )
   if (!plan) return
@@ -664,11 +673,7 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
           pointId,
           done: chk.checked,
         })
-        if (updated) {
-          cachedPlan = updated
-          window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: updated }))
-          paintAll()
-        }
+        if (updated) window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: updated }))
       })()
     }),
   )
@@ -698,28 +703,28 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
 }
 
 function paintRailRestore(comp: HTMLElement): void {
-  const tools = comp.querySelector<HTMLElement>('[data-learn-tools]')
-  if (!tools) return
-
-  let planBtn = tools.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
+  let planBtn = comp.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
   if (!cachedPlan || !railCollapsed) {
     planBtn?.remove()
     return
   }
   if (!planBtn) {
+    const thread = comp.querySelector('[data-thread]')
+    if (!thread) return
     planBtn = document.createElement('button')
     planBtn.type = 'button'
-    planBtn.className = 'btn ghost'
+    planBtn.className = 'sp-icon-btn sp-rail-restore'
     planBtn.dataset.toggleSpRail = ''
+    planBtn.setAttribute('aria-controls', RAIL_ID)
+    planBtn.setAttribute('aria-expanded', 'false')
     planBtn.addEventListener('click', () => {
       railCollapsed = false
       paintAll()
-      comp.querySelector<HTMLButtonElement>('[data-toggle-drawer][aria-expanded="true"]')?.click()
+      comp.querySelector<HTMLButtonElement>('.sp-rail [data-sp-collapse]')?.focus()
     })
-    tools.append(planBtn)
+    thread.before(planBtn)
   }
-  const progress = calcProgress(cachedPlan)
-  planBtn.textContent = `展开学习计划 ${progress.completed}/${progress.total}`
+  planBtn.textContent = '展开学习计划'
 }
 
 function paintAll(): void {
@@ -733,6 +738,7 @@ function paintAll(): void {
   if (!rail) {
     rail = document.createElement('aside')
     rail.className = 'sp-rail'
+    rail.id = RAIL_ID
     rail.setAttribute('aria-label', '教材学习计划与进度')
     comp.appendChild(rail)
   }
@@ -791,8 +797,8 @@ export function installStudyPlanUi(): void {
 
   window.addEventListener('costudy:plan-changed', (e) => {
     const detail = (e as CustomEvent<StudyPlan | null>).detail
+    if (cachedPlan?.id !== detail?.id) railCollapsed = false
     cachedPlan = detail ?? null
-    if (cachedPlan) railCollapsed = false
     paintAll()
   })
   window.addEventListener('costudy:open-study-plan-dialog', () => {
