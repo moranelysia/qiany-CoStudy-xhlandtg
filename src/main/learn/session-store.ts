@@ -29,6 +29,12 @@ export interface SessionMeta {
   count: number
   /** 当前在讲哪个知识点（P1 的最小版指针） */
   point: string
+  /** 所属角色卡 id（用于按角色隔离对话上下文，防语气/人设污染） */
+  cardId?: string
+  /** 切换角色时生成的客观中立学习进度交接摘要 */
+  handoffBrief?: string
+  /** 交接来源角色名（仅供界面展示，不进语气提示） */
+  handoffFromName?: string
 }
 
 interface IndexShape {
@@ -97,7 +103,11 @@ export function currentSession(dataDir: string): SessionMeta | null {
 }
 
 /** 新建会话并设为当前；空 title 用时间占位，第一条用户消息后会被覆盖 */
-export function createSession(dataDir: string, title = ''): SessionMeta {
+export function createSession(
+  dataDir: string,
+  title = '',
+  opts: { cardId?: string; handoffBrief?: string; handoffFromName?: string } = {},
+): SessionMeta {
   const index = readIndex(dataDir)
   const at = nowIso()
   const meta: SessionMeta = {
@@ -108,11 +118,59 @@ export function createSession(dataDir: string, title = ''): SessionMeta {
     updatedAt: at,
     count: 0,
     point: '',
+    ...(opts.cardId ? { cardId: String(opts.cardId) } : {}),
+    ...(opts.handoffBrief ? { handoffBrief: String(opts.handoffBrief) } : {}),
+    ...(opts.handoffFromName ? { handoffFromName: String(opts.handoffFromName) } : {}),
   }
   index.items.push(meta)
   index.currentId = meta.id
   writeIndex(dataDir, index)
   return meta
+}
+
+/** 将老会话绑定到指定角色卡（已有归属时不覆盖） */
+export function bindSessionCard(dataDir: string, sessionId: string, cardId: string): void {
+  if (!sessionId || !cardId) return
+  const index = readIndex(dataDir)
+  const item = index.items.find((s) => s.id === sessionId)
+  if (!item || item.cardId) return
+  item.cardId = String(cardId)
+  writeIndex(dataDir, index)
+}
+
+/** 查找某个角色最近一次会话（默认优先有消息记录的会话） */
+export function findLatestSessionForCard(
+  dataDir: string,
+  cardId: string,
+  preferNonEmpty = true,
+): SessionMeta | null {
+  if (!cardId) return null
+  const items = listSessions(dataDir).filter((s) => s.cardId === cardId)
+  if (!items.length) return null
+  if (preferNonEmpty) {
+    const nonEmpty = items.find((s) => (s.count || 0) > 0)
+    if (nonEmpty) return nonEmpty
+  }
+  return items[0]
+}
+
+/** 确保当前活跃会话属于指定角色卡；若归属其他角色，自动切回目标角色的历史会话或新建会话 */
+export function ensureSessionForCard(dataDir: string, cardId: string): SessionMeta {
+  const cur = currentSession(dataDir)
+  if (!cardId) return cur ?? createSession(dataDir)
+  if (cur) {
+    if (!cur.cardId) {
+      bindSessionCard(dataDir, cur.id, cardId)
+      return currentSession(dataDir) ?? cur
+    }
+    if (cur.cardId === cardId) return cur
+  }
+  const existing = findLatestSessionForCard(dataDir, cardId, true)
+  if (existing) {
+    setCurrent(dataDir, existing.id)
+    return currentSession(dataDir) ?? existing
+  }
+  return createSession(dataDir, '', { cardId })
 }
 
 export function setCurrent(dataDir: string, id: string): boolean {

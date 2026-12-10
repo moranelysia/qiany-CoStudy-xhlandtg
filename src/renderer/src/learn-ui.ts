@@ -3,7 +3,7 @@ import { readChatStream } from '../../shared/chat-stream'
 import { transitionActivity, type GeneratedActivity, type UiRepair } from '../../shared/generative-ui'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
 import { quizSetGuide, requestedQuizSize } from '../../shared/quiz-set'
-import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
+import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisualRedraw, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
 /**
@@ -20,12 +20,16 @@ import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisual
  */
 import { speak, speakSlow, stopSpeaking } from './speech-play'
 import { isMicRunning, startMic, stopMic } from './mic-input'
+import { ensureRoleSwitchStyle } from './role-switch-ui'
 
 interface SessionMeta {
   id: string
   phase: string
   title: string
   count: number
+  cardId?: string
+  handoffBrief?: string
+  handoffFromName?: string
   progress?: LearnPhaseStatus
 }
 
@@ -40,7 +44,6 @@ interface Msg {
 }
 
 import { renderChart, splitCharts } from './chart-ui'
-import { openMemoryLibrary } from './memory-ui'
 import { setMarkdownContent } from './markdown'
 import { renderLearnQuiz } from './learn-quiz-ui'
 import { renderGeneratedActivity } from './genui/card'
@@ -604,6 +607,12 @@ let renderedEl: HTMLElement | null = null
 /** 上一次画进界面的消息条数（清空按钮上要显示"清空 N 条"） */
 let lastMsgCount = 0
 
+window.__costudyResetCompanionView = () => {
+  lastSig = ''
+  sessionId = ''
+  if (activeTurn) activeTurn.thread = null
+}
+
 async function renderHistory(openLatestGenerated = false): Promise<void> {
   const api = window.costudy
   const t = thread()
@@ -632,11 +641,37 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
     if (thread() !== t || renderAgain || turnHere()) return
     const messages = (history ?? []) as unknown as Msg[]
     const pending = (queued ?? []).filter((item) => item.sessionId === meta.id)
-    const sig = meta.id + '|' + messages.length + '|' + (messages.at(-1)?.text ?? '') + '|' + pending.map((item) => item.id).join(',')
+    const sig =
+      meta.id +
+      '|' +
+      (meta.cardId ?? '') +
+      '|' +
+      (meta.handoffBrief ? '1' : '0') +
+      '|' +
+      messages.length +
+      '|' +
+      (messages.at(-1)?.text ?? '') +
+      '|' +
+      pending.map((item) => item.id).join(',')
     lastMsgCount = messages.length
     if (sig === lastSig && t === renderedEl) return
 
     const content = document.createDocumentFragment()
+    if (meta.handoffBrief) {
+      ensureRoleSwitchStyle()
+      const banner = document.createElement('div')
+      banner.className = 'rs-handoff-banner'
+      const safeBrief = String(meta.handoffBrief).replace(
+        /[&<>]/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c,
+      )
+      banner.innerHTML =
+        '<div class="rs-handoff-head"><span class="rs-handoff-dot"></span><span>已切换角色并同步学习进度 · 对话上下文已隔离</span></div>' +
+        '<details class="rs-handoff-details"><summary>查看客观进度交接摘要</summary><div class="rs-handoff-body">' +
+        safeBrief +
+        '</div></details>'
+      content.appendChild(banner)
+    }
     if (!messages.length) {
       const opening = (await loadOpening()) ?? '说说你想弄懂什么 —— 我会先问清目标，再一步步往下讲。'
       if (thread() !== t || renderAgain || turnHere()) return
@@ -808,9 +843,12 @@ async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok:
   if (!t || !api?.learnQuizAnswer || sessionId !== origin) return { ok: false, error: '这道题已不在当前对话中。' }
   if (busy) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
   busy = true
+  let autoSendText = ''
   try {
     const result = await api.learnQuizAnswer(origin, answer)
     if (result.ok) {
+      const label = quizOptionLabel(answer.optionIndex)
+      if (label) autoSendText = '我选了' + label + '选项'
       if (thread() === t && sessionId === origin) {
         lastMsgCount += 1
         void api.sessionEnsure().then((data) => {
@@ -823,11 +861,23 @@ async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok:
     return result
   } finally {
     busy = false
+    if (autoSendText) {
+      window.setTimeout(() => {
+        if (!busy && thread() === t && sessionId === origin) void send(autoSendText)
+      }, 100)
+    }
   }
 }
 
 function expireQuiz(t: HTMLElement): void {
   t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
+}
+
+window.__costudySendMessage = (promptText: string) => {
+  const t = thread()
+  if (!t) return Promise.resolve()
+  const field = composer(t)
+  return send(String(promptText ?? '').trim(), field ?? undefined)
 }
 
 async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair): Promise<void> {
@@ -957,15 +1007,31 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
     const reply = bubble('assistant', result.reply ?? '', undefined,
       quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())
-    // 联网了就把来源挂在气泡下面，用户能点回去核对
+    // 联网了就把来源收纳成默认折叠卡片，点击可展开查看并跳转核对
     if (result.sources?.length) {
+      const shown = result.sources.slice(0, 5)
+      const fold = document.createElement('details')
+      fold.className = 'src-fold'
+      const summary = document.createElement('summary')
+      summary.className = 'src-fold-head'
+      summary.innerHTML =
+        '<span class="src-fold-ico" aria-hidden="true">' +
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="8" cy="8" r="6"/><path d="M2.4 8h11.2M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"/>' +
+        '</svg></span>' +
+        '<span class="src-fold-title">联网参考资料</span>' +
+        '<span class="src-fold-count">' + shown.length + ' 条</span>' +
+        '<svg class="src-fold-chev" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>'
       const list = document.createElement('ul')
       list.className = 'src-list'
-      for (const source of result.sources.slice(0, 5)) {
+      for (const source of shown) {
         const li = document.createElement('li')
         const a = document.createElement('a')
+        const label = (source.title || source.url || '').trim()
         a.href = source.url
-        a.textContent = '· ' + (source.title || source.url)
+        a.title = label
+        a.textContent = label
         a.addEventListener('click', (ev) => {
           ev.preventDefault()
           void window.costudy?.openExternal?.(source.url)
@@ -973,7 +1039,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
         li.appendChild(a)
         list.appendChild(li)
       }
-      reply.appendChild(list)
+      fold.append(summary, list)
+      reply.appendChild(fold)
     } else if (result.searchError) {
       const note = document.createElement('div')
       note.className = 'small muted'
@@ -1119,17 +1186,7 @@ export function installLearnSession(): void {
     if (typeof document.hasFocus === 'function' && !document.hasFocus()) return
     void apiTick?.(20)
   }, 20000)
-  // 记忆库：输入框旁边的「忆」→ 打开记忆库界面（统计 / 检索 / 筛选 / 归档）
-  const memBtn = document.createElement('button')
-  memBtn.type = 'button'
-  memBtn.className = 'mem-key'
-  memBtn.title = '记忆库（可检索）'
-  memBtn.textContent = '忆'
-  memBtn.addEventListener('click', (ev) => {
-    ev.preventDefault()
-    ev.stopPropagation()
-    void openMemoryLibrary()
-  })
+  // 记忆库入口已迁移至左上角「设置」菜单（account-ui.ts）
   // 数学键盘：输入框旁边的「∑」。点符号就插到光标处，省得切输入法找 π、√、²
   const MATH_KEYS: string[][] = [
     ['π', '°', '∠', '△', '⊥', '∥', '√', '∞'],
@@ -1209,7 +1266,7 @@ export function installLearnSession(): void {
     const dock = comp?.querySelector('.dock')
     mathPad.hidden = true
     mathBtn.removeAttribute('data-on')
-    dock?.append(ctxRing, memBtn, mathBtn)
+    dock?.append(ctxRing, mathBtn)
     comp?.appendChild(mathPad)
     ensureClearButton()
     ensureLearnSettingsButton()

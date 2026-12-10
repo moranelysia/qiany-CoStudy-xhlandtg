@@ -1,13 +1,19 @@
 /**
- * 教材学习方案侧栏与阶段学习总结卡片。
+ * 教材学习方案侧栏与实时学习报告卡片。
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
+ * 知识点进度条由系统监测的真实学习对话与做题数据驱动，不支持手动勾选完成。
  */
-import type { StageSummary, StudyPlan, StudyStage } from '../../shared/study-plan'
+import type {
+  StageKeyPoint,
+  StagePointEvaluation,
+  StageSummary,
+  StudyPlan,
+  StudyStage,
+} from '../../shared/study-plan'
 import { openStudyPlanDialog } from './study-plan-dialog'
 
 const STYLE_ID = 'study-plan-panel-style'
-
 const RAIL_ID = 'study-plan-rail'
 
 const CSS = `
@@ -110,17 +116,42 @@ const CSS = `
   cursor: pointer;
 }
 .sp-ref-btn:hover { background: #eaf2ee; }
-.sp-kps { display: flex; flex-direction: column; gap: 6px; }
+.sp-kps { display: flex; flex-direction: column; gap: 8px; }
 .sp-kp {
-  display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
-  border-radius: 10px; background: #ffffff; border: 1px solid #e6ece8;
-  cursor: pointer; font-size: 13px; line-height: 1.45; color: #1c1917;
+  display: flex; flex-direction: column; gap: 6px; padding: 9px 11px;
+  border-radius: 11px; background: #ffffff; border: 1px solid #e6ece8;
+  font-size: 13px; line-height: 1.45; color: #1c1917;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
-.sp-kp:hover { border-color: #b7ccc1; }
-.sp-kp input { margin: 3px 0 0; accent-color: #2f4d41; flex: none; cursor: pointer; }
-.sp-kp[data-done] { background: #f2f7f4; color: #57534e; }
-.sp-kp[data-done] span { text-decoration: line-through; }
+.sp-kp:hover { border-color: #c5d6cd; }
+.sp-kp[data-done] { background: #f2f7f4; border-color: rgba(47, 77, 65, 0.25); }
+.sp-kp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.sp-kp-left { display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1; }
+.sp-kp-ico {
+  width: 17px; height: 17px; margin-top: 1px; border-radius: 999px; flex: none;
+  display: grid; place-items: center; font-size: 10px; font-weight: 700;
+  border: 1.5px solid #cfcac0; color: #8c877f; background: #faf9f6;
+}
+.sp-kp[data-prog="partial"] .sp-kp-ico { border-color: #2f4d41; color: #2f4d41; background: #e8f0ec; }
+.sp-kp[data-done] .sp-kp-ico { border-color: #2f4d41; background: #2f4d41; color: #ffffff; }
+.sp-kp-name { font-size: 13px; font-weight: 600; color: #1c1917; line-height: 1.42; word-break: break-word; }
+.sp-kp[data-done] .sp-kp-name { color: #2f4d41; }
+.sp-kp-pct {
+  flex: none; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 1px 7px; border-radius: 999px; background: #f3f1ec; color: #78736c;
+}
+.sp-kp[data-prog="partial"] .sp-kp-pct { background: #edf3f0; color: #2f4d41; }
+.sp-kp[data-done] .sp-kp-pct { background: #2f4d41; color: #ffffff; }
+.sp-kp-bar { height: 5px; border-radius: 999px; background: #ece8e0; overflow: hidden; }
+.sp-kp-bar i { display: block; height: 100%; border-radius: 999px; background: #2f4d41; transition: width 260ms ease; }
+.sp-kp-meta { font-size: 11px; color: #8c877f; display: flex; align-items: center; justify-content: space-between; }
+.sp-report-actions { display: flex; flex-direction: column; gap: 7px; }
+.sp-secondary-btn {
+  width: 100%; height: 32px; border-radius: 999px; border: 1px solid #dcd7ce;
+  background: #ffffff; color: #2f4d41; font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
+}
+.sp-secondary-btn:hover { background: #eef4f1; border-color: rgba(47, 77, 65, 0.35); }
 .sp-ready-tip {
   padding: 8px 11px; border-radius: 10px; background: #e8f2ec; color: #234236;
   font-size: 12.5px; font-weight: 600; line-height: 1.45;
@@ -177,7 +208,7 @@ const CSS = `
 }
 .sp-empty b { color: #1c1917; font-size: 15px; }
 
-/* 对话流里的阶段学习总结卡片 */
+/* 对话流里的阶段学习报告卡片 */
 .sp-sum-card {
   flex-basis: 100%;
   margin: 6px 0 10px;
@@ -203,12 +234,38 @@ const CSS = `
 .sp-sum-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; line-height: 1.6; color: #292524; }
 .sp-sum-evals { display: flex; flex-direction: column; gap: 8px; }
 .sp-sum-eval {
-  padding: 9px 12px; border-radius: 11px; background: #faf9f6; border: 1px solid #efede8;
+  padding: 12px 14px; border-radius: 14px; background: #faf9f6; border: 1px solid #ece8e0;
+  display: flex; flex-direction: column; gap: 7px;
 }
-.sp-sum-eval-top { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 700; color: #1c1917; }
-.sp-sum-eval-bar { height: 5px; border-radius: 999px; background: #e8e5df; margin: 6px 0 5px; overflow: hidden; }
+.sp-sum-eval.is-mastered { background: #f3f8f5; border-color: rgba(47, 77, 65, 0.24); }
+.sp-sum-eval-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; font-weight: 700; color: #1c1917; }
+.sp-sum-eval-pct {
+  flex: none; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  background: #efede7; color: #6e6a64; font-variant-numeric: tabular-nums;
+}
+.sp-sum-eval-pct.is-mid { background: #e8f0ec; color: #2f4d41; }
+.sp-sum-eval-pct.is-full { background: #2f4d41; color: #ffffff; }
+.sp-sum-eval-bar { height: 6px; border-radius: 999px; background: #e8e4dc; overflow: hidden; }
 .sp-sum-eval-bar i { display: block; height: 100%; background: #2f4d41; border-radius: 999px; }
-.sp-sum-eval-c { font-size: 12.5px; color: #57534e; line-height: 1.5; }
+.sp-sum-eval-c { font-size: 12.5px; color: #57534e; line-height: 1.55; }
+.sp-sum-boost {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 11px;
+  background: #ffffff; border: 1px solid #e4e0d8;
+}
+.sp-sum-boost-txt { flex: 1; min-width: 180px; font-size: 12.5px; color: #3a3833; line-height: 1.55; }
+.sp-sum-boost-txt b { color: #2f4d41; font-weight: 700; }
+.sp-boost-btn {
+  flex: none; height: 32px; padding: 0 14px; border-radius: 999px; border: 0;
+  background: #2f4d41; color: #ffffff; font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; transition: background-color 140ms ease, transform 120ms ease;
+}
+.sp-boost-btn:hover { background: #243d33; }
+.sp-boost-btn:active { transform: scale(0.97); }
+.sp-sum-encourage {
+  padding: 9px 12px; border-radius: 11px;
+  background: #e8f0ec; color: #234236; font-size: 12.5px; font-weight: 600; line-height: 1.55;
+}
 .sp-sum-quote {
   padding: 12px 14px; border-radius: 12px; background: #f4f8f6; border-left: 3px solid #2f4d41;
   font-size: 14px; color: #1c1917; line-height: 1.65;
@@ -256,27 +313,45 @@ function ensureStyle(): void {
   document.head.appendChild(el)
 }
 
+function kpProgressVal(kp: StageKeyPoint | null | undefined): number {
+  if (kp?.progress !== undefined && Number.isFinite(Number(kp.progress))) {
+    return Math.max(0, Math.min(100, Math.round(Number(kp.progress))))
+  }
+  return 0
+}
+
 function calcProgress(plan: StudyPlan): {
   completed: number
   total: number
+  donePoints: number
+  totalPoints: number
   percent: number
 } {
   const total = plan.stages.length
   const completed = plan.stages.filter((s) => s.status === 'completed').length
-  let totalPts = 0
-  let donePts = 0
+  let totalPoints = 0
+  let donePoints = 0
+  let progressSum = 0
   for (const s of plan.stages) {
-    totalPts += s.keyPoints.length
-    if (s.status === 'completed') donePts += s.keyPoints.length
-    else donePts += s.keyPoints.filter((k) => k.done).length
+    for (const k of s.keyPoints) {
+      totalPoints += 1
+      const p = kpProgressVal(k)
+      progressSum += p
+      if (p >= 100) donePoints += 1
+    }
   }
-  const percent = totalPts > 0 ? Math.round((donePts / totalPts) * 100) : total > 0 ? Math.round((completed / total) * 100) : 0
-  return { completed, total, percent }
+  return {
+    completed,
+    total,
+    donePoints,
+    totalPoints,
+    percent: totalPoints > 0 ? Math.round(progressSum / totalPoints) : 0,
+  }
 }
 
 let cachedPlan: StudyPlan | null = null
 let railCollapsed = false
-let expandedUpcoming = new Set<string>()
+const expandedUpcoming = new Set<string>()
 let completingStageId = ''
 
 function buildSummaryInnerHtml(
@@ -285,37 +360,66 @@ function buildSummaryInnerHtml(
   nextStage: StudyStage | null,
   inModal = false,
 ): string {
+  const stagePct =
+    summary.stageProgressPercent !== undefined && Number.isFinite(Number(summary.stageProgressPercent))
+      ? Math.round(Number(summary.stageProgressPercent))
+      : stage.keyPoints.length
+        ? Math.round(stage.keyPoints.reduce((a, k) => a + kpProgressVal(k), 0) / stage.keyPoints.length)
+        : 0
+  const isDone = Boolean(summary.stageCompleted)
+
   return `
     <div class="sp-sum-head">
       <div>
-        <span class="sp-sum-badge">${summary.isGraduation ? '🎉 整份资料结业总总结' : '✓ 阶段学习总结'}</span>
+        <span class="sp-sum-badge">${
+          isDone
+            ? summary.isGraduation
+              ? '🎉 整份资料全部掌握'
+              : '🎉 阶段全部掌握 · 学习报告'
+            : `📊 阶段实时学习报告 · 当前进度 ${stagePct}%`
+        }</span>
         <h3 class="sp-sum-title">${esc(stage.title)}</h3>
       </div>
       ${
         inModal
           ? '<button class="sp-icon-btn" type="button" data-modal-close>关闭</button>'
-          : `<button class="sp-icon-btn" type="button" data-copy-md>复制 Markdown</button>`
+          : '<button class="sp-icon-btn" type="button" data-copy-md>复制 Markdown</button>'
       }
     </div>
     <div class="sp-sum-sec">
-      <h4>一、本阶段核心收获</h4>
+      <h4>一、当前阶段真实进展</h4>
       <ul class="sp-sum-list">${summary.takeaways.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     </div>
     <div class="sp-sum-sec">
-      <h4>二、知识点掌握情况</h4>
+      <h4>二、各知识点真实掌握情况与提升方案</h4>
       <div class="sp-sum-evals">
         ${summary.pointEvaluations
-          .map(
-            (ev) => `
-          <div class="sp-sum-eval">
+          .map((ev, idx) => {
+            const pct =
+              ev.progress !== undefined && Number.isFinite(Number(ev.progress))
+                ? Math.max(0, Math.min(100, Math.round(Number(ev.progress))))
+                : Math.round((Number(ev.mastery) || 0) * 100)
+            const mastered = pct >= 100
+            const statusLabel = mastered ? '100% · 已掌握' : pct === 0 ? '0% · 未学习' : `${pct}% · 待提升`
+            const pctCls = mastered ? 'is-full' : pct > 0 ? 'is-mid' : ''
+            return `
+          <div class="sp-sum-eval${mastered ? ' is-mastered' : ''}">
             <div class="sp-sum-eval-top">
               <span>${esc(ev.name)}</span>
-              <span>${Math.round(ev.mastery * 100)}%</span>
+              <span class="sp-sum-eval-pct ${pctCls}">${statusLabel}</span>
             </div>
-            <div class="sp-sum-eval-bar"><i style="width:${Math.round(ev.mastery * 100)}%"></i></div>
+            <div class="sp-sum-eval-bar"><i style="width:${pct}%"></i></div>
             <div class="sp-sum-eval-c">${esc(ev.comment)}</div>
-          </div>`,
-          )
+            ${
+              mastered
+                ? `<div class="sp-sum-encourage">✨ ${esc(ev.encouragement || `太棒了！「${ev.name}」已经 100% 扎实掌握，继续保持！`)}</div>`
+                : `<div class="sp-sum-boost">
+              <div class="sp-sum-boost-txt"><b>提升建议：</b>${esc(ev.improvementPlan || '建议系统梳理该知识点的核心思路与常见变形，并通过针对性练习提高准确率。')}</div>
+              <button type="button" class="sp-boost-btn" data-sp-boost="${idx}">开始提升 →</button>
+            </div>`
+            }
+          </div>`
+          })
           .join('')}
       </div>
     </div>
@@ -328,43 +432,99 @@ function buildSummaryInnerHtml(
         : ''
     }
     <div class="sp-sum-sec">
-      <h4>${summary.weaknesses.length ? '四' : '三'}、复习建议（已同步间隔复习）</h4>
+      <h4>${summary.weaknesses.length ? '四' : '三'}、后续学习建议</h4>
       <div style="font-size:13.5px;color:#44403c;line-height:1.6">${esc(summary.reviewAdvice)}</div>
     </div>
     <div class="sp-sum-quote">${esc(summary.companionNote)}</div>
     <div class="sp-sum-foot">
-      <div class="sp-sum-next-txt"><b>${nextStage ? '下一阶段：' : '后续建议：'}</b>${esc(summary.nextPreview)}</div>
+      <div class="sp-sum-next-txt"><b>${isDone && nextStage ? '下一阶段：' : '阶段说明：'}</b>${esc(
+        summary.nextPreview ||
+          (isDone ? '本阶段知识点已全部掌握！' : '将本阶段全部知识点练到 100% 后自动完成本阶段。'),
+      )}</div>
       <div style="display:flex;gap:8px;flex:none">
         ${inModal ? '<button class="sp-icon-btn" type="button" data-copy-md>复制 Markdown</button>' : ''}
         ${
-          nextStage
+          isDone && nextStage
             ? `<button class="sp-complete-btn" style="width:auto;padding:0 18px;height:34px;font-size:13px" type="button" data-go-next="${esc(nextStage.id)}">进入下一阶段 →</button>`
-            : `<button class="sp-complete-btn" style="width:auto;padding:0 18px;height:34px;font-size:13px" type="button" data-open-new>导入下一份资料</button>`
+            : ''
         }
       </div>
     </div>`
 }
 
+function triggerKeyPointBoost(
+  plan: StudyPlan,
+  stage: StudyStage,
+  ev: StagePointEvaluation,
+  closeModal?: () => void,
+): void {
+  const pct =
+    ev.progress !== undefined && Number.isFinite(Number(ev.progress))
+      ? Math.round(Number(ev.progress))
+      : Math.round((Number(ev.mastery) || 0) * 100)
+  const advice = String(
+    ev.improvementPlan || '先讲清核心思路与进阶公式，再出针对性练习题提高准确率',
+  ).trim()
+  const mode = ev.boostAction || (pct === 0 ? 'teach' : 'both')
+  let prompt = ''
+  if (mode === 'quiz') {
+    prompt = `我想重点提升「${ev.name}」（目前真实进度 ${pct}%）。请严格按照这个提升方案直接给我出 1 道有针对性的互动练习题（用 costudy-quiz 题卡），帮我检验思路并提高准确率：\n提升方案：${advice}`
+  } else if (mode === 'teach') {
+    prompt = `我想开始学习并提升「${ev.name}」（目前真实进度 ${pct}%）。请严格按照这个提升方案先带我系统讲透核心概念、公式与解题步骤，并出一道基础互动题帮我上手：\n提升方案：${advice}`
+  } else {
+    prompt = `我想把「${ev.name}」（目前真实进度 ${pct}%）提升到 100%。请严格按照这个提升方案先帮我补讲关键思路/进阶技巧与避坑点，然后出一道针对性互动练习题（costudy-quiz）检验：\n提升方案：${advice}`
+  }
+
+  closeModal?.()
+  const dispatchSend = async (): Promise<void> => {
+    if (plan && stage && plan.stages[plan.activeStageIndex]?.id !== stage.id) {
+      await switchStage(plan.id, stage.id)
+    }
+    if (!document.querySelector('#stage .v-comp .learn-thread')) {
+      window.__costudySetActive?.(2)
+      await new Promise((r) => window.setTimeout(r, 380))
+    }
+    window.__costudyEnterLearn?.()
+    await new Promise((r) => window.setTimeout(r, 120))
+    if (typeof window.__costudySendMessage === 'function') {
+      void window.__costudySendMessage(prompt)
+    } else {
+      window.__toast?.('请在伴学页发送该提升请求')
+    }
+  }
+  void dispatchSend()
+}
+
 function bindSummaryButtons(
   container: HTMLElement,
   plan: StudyPlan,
+  stage: StudyStage,
   summary: StageSummary,
   closeModal?: () => void,
 ): void {
   container.querySelector('[data-copy-md]')?.addEventListener('click', () => {
-    void navigator.clipboard?.writeText(summary.markdown).then(
-      () => window.__toast?.('已复制阶段总结 Markdown'),
-      () => window.__toast?.('复制失败，请手动选中复制'),
-    )
+    navigator.clipboard
+      ?.writeText(summary.markdown)
+      .then(
+        () => window.__toast?.('已复制学习报告 Markdown'),
+        () => window.__toast?.('复制失败，请手动选中复制'),
+      )
   })
-  container.querySelector<HTMLElement>('[data-go-next]')?.addEventListener('click', (e) => {
+  container.querySelectorAll<HTMLButtonElement>('[data-sp-boost]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.spBoost)
+      const ev = summary.pointEvaluations?.[idx]
+      if (ev) triggerKeyPointBoost(plan, stage, ev, closeModal)
+    })
+  })
+  container.querySelector<HTMLButtonElement>('[data-go-next]')?.addEventListener('click', (e) => {
     const nextId = (e.currentTarget as HTMLElement).dataset.goNext || ''
     closeModal?.()
     void switchStage(plan.id, nextId)
   })
   container.querySelector('[data-open-new]')?.addEventListener('click', () => {
     closeModal?.()
-    void openStudyPlanDialog()
+    openStudyPlanDialog()
   })
 }
 
@@ -374,19 +534,14 @@ function openSummaryModal(plan: StudyPlan, stage: StudyStage): void {
   const mask = document.createElement('div')
   mask.className = 'sp-modal-mask'
   const nextStage = plan.stages[stage.index + 1] ?? null
-  mask.innerHTML = `<div class="sp-modal"><div class="sp-modal-body">${buildSummaryInnerHtml(
-    stage,
-    stage.summary,
-    nextStage,
-    true,
-  )}</div></div>`
+  mask.innerHTML = `<div class="sp-modal"><div class="sp-modal-body">${buildSummaryInnerHtml(stage, stage.summary, nextStage, true)}</div></div>`
   document.body.appendChild(mask)
   const close = (): void => mask.remove()
   mask.addEventListener('click', (e) => {
     if (e.target === mask) close()
   })
   mask.querySelector('[data-modal-close]')?.addEventListener('click', close)
-  bindSummaryButtons(mask, plan, stage.summary, close)
+  bindSummaryButtons(mask, plan, stage, stage.summary, close)
 }
 
 async function openSourcePreviewModal(planId: string, stageId: string): Promise<void> {
@@ -433,14 +588,19 @@ async function openSourcePreviewModal(planId: string, stageId: string): Promise<
   mask.querySelector('[data-close]')?.addEventListener('click', close)
 }
 
-function appendSummaryCardToThread(plan: StudyPlan, stage: StudyStage, summary: StageSummary, nextStage: StudyStage | null): void {
+function appendSummaryCardToThread(
+  plan: StudyPlan,
+  stage: StudyStage,
+  summary: StageSummary,
+  nextStage: StudyStage | null,
+): void {
   const thread = document.querySelector<HTMLElement>('#stage .v-comp .learn-thread')
   if (!thread) return
   const card = document.createElement('div')
   card.className = 'sp-sum-card'
   card.innerHTML = buildSummaryInnerHtml(stage, summary, nextStage, false)
   thread.appendChild(card)
-  bindSummaryButtons(card, plan, summary)
+  bindSummaryButtons(card, plan, stage, summary)
   thread.scrollTop = thread.scrollHeight
 }
 
@@ -475,27 +635,19 @@ async function handleCompleteStage(planId: string, stageId: string): Promise<voi
   try {
     const res = await api.completeStage({ planId, stageId })
     if (!res.ok || !res.plan || !res.completedStage || !res.summary) {
-      window.__toast?.(res.error || '生成阶段总结失败')
+      window.__toast?.(res.error || '生成学习报告失败')
       return
     }
     cachedPlan = res.plan
     appendSummaryCardToThread(res.plan, res.completedStage, res.summary, res.nextStage ?? null)
     window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: res.plan }))
-    const nextSt = res.nextStage ?? res.plan.stages[res.plan.activeStageIndex]
-    if (nextSt) {
-      window.dispatchEvent(
-        new CustomEvent('costudy:topic-changed', {
-          detail: {
-            stage: res.plan.stage,
-            course: res.plan.course || res.plan.title,
-            goal: `${nextSt.title} — ${nextSt.goal}`,
-          },
-        }),
-      )
-    }
-    window.__toast?.(`已完成「${res.completedStage.title}」并生成学习总结！`)
+    window.__toast?.(
+      res.stageCompleted
+        ? `🎉 「${res.completedStage.title}」已全部掌握并生成学习报告！`
+        : `已生成「${res.completedStage.title}」实时学习报告`,
+    )
   } catch (err) {
-    window.__toast?.('生成总结出错：' + (err instanceof Error ? err.message : String(err)))
+    window.__toast?.('生成报告出错：' + (err instanceof Error ? err.message : String(err)))
   } finally {
     completingStageId = ''
     paintAll()
@@ -517,7 +669,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
       <div class="sp-rail-body">
         <div class="sp-empty">
           <b>传一份教材，立刻规划学习路线</b>
-          <span>从首页点击「添加资料」，上传 PDF / Word / PPT / MD / TXT，自动生成分阶段计划，每完成一阶段输出学习总结。</span>
+          <span>从首页点击「添加资料」，上传 PDF / Word / PPT / MD / TXT，自动生成分阶段计划，实时追踪掌握进度。</span>
           <button class="sp-complete-btn" style="max-width:210px;margin-top:6px" type="button" data-sp-add>＋ 添加学习资料</button>
         </div>
       </div>`
@@ -527,7 +679,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
   const activeStage = plan.stages[plan.activeStageIndex] ?? plan.stages[0]
   const upcoming = plan.stages.filter((s, i) => i > plan.activeStageIndex && s.status !== 'completed')
   const completed = plan.stages.filter((s) => s.status === 'completed')
-  const allPointsDone = activeStage.keyPoints.length > 0 && activeStage.keyPoints.every((k) => k.done)
+  const allPointsDone = activeStage.keyPoints.length > 0 && activeStage.keyPoints.every((k) => kpProgressVal(k) >= 100)
   const isBusy = completingStageId === activeStage.id
 
   return `
@@ -543,7 +695,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
         </div>
       </div>
       <div class="sp-prog-meta">
-        <span>已完成 ${prog.completed} / ${prog.total} 阶段</span>
+        <span>总掌握进度 · 已掌握 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
         <b>${prog.percent}%</b>
       </div>
       <div class="sp-prog-track"><div class="sp-prog-fill" style="width:${prog.percent}%"></div></div>
@@ -558,34 +710,46 @@ function buildPlanHtml(plan: StudyPlan | null): string {
         <div class="sp-active-goal">${esc(activeStage.goal)}</div>
         ${
           activeStage.sourceRefs.length
-            ? `<div class="sp-refs">${activeStage.sourceRefs
-                .map((r) => `<button class="sp-ref-btn" type="button" data-sp-src="${esc(activeStage.id)}">📖 ${esc(r)}</button>`)
-                .join('')}</div>`
+            ? `<div class="sp-refs">${activeStage.sourceRefs.map((r) => `<button class="sp-ref-btn" type="button" data-sp-src="${esc(activeStage.id)}">📖 ${esc(r)}</button>`).join('')}</div>`
             : ''
         }
         <div class="sp-kps">
           ${activeStage.keyPoints
-            .map(
-              (kp) => `
-            <label class="sp-kp" ${kp.done ? 'data-done' : ''}>
-              <input type="checkbox" data-sp-kp="${esc(kp.id)}" data-sp-st="${esc(activeStage.id)}" ${kp.done ? 'checked' : ''} />
-              <span>${esc(kp.name)}</span>
-            </label>`,
-            )
+            .map((kp) => {
+              const pct = kpProgressVal(kp)
+              const done = pct >= 100
+              const progAttr = done ? 'done' : pct > 0 ? 'partial' : 'zero'
+              const metaText = done
+                ? `已完全掌握 · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}`
+                : pct === 0
+                  ? '未开始学习'
+                  : `对话 ${kp.studyTurns || 0} 轮${kp.quizTotal ? ` · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal}` : ' · 尚未做题校验'}`
+              return `
+            <div class="sp-kp" ${done ? 'data-done' : ''} data-prog="${progAttr}">
+              <div class="sp-kp-top">
+                <div class="sp-kp-left">
+                  <span class="sp-kp-ico">${done ? '✓' : pct > 0 ? '•' : ''}</span>
+                  <span class="sp-kp-name">${esc(kp.name)}</span>
+                </div>
+                <span class="sp-kp-pct">${pct}%</span>
+              </div>
+              <div class="sp-kp-bar"><i style="width:${pct}%"></i></div>
+              <div class="sp-kp-meta"><span>${metaText}</span></div>
+            </div>`
+            })
             .join('')}
         </div>
-        ${
-          allPointsDone && activeStage.status !== 'completed'
-            ? '<div class="sp-ready-tip">✨ 本阶段知识点已全部勾选，点击下方按钮生成阶段学习总结！</div>'
-            : ''
-        }
-        ${
-          activeStage.status === 'completed' && activeStage.summary
-            ? `<button class="sp-complete-btn" type="button" data-sp-view-sum="${esc(activeStage.id)}">查看本阶段学习总结</button>`
-            : `<button class="sp-complete-btn" type="button" data-sp-complete="${esc(activeStage.id)}" ${isBusy ? 'disabled' : ''}>
-                ${isBusy ? '正在生成阶段学习总结…' : '完成本阶段并生成总结'}
-              </button>`
-        }
+        ${allPointsDone ? '<div class="sp-ready-tip">🎉 本阶段所有知识点均已达到 100% 掌握！</div>' : ''}
+        <div class="sp-report-actions">
+          <button class="sp-complete-btn" type="button" data-sp-complete="${esc(activeStage.id)}" ${isBusy ? 'disabled' : ''}>
+            ${isBusy ? '正在生成实时学习报告…' : '生成当前学习报告'}
+          </button>
+          ${
+            activeStage.summary
+              ? `<button class="sp-secondary-btn" type="button" data-sp-view-sum="${esc(activeStage.id)}">查看上次学习报告</button>`
+              : ''
+          }
+        </div>
       </div>
 
       ${
@@ -649,34 +813,17 @@ function buildPlanHtml(plan: StudyPlan | null): string {
 }
 
 function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
-  container.querySelectorAll('[data-sp-add]').forEach((b) =>
-    b.addEventListener('click', () => void openStudyPlanDialog()),
-  )
+  container.querySelectorAll('[data-sp-add]').forEach((b) => b.addEventListener('click', () => openStudyPlanDialog()))
   container.querySelectorAll('[data-sp-collapse]').forEach((b) =>
     b.addEventListener('click', () => {
       const comp = container.closest('.v-comp')
       railCollapsed = true
       paintAll()
-      comp?.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')?.focus()
+      comp?.querySelector<HTMLElement>('[data-toggle-sp-rail]')?.focus()
     }),
   )
   if (!plan) return
 
-  container.querySelectorAll<HTMLInputElement>('[data-sp-kp]').forEach((chk) =>
-    chk.addEventListener('change', () => {
-      const pointId = chk.dataset.spKp || ''
-      const stageId = chk.dataset.spSt || ''
-      void (async () => {
-        const updated = await window.costudy?.studyPlan?.togglePoint({
-          planId: plan.id,
-          stageId,
-          pointId,
-          done: chk.checked,
-        })
-        if (updated) window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: updated }))
-      })()
-    }),
-  )
   container.querySelectorAll<HTMLElement>('[data-sp-src]').forEach((b) =>
     b.addEventListener('click', () => void openSourcePreviewModal(plan.id, b.dataset.spSrc || '')),
   )
@@ -702,7 +849,7 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
   )
 }
 
-function paintRailRestore(comp: HTMLElement): void {
+function paintRailRestore(comp: Element): void {
   let planBtn = comp.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
   if (!cachedPlan || !railCollapsed) {
     planBtn?.remove()
@@ -720,7 +867,7 @@ function paintRailRestore(comp: HTMLElement): void {
     planBtn.addEventListener('click', () => {
       railCollapsed = false
       paintAll()
-      comp.querySelector<HTMLButtonElement>('.sp-rail [data-sp-collapse]')?.focus()
+      comp.querySelector<HTMLElement>('.sp-rail [data-sp-collapse]')?.focus()
     })
     thread.before(planBtn)
   }
@@ -742,10 +889,8 @@ function paintAll(): void {
     rail.setAttribute('aria-label', '教材学习计划与进度')
     comp.appendChild(rail)
   }
-
   const shouldOpenRail = Boolean(cachedPlan) && !railCollapsed
   comp.classList.toggle('sp-rail-open', shouldOpenRail)
-
   if (shouldOpenRail) {
     rail.innerHTML = buildPlanHtml(cachedPlan)
     bindPlanEvents(rail, cachedPlan)
@@ -766,13 +911,13 @@ function paintAll(): void {
   }
 }
 
-async function refreshActivePlan(): Promise<void> {
+export async function refreshActivePlan(): Promise<void> {
   const api = window.costudy?.studyPlan
   if (!api) return
   try {
     cachedPlan = await api.active()
   } catch {
-    /* 保留旧缓存 */
+    /* ignore */
   }
   paintAll()
 }
@@ -784,7 +929,6 @@ export function installStudyPlanUi(): void {
   const stage = document.getElementById('stage')
   if (stage) {
     let mountedView: Element | null = null
-    // 重挂只跟随视图切换。侧栏与抽屉里的 DOM 更新不需要触发新的重绘。
     const mountView = (): void => {
       const view = stage.querySelector('.v-comp .learn-wrap')
       if (view === mountedView) return
@@ -801,8 +945,13 @@ export function installStudyPlanUi(): void {
     cachedPlan = detail ?? null
     paintAll()
   })
+
   window.addEventListener('costudy:open-study-plan-dialog', () => {
-    void openStudyPlanDialog()
+    openStudyPlanDialog()
+  })
+
+  window.addEventListener('costudy:turn-complete', () => {
+    void refreshActivePlan()
   })
 
   void refreshActivePlan()

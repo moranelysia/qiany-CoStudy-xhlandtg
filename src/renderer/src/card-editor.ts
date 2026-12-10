@@ -1,20 +1,12 @@
 /**
- * 角色卡编辑器（阶段 3.2）。
+ * 角色卡编辑器（阶段 3.2）+ 全字段自动保存。
  *
- * 【为什么不直接改变体的渲染函数】
- *   三个变体是原型阶段的产物，各自一整套夹具。把编辑器塞进 studio.js
- *   会让"原型代码"和"产品代码"越缠越紧，以后改编辑器得动变体。
- *   这里做成注入式：页面挂载后自己找位置插一块，卸载时随 innerHTML 一起消失。
- *
- * 【字段分组】按 chara_card_v2 规范：
- *   身份（emoji/称呼/适龄）· 人设（性格/来历/情境）· 对话（开场/示例）
- *   行为（系统约束/每轮提醒）· 学习（风格/守则/在场/开场白）
- *
- * 名字与称呼仍然用「身份」面板里原有的两个输入框（data-in="name"/"nickname"），
- * 避免同一个字段有两个真相。
+ * 角色工坊里的全部编辑项（身份、角色卡文本、适龄、12 维性格滑条、讲解比例、
+ * 学段 / 出题频率 / 错误处理）都会通过防抖自动保存，并在失焦、切换角色、
+ * 切换页面或窗口关闭前立即落盘。
  */
 import { readStudioRolePatch } from './studio-role'
-import { syncCardsToRail, syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
+import { syncCardsToRail, syncPreviewReplyName } from './cards-ui'
 
 export interface CardDetailLike {
   id: string
@@ -39,7 +31,7 @@ export interface CardDetailLike {
 interface CardsApi {
   list: () => Promise<Array<{ id: string; name: string; isActive: boolean }>>
   get: (id: string) => Promise<CardDetailLike | null>
-  create: (name?: string) => Promise<{ id: string } | null>
+  create: (name?: string, patch?: Record<string, unknown>) => Promise<{ id: string } | null>
   duplicate: (id: string) => Promise<unknown>
   remove: (id: string) => Promise<boolean>
   setActive: (id: string) => Promise<boolean>
@@ -88,6 +80,7 @@ function ensureStyle(): void {
 .ce-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .ce-status { margin-top: 10px; font-size: 12px; color: var(--label-2); min-height: 16px; }
 .ce-status[data-dirty] { color: #b45309; }
+.ce-status[data-saved] { color: #2f4d41; }
 .card-editor details > summary { cursor: pointer; font-size: 12px; color: var(--label-2); margin-top: 8px; }
 `
   document.head.appendChild(style)
@@ -95,7 +88,6 @@ function ensureStyle(): void {
 
 function field(label: string, key: keyof CardDetailLike, value: string, hint?: string): string {
   const safe = value.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c] ?? c)
-  // 用 div 而不是 label 包住：label 里放按钮，点按钮会把焦点抢到 textarea 上
   return `
   <div class="ce-row">
     <div class="ce-field-head">
@@ -136,11 +128,6 @@ export async function mountCardEditor(): Promise<boolean> {
 
   ensureStyle()
 
-  /**
-   * 当前卡 id 必须【按需解析】，不能在挂载时捕获一次。
-   * 踩过的坑：编辑器挂载时记住 activeId，用户点了另一张卡再保存，
-   * 内容写进了旧卡；读回 activeCard 却是新卡 → 显示"保存成功但内容没了"。
-   */
   let activeId = ''
   const resolveActiveId = async (): Promise<string> => {
     const list = await cards.list()
@@ -158,11 +145,6 @@ export async function mountCardEditor(): Promise<boolean> {
     <div class="panel-head">
       <span class="panel-name">角色卡</span>
       <span class="ce-actions">
-        <button class="btn sm" data-ce-act="new">新建</button>
-        <button class="btn sm" data-ce-act="dup">复制</button>
-        <button class="btn sm" data-ce-act="del">删除</button>
-        <button class="btn sm" data-ce-act="import">导入</button>
-        <button class="btn sm" data-ce-act="export">导出</button>
         <button class="btn sm primary" data-ce-act="save">保存</button>
       </span>
     </div>
@@ -195,7 +177,6 @@ export async function mountCardEditor(): Promise<boolean> {
     <div class="ce-status" data-ce-status aria-live="polite"></div>
   `
 
-  // 插到「身份」面板之后
   const identity = [...host.querySelectorAll('section.panel')].find((el) =>
     el.textContent?.includes('身份'),
   )
@@ -203,39 +184,209 @@ export async function mountCardEditor(): Promise<boolean> {
   else host.appendChild(section)
 
   const status = section.querySelector<HTMLElement>('[data-ce-status]')
-  const setStatus = (text: string, dirty = false): void => {
+  const setStatus = (text: string, dirty = false, saved = false): void => {
     if (!status) return
     status.textContent = text
     status.toggleAttribute('data-dirty', dirty)
+    status.toggleAttribute('data-saved', !dirty && saved)
   }
-  setStatus(card ? '已载入「' + card.name + '」' : '还没有角色卡，点「新建」开始')
+  setStatus(card ? '已载入「' + card.name + '」 · 修改会自动保存' : '还没有角色卡，点「新建角色」开始')
 
   if (card) {
     const select = section.querySelector<HTMLSelectElement>('[data-ce="ageRating"]')
     if (select) select.value = card.ageRating
   }
 
-  /* ---------- 12 个性格维度：这里不再编辑 ----------
-   * 原先「看卡」和「角色工坊」各有一套滑条，改了一处另一处不动，
-   * 用户按了保存才发现只有一份生效。现在维度只在角色工坊那边调。
-   *
-   * 关键：这里不渲染也就不往 patch 里塞 dims —— 主进程按已知键逐个覆盖，
-   * 没传的维度保持原值，不会被清空（见 cards:save 的 dims 处理）。
-   */
-
-  // 记录编辑值
+  const studio = host.closest<HTMLElement>('.studio-editor')
+  let targetCardId = card?.id || activeId
   const values: Record<string, string> = {}
+  const ac = new AbortController()
+  let autoTimer = 0
+  let isDirty = false
+  let isSaving = false
+  let saveAgain = false
+
+  const collectPatch = (): Record<string, unknown> => {
+    const patch: Record<string, unknown> = studio ? readStudioRolePatch(studio) : { ...values }
+    for (const [k, v] of Object.entries(values)) patch[k] = v
+    const nameInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
+    const nickInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="nickname"]')
+    const phraseInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="catchphrase"]')
+    if (nameInput) patch.name = nameInput.value.trim()
+    if (nickInput) patch.address = nickInput.value.trim()
+    if (phraseInput) patch.catchphrase = phraseInput.value.trim()
+    return patch
+  }
+
+  const saveNow = async (opts: { manual?: boolean; quiet?: boolean } = {}): Promise<boolean> => {
+    const { manual = false, quiet = false } = opts
+    if (autoTimer) {
+      window.clearTimeout(autoTimer)
+      autoTimer = 0
+    }
+    if (!manual && !isDirty) return true
+    if (isSaving) {
+      saveAgain = true
+      return true
+    }
+    isSaving = true
+    isDirty = false
+    const patch = collectPatch()
+    try {
+      let id = targetCardId || (await resolveActiveId())
+      let result: { ok: boolean; error?: string } | null = null
+      if (!id) {
+        const created = await cards.create(String(patch.name || '新角色'), patch)
+        if (!created?.id) {
+          isDirty = true
+          if (!quiet) setStatus('还没有角色卡，先点「新建角色」', true)
+          return false
+        }
+        targetCardId = created.id
+        id = created.id
+        result = { ok: true }
+        void syncCardsToRail()
+      } else {
+        result = await cards.save(id, patch)
+      }
+      if (!result?.ok) {
+        isDirty = true
+        if (!quiet) setStatus('保存失败：' + (result?.error ?? '未知原因'), true)
+        return false
+      }
+      if (section.isConnected) {
+        const nextName = typeof patch.name === 'string' ? patch.name : ''
+        if (nextName) {
+          const railCard = [...document.querySelectorAll<HTMLElement>('.v-studio [data-card]')].find(
+            (node) => node.dataset.card === id,
+          )
+          const railName = railCard?.querySelector<HTMLElement>('.card-name')
+          if (railName && railName.textContent !== nextName) railName.textContent = nextName
+          const islandRole = document.querySelector<HTMLElement>('.proto-picker-status-title')
+          if (islandRole && islandRole.textContent !== nextName) islandRole.textContent = nextName
+        }
+        if (manual) {
+          setStatus('已保存 ✓', false, true)
+          window.__toast?.('角色已保存')
+        } else if (!quiet) {
+          setStatus('已自动保存 ✓', false, true)
+        }
+      }
+      return true
+    } catch {
+      isDirty = true
+      if (!quiet && section.isConnected) setStatus('自动保存失败', true)
+      return false
+    } finally {
+      isSaving = false
+      if (saveAgain) {
+        saveAgain = false
+        if (isDirty) void saveNow({ manual: false, quiet })
+      }
+    }
+  }
+
+  const scheduleAutoSave = (delay = 450): void => {
+    if (window.__ceHydrating) return
+    isDirty = true
+    setStatus('正在自动保存…', true)
+    if (autoTimer) window.clearTimeout(autoTimer)
+    autoTimer = window.setTimeout(() => {
+      autoTimer = 0
+      void saveNow({ manual: false })
+    }, delay)
+  }
+
+  const flushSelf = (): Promise<boolean> => saveNow({ manual: false, quiet: true })
+  window.__costudyFlushCardAutoSave = flushSelf
+
+  const cleanupAutoSave = (): void => {
+    if (autoTimer) {
+      window.clearTimeout(autoTimer)
+      autoTimer = 0
+    }
+    ac.abort()
+    if (window.__costudyFlushCardAutoSave === flushSelf) {
+      window.__costudyFlushCardAutoSave = null
+    }
+  }
+
   section.querySelectorAll<HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>('[data-ce]').forEach((el) => {
     const key = el.dataset.ce ?? ''
     values[key] = el.value
-    el.addEventListener('input', () => {
-      values[key] = el.value
-      setStatus('有未保存的修改', true)
-      if (el instanceof HTMLTextAreaElement) autoSizeTextarea(el)
-    })
+    el.addEventListener(
+      'input',
+      () => {
+        values[key] = el.value
+        if (el instanceof HTMLTextAreaElement) autoSizeTextarea(el)
+        scheduleAutoSave(450)
+      },
+      { signal: ac.signal },
+    )
+    el.addEventListener(
+      'change',
+      () => {
+        values[key] = el.value
+        scheduleAutoSave(80)
+      },
+      { signal: ac.signal },
+    )
   })
 
-  // 多行框：挂载时先量一次高度，再接上「展开 / 收起」
+  if (studio) {
+    studio.addEventListener(
+      'input',
+      (ev) => {
+        if (window.__ceHydrating) return
+        const target = ev.target
+        if (!(target instanceof HTMLElement)) return
+        if (target.matches('[data-in]')) scheduleAutoSave(450)
+        else if (target.matches('[data-slider]')) scheduleAutoSave(220)
+      },
+      { signal: ac.signal },
+    )
+    studio.addEventListener(
+      'change',
+      (ev) => {
+        if (window.__ceHydrating) return
+        const target = ev.target
+        if (!(target instanceof HTMLElement)) return
+        if (target.matches('[data-slider]')) scheduleAutoSave(60)
+      },
+      { signal: ac.signal },
+    )
+    studio.addEventListener(
+      'click',
+      (ev) => {
+        if (window.__ceHydrating) return
+        const target = ev.target
+        if (!(target instanceof HTMLElement)) return
+        if (target.closest('[data-segmented] [data-value]') || target.closest('[data-neutral]')) {
+          queueMicrotask(() => scheduleAutoSave(80))
+        }
+      },
+      { signal: ac.signal },
+    )
+    studio.addEventListener(
+      'focusout',
+      (ev) => {
+        const target = ev.target
+        if (target instanceof HTMLElement && target.matches('[data-in], [data-ce]') && isDirty) {
+          void saveNow({ manual: false })
+        }
+      },
+      { signal: ac.signal },
+    )
+  }
+
+  window.addEventListener(
+    'beforeunload',
+    () => {
+      if (isDirty) void saveNow({ manual: false, quiet: true })
+    },
+    { signal: ac.signal },
+  )
+
   section.querySelectorAll<HTMLTextAreaElement>('textarea[data-ce]').forEach((el) => {
     autoSizeTextarea(el)
     const btn = el.parentElement?.querySelector<HTMLElement>('[data-ce-expand]')
@@ -245,11 +396,12 @@ export async function mountCardEditor(): Promise<boolean> {
       autoSizeTextarea(el)
     })
   })
-  // 窗口变窄时重新计算换行后的高度。仅观察宽度变化，避免高度调整触发连锁重排。
+
   let editorWidth = 0
   const observer = new ResizeObserver(([entry]) => {
     if (!section.isConnected) {
       observer.disconnect()
+      cleanupAutoSave()
       return
     }
     if (entry.contentRect.width === editorWidth) return
@@ -290,133 +442,27 @@ export async function mountCardEditor(): Promise<boolean> {
     })
   }
 
-  const refresh = async (): Promise<void> => {
-    if (window.costudy?.rolePromptPreview) {
-      await syncCardsToRail()
-      await syncIdentityInputs()
-      await syncDimsFromCard()
-      section.remove()
-      await mountCardEditor()
-      return
-    }
-    await syncCardsToRail()
-    await syncIdentityInputs()
-    await syncDimsFromCard()
-    await syncPreviewReplyName()
-    section.remove()
-    window.dispatchEvent(new CustomEvent('costudy:card-changed'))
-    await mountCardEditor()
-  }
-
   section.querySelector('[data-ce-act="save"]')?.addEventListener('click', () => {
     void (async () => {
-      const nameInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
-      const nickInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="nickname"]')
-      const id = await resolveActiveId()
-      if (!id) {
-        setStatus('还没有角色卡，先点「新建」')
-        return
-      }
-      if (!section.isConnected || (card && card.id !== id)) return
-      const studio = host.closest<HTMLElement>('.studio-editor')
-      const patch: Record<string, unknown> = window.costudy?.rolePromptPreview && studio
-        ? readStudioRolePatch(studio)
-        : { ...values }
-      if (nameInput) patch.name = nameInput.value
-      if (nickInput) patch.address = nickInput.value
-      const result = await cards.save(id, patch)
-      if (result.ok) {
-        setStatus('已保存')
-        await refresh()
-        if (window.costudy?.rolePromptPreview) window.__toast?.('角色已保存')
-      } else {
-        setStatus('保存失败：' + (result.error ?? '未知原因'), true)
-      }
+      const ok = await saveNow({ manual: true })
+      if (ok) await syncPreviewReplyName()
     })()
   })
 
-  section.querySelector('[data-ce-act="new"]')?.addEventListener('click', () => {
-    void (async () => {
-      const created = await cards.create('新角色')
-      if (!created || !(await cards.setActive(created.id))) {
-        setStatus('新建角色失败', true)
-        return
-      }
-      setStatus('已新建')
-      await refresh()
-    })()
-  })
+  window.addEventListener(
+    'costudy:card-changed',
+    () => {
+      cleanupAutoSave()
+      if (!section.isConnected) return
+      section.remove()
+      void mountCardEditor()
+    },
+    { once: true },
+  )
 
-  section.querySelector('[data-ce-act="dup"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      if (!(await cards.duplicate(id))) {
-        setStatus('复制角色失败', true)
-        return
-      }
-      setStatus('已复制')
-      await refresh()
-    })()
-  })
-
-  section.querySelector('[data-ce-act="del"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      const ok = window.confirm('删除这张角色卡？这个操作不能撤销。')
-      if (!ok) return
-      await cards.remove(id)
-      setStatus('已删除')
-      await refresh()
-    })()
-  })
-
-  section.querySelector('[data-ce-act="export"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      const text = await cards.exportJson(id)
-      if (!text) return
-      try {
-        await navigator.clipboard.writeText(text)
-        setStatus('已复制到剪贴板（chara_card_v2）')
-      } catch {
-        window.prompt('导出内容（手动复制）：', text)
-      }
-    })()
-  })
-
-  section.querySelector('[data-ce-act="import"]')?.addEventListener('click', () => {
-    void (async () => {
-      let text = ''
-      try {
-        text = await navigator.clipboard.readText()
-      } catch {
-        text = window.prompt('粘贴角色卡 JSON：', '') ?? ''
-      }
-      if (!text.trim()) {
-        setStatus('剪贴板里没有内容')
-        return
-      }
-      const result = await cards.importJson(text)
-      if (result.ok) {
-        setStatus('已导入')
-        await refresh()
-      } else {
-        setStatus('导入失败：' + (result.error ?? '未知原因'), true)
-      }
-    })()
-  })
-
-  // 换卡后重挂一次：字段值、适龄下拉、当前 id 都要跟着换
-  window.addEventListener('costudy:card-changed', () => {
-    if (!section.isConnected) return
-    section.remove()
-    void mountCardEditor()
-  }, { once: true })
-
-  if (window.costudy?.rolePromptPreview) host.dispatchEvent(new Event('costudy:role-fields-loaded', { bubbles: true }))
+  if (window.costudy?.rolePromptPreview) {
+    host.dispatchEvent(new Event('costudy:role-fields-loaded', { bubbles: true }))
+  }
 
   return true
 }

@@ -386,17 +386,85 @@ const STYLE = `/* Companion · 布局层 */
   background: var(--blue);
 }
 .v-comp .dock-btn.search-toggle[data-on]:hover { background: var(--blue-press); }
-.v-comp .src-list {
-  margin-top: 6px;
-  padding-left: 0;
-  list-style: none;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--label-2);
-  word-break: break-all;
+.v-comp .src-fold {
+  margin-top: 10px;
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 13px;
+  background: #faf9f6;
+  border: 1px solid #e6e2da;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
-.v-comp .src-list a { color: #0a5cc4; text-decoration: none; }
-.v-comp .src-list a:hover { text-decoration: underline; }
+.v-comp .src-fold[open] {
+  display: block;
+  background: #faf9f6;
+  border-color: #dcd7ce;
+}
+.v-comp .src-fold-head {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  color: #4a4741;
+  border-radius: 12px;
+}
+.v-comp .src-fold[open] > .src-fold-head {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  border-bottom: 1px solid #ece8e0;
+  border-radius: 12px 12px 0 0;
+}
+.v-comp .src-fold-head::-webkit-details-marker { display: none; }
+.v-comp .src-fold-head:hover { background: #f3f1ec; }
+.v-comp .src-fold-ico {
+  display: inline-flex;
+  align-items: center;
+  color: #2f4d41;
+  flex: none;
+}
+.v-comp .src-fold-title { font-weight: 600; color: #2f4d41; }
+.v-comp .src-fold-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e8f0ec;
+  color: #2f4d41;
+  font-size: 11px;
+  font-weight: 600;
+}
+.v-comp .src-fold-chev {
+  margin-left: auto;
+  color: #78736c;
+  flex: none;
+  transition: transform 160ms ease;
+}
+.v-comp .src-fold[open] .src-fold-chev { transform: rotate(180deg); }
+.v-comp .src-list {
+  margin: 0;
+  padding: 8px 12px 10px 24px;
+  list-style: disc;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #78736c;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.v-comp .src-list li::marker { color: #9ab0a6; }
+.v-comp .src-list a {
+  color: #2f4d41;
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.v-comp .src-list a:hover { color: #1e352c; text-decoration: underline; }
 .v-comp .dock-btn.send { background: var(--blue); color: #fff; }
 .v-comp .dock-btn.send:hover { background: var(--blue-press); }
 
@@ -477,14 +545,20 @@ body:has(#stage .v-comp .learn-wrap) {
   min-height: 44px; padding: 7px 12px; border: 1px solid var(--separator); border-radius: 12px;
   line-height: 1.52; overflow-wrap: anywhere; cursor: pointer;
 }
-.v-comp .quiz-option input { margin: 0; accent-color: var(--blue); }
-.v-comp .quiz-option:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 1px; }
-.v-comp .quiz-option:has(:checked) { background: var(--blue-tint); border-color: var(--blue); }
+.v-comp .quiz-option input { margin: 0; accent-color: #2f4d41; }
+.v-comp .quiz-option:has(input:focus-visible) { outline: 2px solid #2f4d41; outline-offset: 1px; }
+.v-comp .quiz-option:has(:checked) { background: #eef4f1; border-color: #2f4d41; }
 .v-comp .learn-quiz fieldset:disabled .quiz-option { cursor: default; }
 .v-comp .quiz-option[data-result='correct'] { background: rgba(46,170,112,.12); border-color: #2c9b69; }
 .v-comp .quiz-option[data-result='wrong'] { background: rgba(232,83,76,.12); border-color: #d56058; }
 .v-comp .quiz-letter { color: var(--label-2); font-weight: 650; font-size: 13px; }
 .v-comp .quiz-actions { display: flex; justify-content: flex-end; margin-top: 13px; }
+.v-comp .quiz-actions .btn.primary {
+  height: 36px; padding: 0 20px; border-radius: 999px; border: 0;
+  background: #2f4d41; color: #ffffff; font-size: 13px; font-weight: 600;
+}
+.v-comp .quiz-actions .btn.primary:hover:not(:disabled) { background: #243d33; }
+.v-comp .quiz-actions .btn.primary:disabled { opacity: .42; cursor: default; }
 .v-comp .quiz-actions:has(button[hidden]), .v-comp .quiz-status:empty { display: none; }
 .v-comp .quiz-status { margin-top: 10px; font-weight: 650; line-height: 1.5; }
 .v-comp .learn-quiz[data-quiz-state] .quiz-status { padding-top: 12px; border-top: 1px solid var(--separator); outline: none; }

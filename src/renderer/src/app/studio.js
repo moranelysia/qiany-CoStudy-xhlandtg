@@ -415,10 +415,6 @@ function renderEditor(root) {
         <span class="rail-title">我的角色</span>
       </div>
       <div data-cards></div>
-      <div class="rail-foot">
-        <p class="small muted" style="margin:0 0 6px">模板起步</p>
-        <div data-templates style="display:grid;gap:4px"></div>
-      </div>
     </aside>
 
     <main>
@@ -537,7 +533,7 @@ function renderEditor(root) {
     if (compiled.textContent !== prompt) compiled.textContent = prompt;
   };
 
-  /* ---------- render: cards + templates ---------- */
+  /* ---------- render: cards ---------- */
   const cardsEl = root.querySelector('[data-cards]');
   cardsEl.innerHTML = TEMPLATES.slice(0, 3)
     .map(
@@ -547,18 +543,6 @@ function renderEditor(root) {
       <span class="card-meta">
         <span class="card-name">${esc(t.name)}</span>
         <span class="card-line">${esc(t.line)}</span>
-      </span>
-    </button>`
-    )
-    .join('');
-
-  const tplEl = root.querySelector('[data-templates]');
-  tplEl.innerHTML = TEMPLATES.slice(3)
-    .map(
-      (t) => `
-    <button class="card-item" data-template="${t.id}" style="padding:6px 8px">
-      <span class="card-meta">
-        <span class="card-name" style="font-size:12.5px">${esc(t.name)}</span>
       </span>
     </button>`
     )
@@ -661,11 +645,6 @@ function renderEditor(root) {
     const btn = e.target.closest('[data-card]');
     if (!btn) return;
     applyTemplate(btn.dataset.card);
-  });
-  tplEl.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-template]');
-    if (!btn) return;
-    applyTemplate(btn.dataset.template);
   });
 
   /** 同步"当前选中的角色"高亮：我的角色 + 模板起步 两张列表一起管 */

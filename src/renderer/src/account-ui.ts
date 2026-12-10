@@ -2,6 +2,8 @@ import { openSettings } from './settings-ui'
 import { openOverview } from './overview'
 import { openModelsPanel } from './models-ui'
 import { openVoiceSettings } from './voice-ui'
+import { openMemoryLibrary } from './memory-ui'
+import { fmtCny, openBillingModal } from './billing-ui'
 
 interface LocalAccount {
   name: string
@@ -62,6 +64,7 @@ export function installAccountEntry(): void {
   ;(document.querySelector('.app-titlebar') ?? document.body).prepend(trigger)
 
   let hasApiKey = false
+  let billTotalText = '¥0.00'
   let mask: HTMLDivElement | null = null
 
   const renderTrigger = (): void => {
@@ -80,11 +83,19 @@ export function installAccountEntry(): void {
     } catch {
       hasApiKey = false
     }
+    try {
+      const b = await window.costudy?.billingSummary?.()
+      if (b && typeof b.totalCostCny === 'number') billTotalText = fmtCny(b.totalCostCny)
+    } catch {
+      /* ignore */
+    }
     renderTrigger()
     const dot = mask?.querySelector<HTMLElement>('[data-acc-api-dot]')
     const stateText = mask?.querySelector<HTMLElement>('[data-acc-api-state]')
+    const billBadge = mask?.querySelector<HTMLElement>('[data-acc-bill-state]')
     if (dot) dot.classList.toggle('is-on', hasApiKey)
     if (stateText) stateText.textContent = hasApiKey ? '已配置' : '未配置'
+    if (billBadge) billBadge.textContent = billTotalText
   }
 
   const onKey = (ev: KeyboardEvent): void => {
@@ -140,6 +151,23 @@ export function installAccountEntry(): void {
           </span>
           <span class="acc-item-arr">→</span>
         </button>
+        <button type="button" class="acc-item" data-acc-act="memory">
+          <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="4.2" rx="4.8" ry="1.8"/><path d="M3.2 4.2v3.6c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8V4.2"/><path d="M3.2 7.8v3.6c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8V7.8"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">记忆库</span>
+            <span class="acc-item-desc">检索与管理长期记忆记录</span>
+          </span>
+          <span class="acc-item-arr">→</span>
+        </button>
+        <button type="button" class="acc-item" data-acc-act="billing">
+          <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 2.5h9.6v11l-1.6-1.1-1.6 1.1L8 12.4l-1.6 1.1-1.6-1.1-1.6 1.1v-11z"/><path d="M5.5 6h5M5.5 8.8h3.5"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">账单</span>
+            <span class="acc-item-desc">查看 API 消耗与累计花费</span>
+          </span>
+          <span class="acc-item-badge" data-acc-bill-state>${esc(billTotalText)}</span>
+          <span class="acc-item-arr">→</span>
+        </button>
         <button type="button" class="acc-item" data-acc-act="models">
           <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6 6h4v4H6z"/></svg></span>
           <span class="acc-item-body">
@@ -186,6 +214,8 @@ export function installAccountEntry(): void {
         closeMenu()
         if (act === 'api') void openSettings()
         else if (act === 'profile') void openOverview()
+        else if (act === 'memory') void openMemoryLibrary()
+        else if (act === 'billing') void openBillingModal()
         else if (act === 'models') void openModelsPanel()
         else if (act === 'voice') void openVoiceSettings()
       })

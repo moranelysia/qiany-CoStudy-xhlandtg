@@ -443,20 +443,25 @@ async function fill(stage, signal) {
 
   if (activePlan && Array.isArray(activePlan.stages) && activePlan.stages.length) {
     const curSt = activePlan.stages[activePlan.activeStageIndex] || activePlan.stages[0]
-    const completedCnt = activePlan.stages.filter((s) => s.status === 'completed').length
     let totalPts = 0
     let donePts = 0
+    let progSum = 0
     for (const s of activePlan.stages) {
       const kps = Array.isArray(s.keyPoints) ? s.keyPoints : []
-      totalPts += kps.length
-      if (s.status === 'completed') donePts += kps.length
-      else donePts += kps.filter((k) => k.done).length
+      for (const k of kps) {
+        totalPts += 1
+        const p = Number.isFinite(Number(k.progress))
+          ? Math.max(0, Math.min(100, Math.round(Number(k.progress))))
+          : 0
+        progSum += p
+        if (p >= 100) donePts += 1
+      }
     }
-    const pct = totalPts > 0 ? Math.round((donePts / totalPts) * 100) : Math.round((completedCnt / activePlan.stages.length) * 100)
+    const pct = totalPts > 0 ? Math.round(progSum / totalPts) : 0
     if (goalEl) goalEl.textContent = activePlan.title + ' · ' + curSt.title
-    if (note) note.textContent = curSt.goal || '在伴学页右侧可查看全部后续阶段与阶段总结。'
+    if (note) note.textContent = curSt.goal || '在伴学页右侧可查看实时知识点进度与学习报告。'
     if (prog) prog.style.width = pct + '%'
-    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已完成 ' + completedCnt + '/' + activePlan.stages.length + ' 阶段'
+    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已掌握 ' + donePts + '/' + totalPts + ' 知识点'
   } else {
     if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
     if (note) {

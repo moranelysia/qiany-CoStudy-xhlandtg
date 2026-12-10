@@ -16,8 +16,9 @@
  *   任何一步出错（这家模型不支持 tools / 参数格式不对 / 网络挂）都把 error 返回给调用方，
  *   由调用方决定退回普通 complete()。这里不吞异常、也不假装成功。
  */
-import type { ChatMessage, CompleteOptions } from './client'
-import { readChatStream, type ChatToolCall } from '../../shared/chat-stream'
+import { setLastUsage, type ChatMessage, type CompleteOptions } from './client'
+import { readChatStream, type ChatStreamUsage, type ChatToolCall } from '../../shared/chat-stream'
+import { recordBillingUsage } from '../billing/ledger'
 import type { LearnQuiz } from '../../shared/learn-quiz'
 import { takeLearnActivities } from '../learn/quiz'
 import type { GeneratedActivity } from '../../shared/generative-ui'
@@ -262,9 +263,9 @@ export async function completeWithTools(
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), Math.max(5000, cfg.timeoutMs))
     const deadline = setTimeout(() => controller.abort(), Math.max(150000, cfg.timeoutMs))
-    let data: { choices?: RawChoice[] }
+    let data: { choices?: RawChoice[]; usage?: ChatStreamUsage }
     try {
-      const requestRound = (stream: boolean) => fetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+      const requestRound = (stream: boolean, includeUsage = true) => fetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.apiKey },
         body: JSON.stringify({
@@ -275,14 +276,22 @@ export async function completeWithTools(
           temperature: options.temperature ?? 0.6,
           max_tokens: options.maxTokens ?? 1200,
           ...(options.thinking ? { thinking: options.thinking } : {}),
-          ...(stream ? { stream: true } : {}),
+          ...(stream
+            ? includeUsage
+              ? { stream: true, stream_options: { include_usage: true } }
+              : { stream: true }
+            : {}),
         }),
         signal: controller.signal,
       })
-      let res = await requestRound(Boolean(options.onText))
+      let res = await requestRound(Boolean(options.onText), true)
       if (options.onText && [400, 415, 422, 501].includes(res.status)) {
         await res.body?.cancel().catch(() => undefined)
-        res = await requestRound(false)
+        res = await requestRound(true, false)
+      }
+      if (options.onText && [400, 415, 422, 501].includes(res.status)) {
+        await res.body?.cancel().catch(() => undefined)
+        res = await requestRound(false, false)
       }
       if (!res.ok) {
         const body = await res.text().catch(() => '')
@@ -290,9 +299,28 @@ export async function completeWithTools(
       }
       if (res.headers.get('content-type')?.includes('text/event-stream')) {
         const streamed = await readChatStream(res, (text) => options.onText?.(joinReply(text)), () => timer.refresh())
+        const recorded = recordBillingUsage({
+          model: cfg.model,
+          baseUrl: cfg.baseUrl,
+          usage: streamed.usage,
+          messages: convo,
+          completionText: streamed.content + (streamed.toolCalls?.length ? JSON.stringify(streamed.toolCalls) : ''),
+          source: 'tool',
+        })
+        if (recorded) setLastUsage(recorded)
         data = { choices: [{ message: { content: streamed.content, tool_calls: streamed.toolCalls } }] }
       } else {
-        data = (await res.json()) as { choices?: RawChoice[] }
+        data = (await res.json()) as { choices?: RawChoice[]; usage?: ChatStreamUsage }
+        const msg0 = data.choices?.[0]?.message
+        const recorded = recordBillingUsage({
+          model: cfg.model,
+          baseUrl: cfg.baseUrl,
+          usage: data.usage,
+          messages: convo,
+          completionText: String(msg0?.content ?? '') + (msg0?.tool_calls?.length ? JSON.stringify(msg0.tool_calls) : ''),
+          source: 'tool',
+        })
+        if (recorded) setLastUsage(recorded)
       }
     } catch (err) {
       return {

@@ -16,7 +16,8 @@
  *   不动上层逻辑 —— 这才叫可替换。
  */
 import type { AgeRating } from '../character'
-import { readChatStream } from '../../shared/chat-stream'
+import { readChatStream, type ChatStreamUsage } from '../../shared/chat-stream'
+import { recordBillingUsage } from '../billing/ledger'
 
 /** OpenAI 兼容的多模态内容块（视觉模型用） */
 export type ChatContentPart =
@@ -87,7 +88,7 @@ class OpenAiCompatClient implements LlmClient {
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs)
     const deadline = options.onText ? setTimeout(() => controller.abort(), Math.max(150000, this.config.timeoutMs)) : undefined
     try {
-      const request = (stream: boolean) => fetch(this.config.baseUrl + '/chat/completions', {
+      const request = (stream: boolean, includeUsage = true) => fetch(this.config.baseUrl + '/chat/completions', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -99,15 +100,23 @@ class OpenAiCompatClient implements LlmClient {
           temperature: options.temperature ?? 0.7,
           max_tokens: options.maxTokens ?? 2000,
           ...(options.thinking ? { thinking: options.thinking } : {}),
-          ...(stream ? { stream: true } : {}),
+          ...(stream
+            ? includeUsage
+              ? { stream: true, stream_options: { include_usage: true } }
+              : { stream: true }
+            : {}),
           ...(options.json ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: controller.signal,
       })
-      let response = await request(Boolean(options.onText))
+      let response = await request(Boolean(options.onText), true)
       if (options.onText && [400, 415, 422, 501].includes(response.status)) {
         await response.body?.cancel().catch(() => undefined)
-        response = await request(false)
+        response = await request(true, false)
+      }
+      if (options.onText && [400, 415, 422, 501].includes(response.status)) {
+        await response.body?.cancel().catch(() => undefined)
+        response = await request(false, false)
       }
 
       if (!response.ok) {
@@ -116,35 +125,35 @@ class OpenAiCompatClient implements LlmClient {
       }
 
       if (options.onText && response.headers.get('content-type')?.includes('text/event-stream')) {
-        const { content } = await readChatStream(response, options.onText, () => timer.refresh())
+        const { content, usage } = await readChatStream(response, options.onText, () => timer.refresh())
+        const recorded = recordBillingUsage({
+          model: this.config.model,
+          baseUrl: this.config.baseUrl,
+          usage,
+          messages,
+          completionText: content,
+          source: 'chat',
+        })
+        if (recorded) lastUsage = recorded
         if (content.trim()) return content
         throw new Error('模型没有返回可显示的回答')
       }
 
       const data = (await response.json()) as {
-        // 服务端会回真实用量（DeepSeek/OpenAI 兼容协议都有）：这是圆环最靠谱的数据源，
-        // 比按字数估算准得多。拿到就记下来，界面读它。
-        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
-        choices?: Array<{ message?: { content?: string } }>
+        usage?: ChatStreamUsage
+        choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>
       }
-      try {
-        const u = data.usage
-        if (u && Number.isFinite(Number(u.total_tokens))) {
-          lastUsage = {
-            promptTokens: Number(u.prompt_tokens ?? 0),
-            completionTokens: Number(u.completion_tokens ?? 0),
-            totalTokens: Number(u.total_tokens ?? 0),
-            at: Date.now(),
-          }
-        }
-      } catch {
-        /* 用量字段有问题不影响取正文 */
-      // —— 用量记录结束 ——
-      }
-      const message = data.choices?.[0]?.message as
-        | { content?: string; reasoning_content?: string }
-        | undefined
+      const message = data.choices?.[0]?.message
       const content = message?.content
+      const recorded = recordBillingUsage({
+        model: this.config.model,
+        baseUrl: this.config.baseUrl,
+        usage: data.usage,
+        messages,
+        completionText: typeof content === 'string' ? content : String(message?.reasoning_content ?? ''),
+        source: 'complete',
+      })
+      if (recorded) lastUsage = recorded
       if (typeof content === 'string' && content.trim()) return content
 
       // 空正文最常见的原因是 max_tokens 被推理吃光了。
@@ -244,4 +253,8 @@ let lastUsage: LastUsage | null = null
 
 export function getLastUsage(): LastUsage | null {
   return lastUsage
+}
+
+export function setLastUsage(usage: LastUsage | null): void {
+  lastUsage = usage
 }

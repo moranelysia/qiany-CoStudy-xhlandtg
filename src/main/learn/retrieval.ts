@@ -19,6 +19,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { listSessions } from './session-store'
 
 export interface Chunk {
   sessionId: string
@@ -85,8 +86,8 @@ function readJsonl(file: string): Array<{ role: string; text: string; at?: strin
   }
 }
 
-/** 把 sessions 目录下的所有会话切成问答块 */
-export function collectChunks(dataDir: string): Chunk[] {
+/** 把 sessions 目录下的所有会话切成问答块；传入 filterCardId 时过滤掉其他角色的会话以防串台 */
+export function collectChunks(dataDir: string, filterCardId = ''): Chunk[] {
   const dir = path.join(dataDir, '会话')
   let files: string[] = []
   try {
@@ -94,9 +95,21 @@ export function collectChunks(dataDir: string): Chunk[] {
   } catch {
     return []
   }
+  const cardBySession = new Map<string, string>()
+  try {
+    for (const item of listSessions(dataDir)) {
+      if (item?.id && item?.cardId) cardBySession.set(item.id, item.cardId)
+    }
+  } catch {
+    /* ignore */
+  }
   const chunks: Chunk[] = []
   for (const file of files) {
     const sessionId = file.replace(/\.jsonl$/, '')
+    if (filterCardId) {
+      const owner = cardBySession.get(sessionId)
+      if (owner && owner !== filterCardId) continue
+    }
     const rows = readJsonl(path.join(dir, file))
     // 用三个标量而不是可空对象：闭包里的可空对象会被 TS 收窄成 never
     let pendingText: string | null = null
@@ -135,14 +148,14 @@ const B = 0.75
 export function searchSessions(
   dataDir: string,
   query: string,
-  options: { topK?: number; minScore?: number } = {},
+  options: { topK?: number; minScore?: number; cardId?: string } = {},
 ): Hit[] {
   const topK = options.topK ?? 3
   const minScore = options.minScore ?? 0.5
   const queryTokens = Array.from(new Set(tokenize(query)))
   if (!queryTokens.length) return []
 
-  const chunks = collectChunks(dataDir)
+  const chunks = collectChunks(dataDir, String(options.cardId ?? ''))
   if (!chunks.length) return []
 
   const docs: Doc[] = chunks.map((chunk) => {

@@ -10,6 +10,7 @@ import { installTemplateEntry } from './template-ui'
 import { installModeHomeEntry } from './mode-home'
 import { installCardViewEntry } from './card-view'
 import { installLearnSession } from './learn-ui'
+import { installRoleSwitch } from './role-switch-ui'
 import { installTemplateCards } from './template-cards'
 import { installParamsToggle } from './params-ui'
 import { installWindowControls } from './window-controls'
@@ -292,6 +293,11 @@ function installVariantPicker(stage: HTMLElement): () => void {
       const roleObserver = rail ? new MutationObserver(updateStatus) : undefined
       if (rail) roleObserver?.observe(rail, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
       disposePage = () => {
+        try {
+          void window.__costudyFlushCardAutoSave?.()
+        } catch {
+          /* ignore */
+        }
         cleanup?.()
         roleObserver?.disconnect()
       }
@@ -430,6 +436,7 @@ function boot(): void {
   installModeHomeEntry()
   installCardViewEntry()
   installLearnSession()
+  installRoleSwitch()
   installTemplateCards()
   installParamsToggle()
   installWindowControls()
