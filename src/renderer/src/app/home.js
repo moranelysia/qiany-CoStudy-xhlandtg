@@ -92,6 +92,7 @@ export function mount(stage) {
             <h1 class="hm-title" data-hm-title data-hm-hi>欢迎回来，今天也一起进步</h1>
           </div>
           <div class="hm-hero-r">
+            ${web ? '<a class="hm-material" href="./trial.html">试学一道题</a>' : ''}
             ${window.costudy?.studyPlan ? `<button class="hm-material" type="button" data-add-material>${ICON.books}添加资料</button>` : ''}
             <button class="hm-cta" type="button" data-hm-start>开始学习${ICON.arrow}</button>
           </div>

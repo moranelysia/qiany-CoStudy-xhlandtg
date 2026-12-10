@@ -95,6 +95,9 @@ export function openRoleSwitchDialog(info: RoleSwitchInfo): Promise<RoleSwitchMo
   ensureRoleSwitchStyle()
   return new Promise((resolve) => {
     const targetName = info.targetCardName || '目标角色'
+    const handoffDescription = document.documentElement.dataset.platform === 'web'
+      ? '只交接当前课程、学习目标和已完成的问答轮数。'
+      : '仅提取刚才的题目与卡点（剔除旧角色语气）。'
     const mask = document.createElement('div')
     mask.className = 'rs-mask'
     const options: Array<{
@@ -122,7 +125,7 @@ export function openRoleSwitchDialog(info: RoleSwitchInfo): Promise<RoleSwitchMo
             primary: false,
             badge: '',
             title: '带着当前学习进度新开对话',
-            desc: '仅提取刚才的题目与卡点（剔除旧角色语气），交给「' + targetName + '」接棒。',
+            desc: handoffDescription,
           },
           {
             mode: 'fresh',
@@ -138,7 +141,7 @@ export function openRoleSwitchDialog(info: RoleSwitchInfo): Promise<RoleSwitchMo
             primary: true,
             badge: '推荐',
             title: '接续当前学习进度',
-            desc: '仅提取刚才的题目与卡点（剔除旧角色语气），交给「' + targetName + '」自然接棒。',
+            desc: handoffDescription,
           },
           {
             mode: 'fresh',

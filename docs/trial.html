@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7fb">
+  <meta name="theme-color" content="#f4f2ed">
   <title>试学一道题 · CoStudy 伴学</title>
   <link rel="icon" href="./media/costudy-icon.png" type="image/png" sizes="256x256">
-  <link rel="stylesheet" href="./trial.css?v=20261126-icon">
-  <script src="./trial.js?v=20261126-web-experience" defer></script>
+  <link rel="stylesheet" href="./trial.css?v=20261210-web-study">
+  <script src="./trial.js?v=20261210-web-study" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -24,7 +24,7 @@
         <div>
           <p class="eyebrow">互动样例 · 预设题目与反馈</p>
           <h1 id="lesson-title">配方法：要补多少？</h1>
-          <p>样例会根据你的选择推进，结束后生成本次作答小结。</p>
+          <p>读一段讲义，选搭子解题，中途可以换人接棒。</p>
         </div>
         <button class="text-button" type="button" id="restart" hidden>重新体验</button>
       </header>
@@ -33,9 +33,24 @@
         <li aria-current="step"><span>1</span> 选搭子</li>
         <li><span>2</span> 试答与订正</li>
         <li><span>3</span> 同类复测</li>
-        <li><span>4</span> 学习结果</li>
+        <li><span>4</span> 学习报告</li>
       </ol>
-      <div id="lesson-content"></div>
+      <div class="lesson-grid">
+        <div id="lesson-content"></div>
+        <aside class="lesson-plan" aria-labelledby="plan-title">
+          <h2 id="plan-title">样例学习方案</h2>
+          <p id="plan-status">完成 0 / 2 项</p>
+          <progress id="plan-progress" value="0" max="2" aria-labelledby="plan-status"></progress>
+          <ul class="plan-points">
+            <li data-plan-point>构造完全平方 <span>待完成</span></li>
+            <li data-plan-point>独立尝试同类题 <span>待完成</span></li>
+          </ul>
+          <details class="lesson-source">
+            <summary>查看讲义摘录</summary>
+            <p>把 x² + bx 凑成完全平方时，先找出一次项系数 b，再将它除以 2。所补的常数项是这个结果的平方。</p>
+          </details>
+        </aside>
+      </div>
       <noscript><p>请启用 JavaScript 后刷新页面，即可开始互动样例。</p></noscript>
     </section>
   </main>

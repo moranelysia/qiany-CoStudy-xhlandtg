@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>伴学 CoStudy（Web 体验版）</title>
+    <title>CoStudy 伴学 · 网页端</title>
     <link rel="icon" href="./media/costudy-icon.png" type="image/png" sizes="256x256" />
     <style>
       /* 窗口透明：窗口后面就是桌面（Windows 上是系统亚克力）。
@@ -84,6 +84,7 @@
       #stage .v-studio .rail-foot [data-profile] { display: none; }
       #stage .v-home [hidden] { display: none !important; }
       #stage .v-home .hm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #stage .v-home a.hm-material { text-decoration: none; }
 
       @media (max-width: 760px) {
         #stage .app.studio-editor {
@@ -146,7 +147,7 @@
         <span class="proto-picker-status-sub"></span>
       </span>
     </nav>
-      <a id="web-badge" href="./index.html" title="返回介绍页；对话、附件和交互记录保存在本机浏览器；工作区代码执行、MCP 作图和联网检索可在桌面版使用">← 介绍页 · Web 体验版</a>
+      <a id="web-badge" href="./index.html" title="返回介绍页；网页的对话、附件与交互记录保存在当前浏览器">← 介绍页</a>
     <section id="boot-error" role="status" hidden style="padding:24px">
       <p>网页资源加载失败，请重新加载。</p>
       <button type="button" id="boot-retry">重新加载</button>
@@ -155,10 +156,10 @@
     <script>
       (function () {
         var fallback = {
-          entry: 'assets/index-Fvr_plFl.js',
+          entry: 'assets/index-DxGJ8DPD.js',
           css: 'assets/index-BA5FbX2k.css',
           bridge: 'bridge.js',
-          v: '20261210-v1.0.30'
+          v: '20261210-web-study'
         }
         function asset(path, v) {
           return './' + path + '?v=' + encodeURIComponent(v)

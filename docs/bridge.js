@@ -16,7 +16,7 @@
   var KEY = 'costudy.web.v1'
 
   /* 构建标记：用于确认浏览器加载的是哪一版桥接层 */
-  var BUILD = '20261127-web-attachments'
+  var BUILD = '20261210-web-study'
   try { window.__COSTUDY_WEB_BUILD = BUILD; console.info('[CoStudy] web bridge ' + BUILD) } catch (e) {}
   /* 角色卡默认值：字段与桌面端 CardDetail 对齐（src/preload 的 CardSummary / CardDetail）。
      dims / teaching / catchphrase 是角色工坊还在用的历史字段，保留以免旧数据丢失。 */
@@ -197,10 +197,15 @@
   function findSession(id) {
     return S.sessions.find(function (item) { return item.id === id })
   }
+  function recentRoleSession(cardId, withMessages = false) {
+    return S.sessions.findLast(function (session) {
+      return session.cardId === cardId && (!withMessages || session.messages.length > 0)
+    })
+  }
   function ensureSession() {
     var cardId = activeCard().id
     var current = findSession(S.currentSessionId)
-    if (current?.cardId !== cardId) current = S.sessions.find(function (session) { return session.cardId === cardId })
+    if (current?.cardId !== cardId) current = recentRoleSession(cardId)
     if (!current) {
       current = { id: uid('session'), cardId: cardId, title: '新对话', createdAt: now(), messages: [] }
       S.sessions.push(current)
@@ -210,7 +215,8 @@
     return current
   }
   function sessionMeta(current) {
-    return { id: current.id, title: current.title, phase: 'opening', point: S.topic.course, count: current.messages.length }
+    return { id: current.id, title: current.title, phase: 'opening', point: S.topic.course,
+      count: current.messages.length, handoffBrief: current.handoffBrief, handoffFromName: current.handoffFromName }
   }
   function indexedMemories() {
     return S.memories.filter(function (entry) {
@@ -272,17 +278,18 @@
       ...S.plugins.filter(function (plugin) { return plugin.id in TEACHING }).map(function (plugin) {
         return plugin.name + '（' + (plugin.enabled ? '开启' : '关闭') + '）：' + TEACHING[plugin.id][plugin.enabled ? 0 : 1]
       }),
-      '【当前是浏览器体验版】你没有工具：不能画图、不能执行代码、不能联网、不能读写文件。'
-        + '做不到就直接说明，不要假装做过。',
+      '【当前是网页版】可以用应用的交互卡片协议绘制教学示意和制作练习。'
+        + '当前没有桌面端 MCP、工作区或联网检索权限；对于用户随消息提供的附件，只使用实际收到的内容。',
       '【硬约束】全年龄向：不做心理诊断、不索取真实个人信息、不建立情感依赖话术、不适龄内容一律拒绝。'
     ]
     return lines.filter(Boolean).join('\n')
   }
 
-  function systemPrompt() {
+  function systemPrompt(session) {
     return [
       rolePrompt(),
       '【本节主题】' + S.topic.course + '\n【今天的目标】' + S.topic.goal,
+      session.handoffBrief ? '【学习进度交接】\n' + session.handoffBrief : '',
       ...visibleMemories().slice(-6).map(function (m) { return '【学习者记录】' + m.text })
     ].join('\n')
   }
@@ -550,6 +557,49 @@
       return Object.assign({}, S.topic)
     },
     sessionEnsure: async function () { return sessionMeta(ensureSession()) },
+    sessionRoleSwitchInfo: async function (targetCardId) {
+      var target = S.cards.find(function (card) { return card.id === targetCardId })
+      if (!target) return { ok: false, error: '找不到要切换的角色。' }
+      var from = activeCard()
+      var source = ensureSession()
+      var previous = recentRoleSession(target.id, true)
+      return { ok: true, same: from.id === target.id, fromCardId: from.id, fromCardName: from.name,
+        fromHasMessages: source.messages.length > 0, fromMessageCount: source.messages.length,
+        targetCardId: target.id, targetCardName: target.name, targetHasHistory: Boolean(previous),
+        targetMessageCount: previous?.messages.length }
+    },
+    sessionSwitchRole: async function (payload) {
+      var target = S.cards.find(function (card) { return card.id === payload?.targetCardId })
+      var mode = payload?.mode
+      if (!target || !['resume', 'fresh', 'handoff'].includes(mode)) {
+        return { ok: false, error: '角色或切换方式无效。' }
+      }
+      var from = activeCard()
+      var source = ensureSession()
+      if (target.id === from.id) return { ok: true, mode: mode, session: sessionMeta(source) }
+      var next = mode === 'resume' ? recentRoleSession(target.id, true) : null
+      var created = !next
+      if (created) {
+        next = { id: uid('session'), cardId: target.id, title: '新对话', createdAt: now(), messages: [] }
+        if (mode === 'handoff') {
+          // 只交接学习目标与已保存的问答轮数，避免把旧角色台词放进新会话的模型上下文。
+          var turns = source.messages.filter(function (message) { return message.role === 'user' }).length
+          next.handoffBrief = '课程：' + String(S.topic.course || '').slice(0, 120) +
+            '\n学习目标：' + String(S.topic.goal || '').slice(0, 400) + '\n上一会话已完成问答：' + turns + ' 轮。'
+          next.handoffFromName = from.name
+        }
+        S.sessions.push(next)
+      }
+      S.activeCardId = target.id
+      S.currentSessionId = next.id
+      if (!save()) {
+        S.activeCardId = from.id
+        S.currentSessionId = source.id
+        if (created) S.sessions.pop()
+        return { ok: false, error: '浏览器无法保存角色切换，请检查本地存储。' }
+      }
+      return { ok: true, mode: mode, session: sessionMeta(next) }
+    },
     sessionList: async function () {
       return S.sessions.filter(function (session) { return session.messages.length > 0 }).map(function (session) {
         var first = session.messages.find(function (message) { return message.role === 'user' })
@@ -578,11 +628,17 @@
       if (!current) return { ok: false, removed: 0, error: '找不到这段对话' }
       var previous = current.messages
       var previousRecords = current.activityRecords
+      var previousHandoff = current.handoffBrief
+      var previousHandoffName = current.handoffFromName
       current.messages = []
       delete current.activityRecords
+      delete current.handoffBrief
+      delete current.handoffFromName
       if (!save()) {
         current.messages = previous
         current.activityRecords = previousRecords
+        current.handoffBrief = previousHandoff
+        current.handoffFromName = previousHandoffName
         return { ok: false, removed: 0, error: '浏览器无法保存清空结果。' }
       }
       await removeAttachments(previous.flatMap(function (message) { return message.attachments || [] }))
@@ -638,7 +694,7 @@
       if (!current || current.cardId !== activeCard().id) return { ok: false, error: '已切换对话，请在当前会话重新发送。' }
       var previousMessages = current.messages
       var recent = previousMessages.slice(-24)
-      var instructions = systemPrompt()
+      var instructions = systemPrompt(current)
       var expectedQuestions = generatedAdapter?.requestedQuizSize?.(text) || 0
       if (generatedAdapter) {
         instructions += '\n\n' + generatedAdapter.guide

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="CoStudy 伴学是 Windows 上的学习搭子，支持角色与教法定制、七阶段教学、交互图示和学习报告。也可免密钥试学一道题。">
-  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="CoStudy 伴学支持自定义学习搭子、角色交接、交互练习和教材学习方案。用约 90 秒试学，或进入网页端开始伴学。">
+  <meta name="theme-color" content="#f4f2ed">
   <title>CoStudy 伴学 · 你的专属学习搭子</title>
   <link rel="icon" href="./media/costudy-icon.png" type="image/png" sizes="256x256">
-  <link rel="stylesheet" href="./trial.css?v=20261126-icon">
+  <link rel="stylesheet" href="./trial.css?v=20261210-web-study">
   <script>
     if (location.hash === '#lesson') location.replace('./trial.html');
   </script>
@@ -18,7 +18,7 @@
       <img class="brand-mark" src="./media/costudy-icon.png" width="37" height="37" alt="">
       <span>CoStudy <small>伴学</small></span>
     </a>
-    <a class="download" href="#capabilities">桌面版能力</a>
+    <a class="download" href="#capabilities">功能介绍</a>
   </header>
 
   <main>
@@ -26,31 +26,49 @@
       <div class="hero-copy">
         <p class="eyebrow">Cos 饰演 + Study 学习</p>
         <h1 id="hero-title">选个学习搭子，<br><em>弄懂卡住的那一步。</em></h1>
-        <p class="intro">自定义一位伴学搭子。它会找出你卡住的步骤、用图把概念讲清楚，并把本次进度和待复习内容整理成报告。</p>
+        <p class="intro">给搭子设定性格与教法，按你卡住的步骤拆开讲。学到一半换角色，也可以带着当前学习目标继续。</p>
         <div class="hero-actions">
           <a class="button primary" href="https://github.com/moranelysia/qiany-CoStudy-xhlandtg/releases/latest/download/CoStudy-Desktop-Setup.exe">下载桌面版 <span aria-hidden="true">↓</span></a>
           <a class="button" href="./trial.html">试学一道题 <span aria-hidden="true">→</span></a>
           <a class="button" href="./app.html">进入网页端 <span aria-hidden="true">→</span></a>
         </div>
-        <p class="fine">桌面版适用于 Windows 10/11。试学约 90 秒，无需登录或密钥。网页端可自定义角色，自由问答需先配置模型。</p>
+        <p class="fine">试学约 90 秒，无需登录或密钥。网页自由问答需配置模型。桌面版适用于 Windows 10/11。</p>
       </div>
       <div class="hero-visual" aria-hidden="true">
         <div class="paper">
-          <div class="paper-head"><span>今天的学习目标</span><span>数学 / 配方法</span></div>
+          <div class="paper-head"><span>学习方案</span><span>数学 · 配方法</span></div>
           <div class="paper-equation">x² + bx + <span>?</span></div>
           <div class="paper-line"></div>
           <p>从一次项系数，找到要补的数。</p>
           <ul class="paper-steps">
-            <li><span>01</span> 找出卡点</li>
-            <li><span>02</span> 分步订正</li>
-            <li><span>03</span> 同类题复测</li>
+            <li>找到错步</li>
+            <li>交接给新搭子</li>
+            <li>复测并查看报告</li>
           </ul>
         </div>
       </div>
     </section>
 
     <section class="capabilities frame" id="capabilities" aria-labelledby="capabilities-title">
-      <h2 id="capabilities-title">桌面版能做什么？</h2>
+      <h2 id="capabilities-title">从一道题，学到能自己做</h2>
+      <div class="capability-grid">
+        <article>
+          <h3>自定义角色，随时换搭子</h3>
+          <p>调整语气、耐心和教法。切换时可以恢复该角色的对话、交接学习目标或新开会话。</p>
+        </article>
+        <article>
+          <h3>在对话里动手练</h3>
+          <p>按学习需求生成交互图示与练习。网页端支持发送附件，图片或 PDF 需模型支持相应输入。</p>
+        </article>
+        <article>
+          <h3>桌面版 · 从教材生成学习方案</h3>
+          <p>添加讲义或课件，按知识点拆出学习路线，查看教材摘录、练习进度和阶段报告。</p>
+        </article>
+        <article>
+          <h3>桌面版 · 本地学习工具</h3>
+          <p>使用 MCP 作图、实验演示与工作区验算。在设置里查看模型用量和费用估算。</p>
+        </article>
+      </div>
       <figure class="desktop-demo">
         <video controls playsinline preload="none" width="1280" height="720"
           poster="./media/costudy-desktop-demo.jpg" aria-label="CoStudy 桌面实机演示">
@@ -59,24 +77,6 @@
         </video>
         <figcaption><strong>19 秒实机演示</strong><span>拖动斜面角度观察受力变化，再查看七阶段学习报告。</span></figcaption>
       </figure>
-      <div class="capability-grid">
-        <article>
-          <h3>自定义角色与教法</h3>
-          <p>从模板起步或导入角色卡，调节语气、耐心等 12 个性格维度。按需开启引导提问、学情诊断和复习提醒。</p>
-        </article>
-        <article>
-          <h3>七阶段教学与学习报告</h3>
-          <p>从定目标、摸基础到分步讲解和检验。报告汇总学习进度、知识点掌握度、错步和待复习内容。</p>
-        </article>
-        <article>
-          <h3>交互作图与实验演示</h3>
-          <p>生成函数图、斜面受力图和电路图。拖动受力图参数，可以边调整角度边观察变化。</p>
-        </article>
-        <article>
-          <h3>代码验算与英语练习</h3>
-          <p>在工作模式下运行 JavaScript，核对算法和计算结果。英语插件支持练习、语法纠正和跟读。</p>
-        </article>
-      </div>
     </section>
   </main>
 

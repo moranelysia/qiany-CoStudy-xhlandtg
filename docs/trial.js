@@ -4,6 +4,9 @@
   const content = document.querySelector('#lesson-content')
   const restart = document.querySelector('#restart')
   const progress = [...document.querySelectorAll('.progress li')]
+  const planProgress = document.querySelector('#plan-progress')
+  const planStatus = document.querySelector('#plan-status')
+  const points = [...document.querySelectorAll('[data-plan-point]')]
 
   const roles = {
     senior: {
@@ -40,7 +43,7 @@
   }
 
   const fresh = () => ({
-    stage: 0, role: null, firstAnswer: null, correctionStep: null,
+    stage: 0, role: null, fromRole: null, firstAnswer: null, correctionStep: null,
     reviewFirst: null, reviewAttempts: 0, reviewFeedback: '', correctionFeedback: '',
   })
   let state = fresh()
@@ -101,8 +104,14 @@
   }
 
   function reviewQuestion() {
+    const other = state.role === 'senior' ? 'classmate' : 'senior'
+    const handoff = state.fromRole
+      ? feedback(`已从${roles[state.fromRole].name}接续。${state.firstAnswer === 9 ? '第一题独立答对。' : firstErrors[state.firstAnswer] + ' 已完成订正。'}`)
+      : `<details class="lesson-switch"><summary>换个搭子来接棒</summary>
+          <p>交接第一题的作答和订正结果，继续做下一题。</p>
+          ${action('让' + roles[other].name + '接续', 'handoff', false)}</details>`
     return `<h3 tabindex="-1">${state.reviewFeedback ? '再试一次同类题' : '换一道，你能自己做吗？'}</h3>
-      ${question(8)}${coach(roles[state.role].review)}
+      ${handoff}${question(8)}${coach(roles[state.role].review)}
       ${state.reviewFeedback ? feedback(state.reviewFeedback) : ''}
       ${choices('review-answer', [4, 16, 8, 64], '同类复测答案')}`
   }
@@ -119,6 +128,7 @@
         <h4 id="report-title">本次学习报告</h4>
         <dl>
           <dt>伴学搭子</dt><dd>${roles[state.role].name}</dd>
+          ${state.fromRole ? `<dt>角色交接</dt><dd>${roles[state.fromRole].name} → ${roles[state.role].name}，继续复测</dd>` : ''}
           <dt>知识点</dt><dd>配方法：构造完全平方</dd>
           <dt>第一题</dt><dd>${firstLine}</dd>
           <dt>错步记录</dt><dd>${firstCorrect ? '第一题没有错步。' : firstErrors[state.firstAnswer]}</dd>
@@ -126,7 +136,13 @@
           <dt>下一步</dt><dd>${independent ? '试试一次项系数为负的题，例如 x² − 6x 应补多少。' : '再练一次「先取一半，再平方」。可以从 x² + 10x 应补多少开始。'}</dd>
         </dl>
       </section>
-      <div class="actions">${action('换个角色再试', 'restart', false)}
+      <details class="lesson-extra">
+        <summary>开始提升 · 改变一次项系数</summary>
+        <label for="lesson-coefficient">一次项系数</label>
+        <input id="lesson-coefficient" type="range" min="-10" max="10" step="2" value="-6">
+        <output for="lesson-coefficient" id="lesson-formula">x² − 6x + 9 = (x − 3)²</output>
+      </details>
+      <div class="actions">${action('重新体验', 'restart', false)}
         <a class="button" href="./app.html?view=studio">去网页端自定义角色 →</a>
       </div>`
   }
@@ -139,12 +155,22 @@
       else step.removeAttribute('aria-current')
       step.classList.toggle('done', i < state.stage)
     })
+    const completed = Number(state.firstAnswer !== null && !state.correctionStep) + Number(state.stage === 3)
+    planProgress.value = completed
+    planStatus.textContent = `完成 ${completed} / 2 项`
+    points.forEach((point, i) => {
+      const done = i < completed
+      point.classList.toggle('done', done)
+      point.querySelector('span').textContent = !done ? '待完成'
+        : i === 1 && state.reviewAttempts > 1 ? '提示后完成' : '已完成'
+    })
     restart.hidden = state.stage === 0
     if (focus) content.querySelector('h3').focus()
   }
 
   function reset() {
     state = fresh()
+    document.querySelector('.lesson-source').open = false
     render()
   }
 
@@ -177,6 +203,11 @@
       case 'review':
         state.stage = 2
         break
+      case 'handoff':
+        if (state.stage !== 2 || state.fromRole) return
+        state.fromRole = state.role
+        state.role = state.role === 'senior' ? 'classmate' : 'senior'
+        break
       case 'review-answer':
         state.reviewFirst ??= answer
         state.reviewAttempts += 1
@@ -190,6 +221,14 @@
         return
     }
     render()
+  })
+  content.addEventListener('input', (event) => {
+    if (event.target.id !== 'lesson-coefficient') return
+    const coefficient = Number(event.target.value)
+    const half = coefficient / 2
+    const signed = (n) => (n < 0 ? ' − ' : ' + ') + Math.abs(n)
+    const formula = coefficient === 0 ? 'x² + 0 = x²' : `x²${signed(coefficient)}x + ${half ** 2} = (x${signed(half)})²`
+    content.querySelector('#lesson-formula').value = formula
   })
 
   restart.addEventListener('click', reset)
