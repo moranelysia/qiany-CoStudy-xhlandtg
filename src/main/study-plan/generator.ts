@@ -285,7 +285,7 @@ export async function generateStudyPlanDraft(
     const perFallback = Math.max(1, Math.ceil(allChunks.length / rawStages.length))
     const stages: StudyStage[] = rawStages.slice(0, 8).map((rs, idx) => {
       const rawTitle = String(rs.title ?? '').trim() || `学习阶段 ${idx + 1}`
-      const title = /^第\s*\d+\s*阶段/.test(rawTitle) ? rawTitle : `第 ${idx + 1} 阶段：${rawTitle}`
+      const title = /^第\s*[\d一二三四五六七八九十]+\s*阶段/.test(rawTitle) ? rawTitle : `第 ${idx + 1} 阶段：${rawTitle}`
       const goal = String(rs.goal ?? '').trim() || `掌握本阶段核心知识并通过练习检验。`
       const mins = Number(rs.estimatedMinutes)
       const refs = Array.isArray(rs.sourceRefs)

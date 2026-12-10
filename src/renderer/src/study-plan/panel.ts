@@ -3,8 +3,8 @@
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
  */
-import type { StageSummary, StudyPlan, StudyStage } from '../../shared/study-plan'
-import { openStudyPlanDialog } from './study-plan-dialog'
+import type { StageSummary, StudyPlan, StudyStage } from '../../../shared/study-plan'
+import { openStudyPlanDialog } from './dialog'
 
 const STYLE_ID = 'study-plan-panel-style'
 
@@ -51,6 +51,7 @@ const CSS = `
   color: #1c1917;
   -webkit-app-region: no-drag;
 }
+.sp-rail :is(button, input) { -webkit-app-region: no-drag; }
 .sp-rail-head {
   padding: 16px 18px 14px;
   border-bottom: 1px solid #f0ede8;
@@ -747,8 +748,12 @@ function paintAll(): void {
   comp.classList.toggle('sp-rail-open', shouldOpenRail)
 
   if (shouldOpenRail) {
+    const body = rail.querySelector<HTMLElement>('.sp-rail-body')
+    const scrollTop = body?.scrollTop ?? 0
     rail.innerHTML = buildPlanHtml(cachedPlan)
     bindPlanEvents(rail, cachedPlan)
+    const updatedBody = rail.querySelector<HTMLElement>('.sp-rail-body')
+    if (updatedBody) updatedBody.scrollTop = scrollTop
   } else {
     rail.replaceChildren()
   }

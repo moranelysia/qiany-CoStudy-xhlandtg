@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, type WebFrameMain } from 'electron'
 import { functionFixture, genUiFixtureFor } from './generative-ui-fixtures'
-import type { StudyPlan } from '../../shared/study-plan'
+import type { StudyPlan, StudyPlanDraftRequest, StudyPlanDraftResult } from '../../shared/study-plan'
 import { appendMessage, loadMessages } from './session-store'
 
 const fence = '\x60\x60\x60'
@@ -52,6 +52,18 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
+      if (guide.includes('分阶段学习方案（Mastery Path）')) {
+        const stages = ['第一阶段：观察开口方向', '联系系数和图像'].map((title) => ({
+          title,
+          goal: '理解系数对抛物线开口的影响',
+          chunkIds: ['ck-1'],
+          keyPoints: Array.from({ length: 5 }, (_, i) =>
+            '知识点 ' + (i + 1) + '。能够独立解释二次项系数发生变化时抛物线开口的方向和宽窄，并用示例说明理由。'.repeat(4)),
+        }))
+        const output = JSON.stringify({ title: '二次函数学习计划', course: '数学', stages })
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: output } }] }))
+        return
+      }
       if (prompt === '出一个英语小测' || prompt === '给我五道英语词汇题') {
         if (!guide.includes('questions 数组必须恰好有 5 项')) badRequests.push('Missing five-question instruction')
         const questions = ['eager', 'quiet', 'fragile', 'bridge', 'recipe'].map((word, index) => ({
@@ -545,16 +557,27 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] PASS GitHub Pages static build, 390px Web layout, interaction and persisted history')
 
     surface = win
-    const now = new Date().toISOString()
-    const studyPlan: StudyPlan = {
-      id: 'plan-fixture-rail', title: '二次函数学习计划', course: '数学', stage: '高中', pace: 'standard',
-      sourceFiles: [], createdAt: now, updatedAt: now, activeStageIndex: 0,
-      stages: [{
-        id: 'stage-fixture', index: 0, title: '观察开口方向', goal: '理解系数 a 对图像的影响',
-        estimatedMinutes: 5, sourceRefs: [], chunkIds: [], status: 'active',
-        keyPoints: [{ id: 'point-fixture', name: '区分正负系数', done: true, mastery: 100 }],
+    const material = '二次函数 y = ax² + bx + c。a 的符号决定开口方向，绝对值影响开口宽窄。'
+    const request: StudyPlanDraftRequest = {
+      pace: 'standard', stage: '高中',
+      materials: [{
+        id: 'mat-review-test', fileName: '二次函数.txt', ext: '.txt', bytes: Buffer.byteLength(material),
+        chars: material.length, sections: 1,
+        chunks: [{ id: 'source-1', sectionTitle: '二次函数与抛物线', fileName: '二次函数.txt', text: material }],
       }],
     }
+    const draft = await host('window.costudy.studyPlan.generate(' + JSON.stringify(request) + ')') as StudyPlanDraftResult
+    if (!draft.ok || !draft.plan || !draft.usedModel) throw new Error('Study plan generation failed through IPC')
+    check(draft.plan.stages[0]?.title === '第一阶段：观察开口方向' &&
+      draft.plan.stages[1]?.title === '第 2 阶段：联系系数和图像', 'Study plan stage title prefixes are incorrect')
+    const save = await host('window.costudy.studyPlan.save(' + JSON.stringify({ plan: draft.plan, chunks: draft.chunks }) + ')') as { ok: boolean; plan?: StudyPlan }
+    if (!save.ok || !save.plan) throw new Error('Study plan save failed through IPC')
+    const active = await host('window.costudy.studyPlan.active()') as StudyPlan | null
+    check(active?.id === save.plan.id, 'Saved study plan was not active')
+    const stageRef = { planId: save.plan.id, stageId: save.plan.stages[0].id }
+    const preview = await host('window.costudy.studyPlan.sourcePreview(' + JSON.stringify(stageRef) + ')') as { chunks: Array<{ text: string }> } | null
+    check(preview?.chunks[0]?.text === material, 'Saved textbook excerpt was not available through IPC')
+    let studyPlan = save.plan
     const updateStudyPlan = (plan: StudyPlan | null): string =>
       'window.dispatchEvent(new CustomEvent("costudy:plan-changed", {detail:' + JSON.stringify(plan) + '}))'
     const railVisible = 'document.querySelector(".sp-rail")?.getBoundingClientRect().width > 0'
@@ -563,6 +586,23 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('study plan wide viewport', () => host('innerWidth === 1180'))
     await host(updateStudyPlan(studyPlan))
     await wait('study plan sidebar mounted', () => host(railVisible))
+    const railScroll = await host(`(() => {
+      const rail = document.querySelector('.sp-rail')
+      rail.style.maxHeight = '420px'
+      const body = rail.querySelector('.sp-rail-body')
+      body.scrollTop = 80
+      const previous = body.scrollTop
+      body.querySelector('[data-sp-kp]').click()
+      return previous
+    })()`)
+    check(Number(railScroll) > 0, 'Study plan fixture is not tall enough to test scroll retention')
+    await wait('checkbox persisted and sidebar retained scroll', () => host(`(() => {
+      const body = document.querySelector('.sp-rail .sp-rail-body')
+      return !!body.querySelector('[data-sp-kp]:checked') && body.scrollTop === ${Number(railScroll)}
+    })()`))
+    const progress = await host('window.costudy.studyPlan.active()') as StudyPlan | null
+    if (!progress || !progress.stages[0].keyPoints[0].done) throw new Error('Study plan progress was not saved')
+    studyPlan = progress
     await host('document.querySelector(".sp-rail [data-sp-collapse]").click()')
     await wait('standalone expand control after collapse', () => host('!(' + railVisible + ') && ' + expandVisible))
     check(await host(`(() => {
@@ -588,7 +628,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('study plan restored with original progress',
       () => host(railVisible + ' && !!document.querySelector(".sp-rail [data-sp-kp]:checked") && !document.querySelector("[data-toggle-sp-rail]")'))
     await host(updateStudyPlan(null))
-    console.log('[GENUITEST] PASS study plan collapse and restore, progress preservation, responsive drawer')
+    check(await host('window.costudy.studyPlan.remove(' + JSON.stringify(studyPlan.id) + ')'), 'Study plan cleanup failed')
+    check(await host('window.costudy.studyPlan.active().then(plan => plan === null)'), 'Removed study plan was still active')
+    console.log('[GENUITEST] PASS study plan generation, stage numbering, storage, source preview, scrolling and restore')
 
   } finally {
     if (web && !web.isDestroyed()) web.destroy()

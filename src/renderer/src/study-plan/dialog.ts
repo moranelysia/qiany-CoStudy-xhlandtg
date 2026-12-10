@@ -9,7 +9,7 @@ import type {
   StudyPace,
   StudyPlan,
   StudyPlanSummaryItem,
-} from '../../shared/study-plan'
+} from '../../../shared/study-plan'
 
 const STYLE_ID = 'study-plan-dialog-style'
 const STAGES = ['小学', '初中', '高中', '大学', '成人自学', '不限']
