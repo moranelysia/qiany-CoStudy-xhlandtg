@@ -139,17 +139,18 @@ export function registerStudyPlanIpc(deps: StudyPlanHostDeps): void {
     return plan
   })
 
-  ipcMain.handle('plan:complete-stage', async (_e, payload: { planId: string; stageId: string }) => {
+  ipcMain.handle('plan:complete-stage', async (_e, payload: { planId: string; stageId: string; reportOnly?: boolean }) => {
     try {
       const res = await completeStageWithSummary({
         dataDir: deps.getDataDir(),
         planId: String(payload?.planId ?? ''),
         stageId: String(payload?.stageId ?? ''),
+        reportOnly: payload?.reportOnly === true,
         client: deps.getLlmClient(),
         card: deps.getActiveCard(),
         recentMessages: deps.getRecentMessages(16),
       })
-      if (res.ok && res.plan) syncTopicFromPlan(res.plan)
+      if (res.ok && !payload?.reportOnly && res.plan?.id === getActivePlan(deps.getDataDir())?.id) syncTopicFromPlan(res.plan ?? null)
       return res
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

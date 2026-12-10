@@ -33,6 +33,11 @@ export interface CosplayExt {
   catchphrase?: string
   /** 明确不做的（伴学扩展） */
   dislikes?: string
+  /** 教学取向：学段 / 出题频率 / 错误处理 / 讲解比例 */
+  stage?: string
+  exercise?: string
+  errorMode?: string
+  explain?: number
 }
 
 export type AgeRating = 'all-ages' | 'teen' | 'adult'
@@ -85,7 +90,7 @@ export interface CharacterCard {
   ageRating: AgeRating
 }
 
-const AGE_RATINGS: readonly AgeRating[] = ['all-ages', 'teen', 'adult']
+export const AGE_RATINGS: readonly AgeRating[] = ['all-ages', 'teen', 'adult']
 
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -142,6 +147,13 @@ export function normalizeCard(raw: unknown, file: string): CharacterCard {
       // 伴学扩展字段：读的时候要留，否则保存后重新加载就变空
       catchphrase: str(cosplayRaw.catchphrase),
       dislikes: str(cosplayRaw.dislikes),
+      stage: str(cosplayRaw.stage),
+      exercise: str(cosplayRaw.exercise),
+      errorMode: str(cosplayRaw.errorMode),
+      explain:
+        typeof cosplayRaw.explain === 'number' && Number.isFinite(cosplayRaw.explain)
+          ? Math.max(0, Math.min(100, Math.round(cosplayRaw.explain)))
+          : undefined,
     },
     dims: readDims(cosplayRaw.dims),
     ageRating: (AGE_RATINGS as readonly string[]).includes(ratingRaw)
@@ -194,6 +206,10 @@ export function toV2Payload(card: CharacterCard): Record<string, unknown> {
           opening: card.cosplay.opening,
           catchphrase: card.cosplay.catchphrase ?? '',
           dislikes: card.cosplay.dislikes ?? '',
+          stage: card.cosplay.stage ?? '',
+          exercise: card.cosplay.exercise ?? '',
+          errorMode: card.cosplay.errorMode ?? '',
+          ...(typeof card.cosplay.explain === 'number' ? { explain: card.cosplay.explain } : {}),
           dims: card.dims,
         },
       },

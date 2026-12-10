@@ -1,17 +1,19 @@
 /**
- * 学习方案持久化与上下文注入（存 `<dataDir>/学习方案/`）。
+ * 学习方案持久化、实时进度监测与上下文注入（存 `<dataDir>/学习方案/`）。
  *
  * 目录布局：
  *   <dataDir>/学习方案/index.json          —— 活跃方案 ID 与所有方案索引
- *   <dataDir>/学习方案/<planId>/plan.json  —— 完整 StudyPlan（含各阶段状态与阶段总结）
+ *   <dataDir>/学习方案/<planId>/plan.json  —— 完整 StudyPlan（含各阶段实时进度与阶段报告）
  *   <dataDir>/学习方案/<planId>/sources.json —— 只读原文分块，供伴学检索与原文预览
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import type {
   MaterialChunk,
+  StageKeyPoint,
   StudyPlan,
   StudyPlanSummaryItem,
+  StudyPlanRef,
   StudyStage,
 } from '../../shared/study-plan'
 import { retrieveMaterialChunks } from './parser'
@@ -31,7 +33,6 @@ function indexFile(dataDir: string): string {
 }
 
 function isPlanId(id: unknown): id is string {
-  // 与生成器的 plan-时间戳-随机串格式一致，仅允许单层目录名。
   return typeof id === 'string' && /^plan-[a-z0-9]{1,20}-[a-z0-9]{1,12}$/.test(id)
 }
 
@@ -69,7 +70,9 @@ export function readPlanById(dataDir: string, planId: string): StudyPlan | null 
     const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
     const parsed = JSON.parse(raw) as StudyPlan
     if (!parsed || !Array.isArray(parsed.stages)) return null
-    return parsed
+    const norm = normalizePlan(parsed)
+    if (parsed.updatedAt) norm.updatedAt = parsed.updatedAt
+    return norm
   } catch {
     return null
   }
@@ -84,6 +87,49 @@ export function readPlanSources(dataDir: string, planId: string): MaterialChunk[
   } catch {
     return []
   }
+}
+
+/**
+ * 基于真实学习对话轮次 + 做题数/正确率 + 评估掌握加分计算单个知识点进度（0-100）。
+ * 未学习、未做题严格返回 0%；纯概念学习未做题封顶 45%；做题正确率低于 75% 封顶 82%。
+ */
+export function computeKeyPointProgress(kp: {
+  studyTurns?: number
+  quizTotal?: number
+  quizCorrect?: number
+  masteryBonus?: number
+}): number {
+  const turns = Math.max(0, Math.round(Number(kp.studyTurns) || 0))
+  const qTotal = Math.max(0, Math.round(Number(kp.quizTotal) || 0))
+  const qCorrect = Math.max(0, Math.min(qTotal, Math.round(Number(kp.quizCorrect) || 0)))
+  const bonus = Math.max(0, Math.min(25, Math.round(Number(kp.masteryBonus) || 0)))
+  if (turns === 0 && qTotal === 0 && bonus === 0) return 0
+
+  const studyScore = turns >= 3 ? 40 : turns === 2 ? 28 : turns === 1 ? 15 : 0
+  let practiceScore = 0
+  if (qTotal > 0) {
+    const acc = qCorrect / qTotal
+    const vol = Math.min(1, qTotal / 2)
+    practiceScore = Math.round(acc * 45 * vol)
+    if (qCorrect >= 3 && acc >= 0.85) practiceScore += 15
+    else if (qCorrect >= 2 && acc >= 0.8) practiceScore += 10
+    else if (qCorrect >= 1 && acc >= 0.6) practiceScore += 4
+    practiceScore = Math.min(60, practiceScore)
+  }
+  const raw = studyScore + practiceScore + bonus
+  if (qTotal === 0 && bonus < 20) return Math.min(45, raw)
+  if (qTotal > 0 && qCorrect / qTotal < 0.75) return Math.min(82, raw)
+  return Math.max(0, Math.min(100, Math.round(raw)))
+}
+
+export function calcStageProgress(stage: StudyStage | null | undefined): number {
+  const kps = Array.isArray(stage?.keyPoints) ? stage.keyPoints : []
+  if (!kps.length) return 0
+  let sum = 0
+  for (const k of kps) {
+    sum += Math.max(0, Math.min(100, Math.round(Number(k.progress) || 0)))
+  }
+  return Math.round(sum / kps.length)
 }
 
 export function calcPlanProgress(plan: StudyPlan): {
@@ -119,6 +165,12 @@ export function normalizePlan(plan: StudyPlan): StudyPlan {
       ? st.keyPoints.map((kp, ki) => ({
           id: kp.id || `kp-${idx + 1}-${ki + 1}`,
           name: String(kp.name ?? '').trim() || `知识点 ${ki + 1}`,
+          ...(Number.isFinite(kp.progress) ? { progress: Math.max(0, Math.min(100, Math.round(kp.progress!))) } : {}),
+          ...(Number.isFinite(kp.studyTurns) ? { studyTurns: Math.max(0, Math.round(kp.studyTurns!)) } : {}),
+          ...(Number.isFinite(kp.quizTotal) ? { quizTotal: Math.max(0, Math.round(kp.quizTotal!)) } : {}),
+          ...(Number.isFinite(kp.quizCorrect) ? { quizCorrect: Math.max(0, Math.min(kp.quizTotal ?? 0, Math.round(kp.quizCorrect!))) } : {}),
+          ...(Number.isFinite(kp.masteryBonus) ? { masteryBonus: Math.max(0, Math.min(25, Math.round(kp.masteryBonus!))) } : {}),
+          ...(typeof kp.lastStudiedAt === 'string' ? { lastStudiedAt: kp.lastStudiedAt } : {}),
           done: Boolean(kp.done),
           mastery: Number.isFinite(kp.mastery) ? Math.max(0, Math.min(1, kp.mastery)) : kp.done ? 0.8 : 0.25,
         }))
@@ -246,6 +298,107 @@ export function toggleStageKeyPoint(
   const nextDone = typeof done === 'boolean' ? done : !kp.done
   kp.done = nextDone
   kp.mastery = nextDone ? Math.max(kp.mastery, 0.8) : Math.min(kp.mastery, 0.45)
+  return savePlan(dataDir, plan, undefined, false)
+}
+
+function extractKeyTerms(text: string): string[] {
+  const s = String(text ?? '').toLowerCase()
+  const terms = new Set<string>()
+  const words = s.match(/[a-z0-9_]+|[\u4e00-\u9fff]{2,}/g) ?? []
+  const stop = new Set([
+    '这个', '那个', '什么', '怎么', '如何', '一下', '我们', '可以', '需要',
+    '知识点', '问题', '题目', '学习', '提升', '理解', '掌握', '方法', '公式',
+  ])
+  for (const w of words) {
+    if (stop.has(w)) continue
+    if (/^[\u4e00-\u9fff]+$/.test(w)) {
+      if (w.length <= 4) terms.add(w)
+      for (let i = 0; i <= w.length - 2; i += 1) {
+        const bi = w.slice(i, i + 2)
+        if (!stop.has(bi)) terms.add(bi)
+      }
+    } else if (w.length >= 2) {
+      terms.add(w)
+    }
+  }
+  return [...terms]
+}
+
+function scoreKeyPointMatch(kpName: string, text: string): number {
+  const haystack = String(text ?? '').toLowerCase()
+  const needle = String(kpName ?? '').toLowerCase().trim()
+  if (!haystack || !needle) return 0
+  if (haystack.includes(needle)) return 10
+  const terms = extractKeyTerms(needle)
+  if (!terms.length) return 0
+  let hits = 0
+  for (const t of terms) {
+    if (haystack.includes(t)) hits += 1
+  }
+  const ratio = hits / terms.length
+  return hits >= 2 || ratio >= 0.35 ? hits + ratio * 3 : 0
+}
+
+export interface StudyPlanProgressEvent extends StudyPlanRef {
+  kind: 'chat' | 'quiz'
+  userText?: string
+  question?: string
+  explicitPointId?: string
+  correct?: boolean
+}
+
+export function activeStudyPlanRef(dataDir: string): StudyPlanRef | undefined {
+  const plan = getActivePlan(dataDir)
+  const stage = plan?.stages[plan.activeStageIndex]
+  return plan && stage ? { planId: plan.id, stageId: stage.id } : undefined
+}
+
+/** 实时监测学习对话与做题提交，按命中知识点真实计入学习进度。 */
+export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgressEvent): StudyPlan | null {
+  const plan = getActivePlan(dataDir)
+  if (!plan || plan.id !== event.planId || !plan.stages.length) return null
+  const activeStage = plan.stages[plan.activeStageIndex] ?? plan.stages[0]
+  if (activeStage?.id !== event.stageId || activeStage.status === 'completed' || !activeStage.keyPoints.length) return null
+
+  const combinedText = [event.userText, event.question]
+    .filter(Boolean)
+    .join('\n')
+  const now = new Date().toISOString()
+
+  let targets: StageKeyPoint[] = []
+  if (event?.explicitPointId) {
+    const hit = activeStage.keyPoints.find((k) => k.id === event.explicitPointId)
+    if (hit) targets = [hit]
+  }
+  if (!targets.length) {
+    const scored = activeStage.keyPoints
+      .map((kp) => ({ kp, score: scoreKeyPointMatch(kp.name, combinedText) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+    if (scored.length) {
+      // Record a verified answer against one matching point, not every point mentioned nearby.
+      targets = [scored[0].kp]
+    }
+  }
+  if (!targets.length) return null
+
+  for (const kp of targets) {
+    if (event.kind === 'quiz') {
+      kp.quizTotal = (kp.quizTotal ?? 0) + 1
+      if (event.correct) {
+        kp.quizCorrect = (kp.quizCorrect ?? 0) + 1
+        kp.masteryBonus = Math.min(25, (kp.masteryBonus ?? 0) + 6)
+      }
+    } else {
+      const text = (event.userText ?? '').trim()
+      if (text.length < 4 || /^(你好|嗨|hi|hello|在吗|谢谢|好的|ok|嗯)[。！!]?$/i.test(text)) return null
+      kp.studyTurns = (kp.studyTurns ?? 0) + 1
+    }
+    kp.lastStudiedAt = now
+    kp.progress = computeKeyPointProgress(kp)
+    kp.done = kp.done || kp.progress === 100
+    kp.mastery = Math.max(kp.mastery, kp.progress / 100)
+  }
   return savePlan(dataDir, plan, undefined, false)
 }
 

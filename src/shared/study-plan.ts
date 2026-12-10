@@ -31,13 +31,39 @@ export interface StageKeyPoint {
   name: string
   done: boolean
   mastery: number
+  /** 系统监测到的真实学习进度（0-100，未学习为 0） */
+  progress?: number
+  studyTurns?: number
+  quizTotal?: number
+  quizCorrect?: number
+  masteryBonus?: number
+  lastStudiedAt?: string
+}
+
+export type PointBoostAction = 'teach' | 'quiz' | 'both' | 'none'
+
+export interface StagePointEvaluation {
+  pointId?: string
+  name: string
+  mastery: number
+  progress?: number
+  status?: 'unstudied' | 'in_progress' | 'mastered'
+  studyTurns?: number
+  quizTotal?: number
+  quizCorrect?: number
+  comment: string
+  improvementPlan?: string
+  encouragement?: string
+  boostAction?: PointBoostAction
 }
 
 export interface StageSummary {
   generatedAt: string
   usedModel: boolean
+  stageCompleted?: boolean
+  stageProgressPercent?: number
   takeaways: string[]
-  pointEvaluations: Array<{ name: string; mastery: number; comment: string }>
+  pointEvaluations: StagePointEvaluation[]
   weaknesses: string[]
   reviewAdvice: string
   companionNote: string
@@ -59,6 +85,12 @@ export interface StudyStage {
   startedAt?: string
   completedAt?: string
   summary?: StageSummary
+  progressReport?: StageSummary
+}
+
+export interface StudyPlanRef {
+  planId: string
+  stageId: string
 }
 
 export interface StudyPlan {
@@ -122,6 +154,7 @@ export interface StudyPlanCompleteResult {
   plan?: StudyPlan
   completedStage?: StudyStage
   summary?: StageSummary
+  stageCompleted?: boolean
   nextStage?: StudyStage | null
   error?: string
 }

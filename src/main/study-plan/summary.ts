@@ -1,13 +1,27 @@
 /**
- * 阶段完成 → 自动生成结构化学习总结（StageSummary）并联动间隔复习 & 长期记忆。
+ * 阶段实时学习报告（严格基于系统监测到的真实学习进度与做题数据生成）。
+ *
+ * 规则：
+ *   - 绝不强制将未掌握阶段标为 completed；
+ *   - 从未学习的知识点严格显示 0%；
+ *   - 进度 < 100% 的知识点生成具体 improvementPlan 与 boostAction（支持一键「开始提升」）；
+ *   - 进度 = 100% 的知识点不生成提升方案，只给鼓励语。
  */
 import type { LlmClient } from '../llm/client'
 import type { CharacterCard } from '../character'
-import type { StageSummary, StudyPlan, StudyPlanCompleteResult, StudyStage } from '../../shared/study-plan'
+import type {
+  PointBoostAction,
+  StageKeyPoint,
+  StagePointEvaluation,
+  StageSummary,
+  StudyPlan,
+  StudyPlanCompleteResult,
+  StudyStage,
+} from '../../shared/study-plan'
 import { openMistakes } from '../learn/mistakes'
-import { upsertPoint } from '../learn/points'
 import { appendMemory } from '../memory/store'
-import { readPlanById, savePlan } from './store'
+import { upsertPoint } from '../learn/points'
+import { calcStageProgress, getActivePlan, readPlanById, savePlan } from './store'
 
 function extractJsonObject(raw: string): Record<string, unknown> | null {
   const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
@@ -24,30 +38,98 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-function buildSummaryMarkdown(plan: StudyPlan, stage: StudyStage, summary: Omit<StageSummary, 'markdown'>): string {
+function defaultImprovementForKp(kp: StageKeyPoint): {
+  status: 'unstudied' | 'in_progress' | 'mastered'
+  comment: string
+  improvementPlan: string
+  encouragement: string
+  boostAction: PointBoostAction
+} {
+  const p = Math.max(0, Math.min(100, Math.round(Number(kp.progress) || 0)))
+  if (p >= 100) {
+    return {
+      status: 'mastered',
+      comment: `已完成系统学习与练习校验（对话 ${kp.studyTurns || 0} 轮，做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}），完全掌握。`,
+      improvementPlan: '',
+      encouragement: `太棒了！「${kp.name}」已经 100% 扎实掌握，思路清晰、正确率稳健，继续保持这份节奏！`,
+      boostAction: 'none',
+    }
+  }
+  if (p === 0) {
+    return {
+      status: 'unstudied',
+      comment: kp.done ? '已在方案中勾选，暂无新的练习记录。' : '暂无可计入的练习记录。',
+      improvementPlan: `先系统讲解「${kp.name}」的核心概念、适用条件与标准步骤，再通过 2 道基础例题带你上手。`,
+      encouragement: '',
+      boostAction: 'teach',
+    }
+  }
+  const qTotal = kp.quizTotal || 0
+  const qCorrect = kp.quizCorrect || 0
+  const acc = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : 0
+  if (qTotal === 0) {
+    return {
+      status: 'in_progress',
+      comment: `已进行 ${kp.studyTurns || 1} 轮概念学习，但尚未通过做题验证掌握度。`,
+      improvementPlan: `概念已初步接触，接下来通过 2~3 道由浅入深的针对性练习题检验「${kp.name}」，把理解转化为稳定得分能力。`,
+      encouragement: '',
+      boostAction: 'quiz',
+    }
+  }
+  if (acc < 80) {
+    return {
+      status: 'in_progress',
+      comment: `已学习 ${kp.studyTurns || 1} 轮，做题 ${qTotal} 题、正确 ${qCorrect} 题（正确率 ${acc}%），关键步骤仍需巩固。`,
+      improvementPlan: `先拆解「${kp.name}」的易错环节与关键公式变形，再加练 2~3 道同类变式题把正确率提升到 85% 以上。`,
+      encouragement: '',
+      boostAction: 'both',
+    }
+  }
+  return {
+    status: 'in_progress',
+    comment: `已学习 ${kp.studyTurns || 1} 轮，做题正确率 ${acc}%（${qCorrect}/${qTotal}），基础扎实、距离完全掌握只差临门一脚。`,
+    improvementPlan: `补充「${kp.name}」的高阶公式/综合变式思路，再挑战 1~2 道进阶题冲刺 100% 掌握。`,
+    encouragement: '',
+    boostAction: 'quiz',
+  }
+}
+
+function buildSummaryMarkdown(
+  plan: StudyPlan,
+  stage: StudyStage,
+  summary: Omit<StageSummary, 'markdown'>,
+): string {
+  const stagePct = summary.stageProgressPercent ?? calcStageProgress(stage)
   const lines: string[] = [
-    `# ${summary.isGraduation ? '结业学习总结' : '阶段学习总结'} · ${stage.title}`,
-    `> 所属方案：《${plan.title}》 · 完成时间：${summary.generatedAt.slice(0, 16).replace('T', ' ')}`,
+    `# ${summary.stageCompleted ? '阶段通关学习报告' : '阶段实时学习报告'} · ${stage.title}`,
+    `> 所属方案：《${plan.title}》 · 生成时间：${summary.generatedAt.slice(0, 16).replace('T', ' ')} · 本阶段真实进度：${stagePct}%`,
     '',
-    '## 一、本阶段核心收获',
+    '## 一、当前阶段进展',
     ...summary.takeaways.map((t) => `- ${t}`),
     '',
-    '## 二、知识点掌握情况',
-    ...summary.pointEvaluations.map(
-      (p) => `- **${p.name}**（掌握度 ${Math.round(p.mastery * 100)}%）：${p.comment}`,
-    ),
+    '## 二、各知识点真实掌握情况与提升建议',
+    ...summary.pointEvaluations.map((p) => {
+      const pct =
+        p.progress !== undefined && Number.isFinite(Number(p.progress))
+          ? Math.round(Number(p.progress))
+          : Math.round((p.mastery || 0) * 100)
+      const extra =
+        pct >= 100
+          ? `鼓励：${p.encouragement || '已完全掌握！'}`
+          : `提升方案：${p.improvementPlan || '继续针对性学习与练习。'}`
+      return `- **${p.name}**（真实进度 ${pct}%）：${p.comment} | ${extra}`
+    }),
     '',
     '## 三、薄弱点与避坑提醒',
     ...(summary.weaknesses.length
       ? summary.weaknesses.map((w) => `- ${w}`)
-      : ['- 本阶段未记录明显错题，保持节奏继续巩固即可。']),
+      : ['- 暂无已记录错题，先针对未满 100% 的知识点展开学习与刷题即可。']),
     '',
-    '## 四、复习建议',
+    '## 四、后续学习建议',
     summary.reviewAdvice,
     '',
-    '## 五、伴学寄语与下阶段预告',
+    '## 五、伴学寄语',
     summary.companionNote,
-    summary.nextPreview ? `\n**下一阶段**：${summary.nextPreview}` : '',
   ]
   return lines.filter((l) => l !== undefined).join('\n').trim()
 }
@@ -60,36 +142,76 @@ function buildFallbackSummary(
   recentMistakes: string[],
 ): StageSummary {
   const now = new Date().toISOString()
-  const isGraduation = !nextStage
-  const takeaways = [
-    `完成了「${stage.title}」的核心学习目标：${stage.goal}`,
-    ...stage.keyPoints.slice(0, 3).map((k) => `系统梳理了「${k.name}」的要点与常见考法`),
-  ]
-  const pointEvaluations = stage.keyPoints.map((k) => ({
-    name: k.name,
-    mastery: Math.max(k.mastery, k.done ? 0.8 : 0.65),
-    comment: k.done ? '已完成本阶段学习，建议按复习提醒定期回顾。' : '已纳入本阶段总结，后续复习时可重点再练一题。',
-  }))
-  const weaknesses = recentMistakes.slice(0, 3)
-  const reviewAdvice =
-    '本阶段全部知识点已自动加入「接下来要复习」间隔复习队列（1→3→7→15→30天），明天花 5 分钟快速复盘即可大幅降低遗忘率。'
-  const address = card.cosplay.address || '同学'
-  const companionNote = isGraduation
-    ? `${address}，恭喜你把《${plan.title}》的最后一个阶段也稳稳拿下了！一路坚持下来真的很不容易，记得跟着复习计划偶尔回头看看。`
-    : `${address}，这一阶段收尾得很扎实！休息一下喝口水，我们随时准备一起攻克下一阶段。`
-  const nextPreview = nextStage
-    ? `${nextStage.title} —— ${nextStage.goal}`
-    : '整份资料的全部阶段均已完成，可以去首页查看复习安排或导入下一份学习资料！'
+  const stagePct = calcStageProgress(stage)
+  const stageCompleted = stage.keyPoints.length > 0 && stage.keyPoints.every((k) => (k.progress || 0) >= 100)
+  const isGraduation = stageCompleted && !nextStage
+  const studiedCount = stage.keyPoints.filter((k) => (k.progress || 0) > 0).length
+  const masteredCount = stage.keyPoints.filter((k) => (k.progress || 0) >= 100).length
 
-  const base = {
+  const takeaways =
+    studiedCount === 0
+      ? [
+          `「${stage.title}」目前尚未开始实质学习与练习，真实总进度为 0%。`,
+          `本阶段共包含 ${stage.keyPoints.length} 个核心知识点，建议点击下方任意知识点的「开始提升」从零起步。`,
+        ]
+      : [
+          `「${stage.title}」当前真实进度为 ${stagePct}%（已开始 ${studiedCount}/${stage.keyPoints.length} 个知识点，完全掌握 ${masteredCount} 个）。`,
+          ...stage.keyPoints
+            .filter((k) => (k.progress || 0) > 0)
+            .slice(0, 3)
+            .map(
+              (k) =>
+                `「${k.name}」当前掌握度 ${k.progress ?? 0}%（对话 ${k.studyTurns || 0} 轮，做题 ${k.quizCorrect || 0}/${k.quizTotal || 0}）`,
+            ),
+        ]
+
+  const pointEvaluations: StagePointEvaluation[] = stage.keyPoints.map((k) => {
+    const def = defaultImprovementForKp(k)
+    const pct = Math.max(0, Math.min(100, Math.round(Number(k.progress) || 0)))
+    return {
+      pointId: k.id,
+      name: k.name,
+      progress: pct,
+      mastery: pct / 100,
+      status: def.status,
+      studyTurns: k.studyTurns || 0,
+      quizTotal: k.quizTotal || 0,
+      quizCorrect: k.quizCorrect || 0,
+      comment: def.comment,
+      improvementPlan: def.improvementPlan,
+      encouragement: def.encouragement,
+      boostAction: def.boostAction,
+    }
+  })
+
+  const weaknesses = recentMistakes.slice(0, 3)
+  const address = card.cosplay.address || '同学'
+  const reviewAdvice = stageCompleted
+    ? '本阶段全部知识点已达 100% 掌握并同步至间隔复习队列，按复习提醒巩固即可进入下一阶段！'
+    : studiedCount === 0
+      ? '目前还没有本阶段的学习与做题记录，建议从第一个 0% 知识点点击「开始提升」，边学边练逐步点亮进度。'
+      : '优先攻克进度较低的知识点，点击对应卡片上的「开始提升」，系统会直接带你补讲核心思路或出题刷准确率。'
+
+  const base: Omit<StageSummary, 'markdown'> = {
     generatedAt: now,
     usedModel: false,
+    stageCompleted,
+    stageProgressPercent: stagePct,
     takeaways,
     pointEvaluations,
     weaknesses,
     reviewAdvice,
-    companionNote,
-    nextPreview,
+    companionNote: stageCompleted
+      ? `${address}，这一阶段的每个知识点都实打实练到了 100%，太稳了！`
+      : studiedCount === 0
+        ? `${address}，我们还没正式开启「${stage.title}」的实战呢，选下面第一个知识点点「开始提升」，现在就带你拆开讲！`
+        : `${address}，当前本阶段进度已经走到 ${stagePct}% 了，照着下面每个未满 100% 知识点的提升方案逐个击破，很快就能全部拉满！`,
+    nextPreview:
+      stageCompleted && nextStage
+        ? `${nextStage.title} —— ${nextStage.goal}`
+        : stageCompleted
+          ? '整份资料的本阶段已完全掌握！'
+          : '完成本阶段全部知识点至 100% 后自动解锁下一阶段。',
     isGraduation,
   }
   return { ...base, markdown: buildSummaryMarkdown(plan, stage, base) }
@@ -99,6 +221,7 @@ export async function completeStageWithSummary(options: {
   dataDir: string
   planId: string
   stageId: string
+  reportOnly?: boolean
   client: LlmClient | null
   card: CharacterCard
   recentMessages: Array<{ role: string; text: string }>
@@ -110,8 +233,11 @@ export async function completeStageWithSummary(options: {
   if (idx < 0) return { ok: false, error: '找不到指定的学习阶段。' }
 
   const stage = plan.stages[idx]
+  const reportOnly = options.reportOnly === true
   const nextStage = plan.stages[idx + 1] ?? null
-  const isGraduation = !nextStage
+  const stagePct = calcStageProgress(stage)
+  const stageCompleted = stage.keyPoints.length > 0 && stage.keyPoints.every((k) => (k.progress || 0) >= 100)
+  const isGraduation = stageCompleted && !nextStage
   const mistakes = openMistakes(dataDir, 6).map((m) => `${m.point}（${m.errorType}：${m.wrongStep}）`)
 
   let summary: StageSummary | null = null
@@ -121,28 +247,37 @@ export async function completeStageWithSummary(options: {
       .map((m) => `${m.role === 'user' ? '学习者' : card.name}：${m.text.replace(/\s+/g, ' ').slice(0, 220)}`)
       .join('\n')
 
+    const kpFacts = stage.keyPoints
+      .map((k) => {
+        const p = Math.max(0, Math.min(100, Math.round(Number(k.progress) || 0)))
+        return `- [id=${k.id}] ${k.name} | 系统监测真实进度=${p}% | 对话轮次=${k.studyTurns || 0} | 做题=${k.quizCorrect || 0}/${k.quizTotal || 0}`
+      })
+      .join('\n')
+
     const sys = [
       `你是伴学角色「${card.name}」（称呼对方「${card.cosplay.address || '同学'}」）。`,
-      '学习者刚刚完成了一个阶段的学习计划，请基于真实学习证据生成一份清晰、真诚、有干货的「阶段学习总结」。',
-      '必须严格输出一个合法 JSON 对象，不要有任何额外说明：',
+      '请严格基于系统监测到的【真实学习进度与做题数据】生成一份「阶段实时学习报告」。',
+      '硬性原则（绝不能违反）：',
+      '1. 严禁虚构学习进度！每个知识点的 progress 必须严格等于系统给出的真实进度，从未学习过的知识点进度就是 0%，评语必须如实说明尚未学习。',
+      '2. 对于真实进度 < 100% 的知识点：必须给出具体、可执行的 improvementPlan（说明要提升到 100% 还需要掌握哪些更高级的公式/思路、多做哪类题、如何提高准确率），并指定 boostAction（"teach"=先讲思路与公式，"quiz"=直接出题练习提准确率，"both"=先补讲再出题），encouragement 留空串。',
+      '3. 对于真实进度 = 100% 的知识点：不再生成提升方案（improvementPlan 必须为空串，boostAction 为 "none"），只需在 encouragement 里给出真诚的鼓励语。',
+      '必须严格输出合法 JSON 对象，不要有任何额外说明：',
       '{',
-      '  "takeaways": ["核心收获1（精炼具体）", "核心收获2", "核心收获3"],',
-      '  "pointEvaluations": [{"name": "知识点名", "mastery": 0.85, "comment": "简短评语"}],',
-      '  "weaknesses": ["需要注意的易错点或薄弱处（没有则空数组）"],',
-      '  "reviewAdvice": "针对本阶段的具体复习建议（1-2句）",',
-      '  "companionNote": "用你的角色口吻写一段温暖简短的阶段寄语（2-3句）",',
-      '  "nextPreview": "下一阶段内容预告（若是最后阶段则写结业寄语与后续方向）"',
+      '  "takeaways": ["基于真实进度的客观小结1", "小结2"],',
+      '  "pointEvaluations": [{"pointId": "kp-1-1", "name": "知识点名", "comment": "基于真实数据的简短评语", "improvementPlan": "未满100%时的具体提升方案（100%留空）", "encouragement": "满100%时的鼓励语（未满留空）", "boostAction": "teach|quiz|both|none"}],',
+      '  "weaknesses": ["真实暴露的薄弱点（若无学习记录则写明尚未开始练习）"],',
+      '  "reviewAdvice": "结合真实进度的下一步行动建议（1-2句）",',
+      '  "companionNote": "用你的角色口吻写一段真诚简短的寄语（2句）"',
       '}',
     ].join('\n')
 
     const userPrompt = [
       `学习方案：《${plan.title}》（${plan.course} · ${plan.stage}）`,
-      `刚完成的阶段：${stage.title}`,
+      `当前阶段：${stage.title}（真实平均进度：${stagePct}%）`,
       `阶段目标：${stage.goal}`,
-      `本阶段知识点：${stage.keyPoints.map((k) => `${k.name}(${k.done ? '已勾选' : '待巩固'})`).join('、')}`,
+      `【系统监测到的各知识点真实数据】\n${kpFacts}`,
       mistakes.length ? `近期错题记录：\n${mistakes.join('\n')}` : '近期错题记录：暂无',
-      nextStage ? `下一阶段：${nextStage.title}（目标：${nextStage.goal}）` : '这是整份资料的最后一个阶段（结业总结）。',
-      dialogDigest ? `\n【本阶段最近伴学对话摘录】\n${dialogDigest}` : '',
+      dialogDigest ? `\n【最近伴学对话摘录】\n${dialogDigest}` : '\n【最近伴学对话摘录】无',
     ]
       .filter(Boolean)
       .join('\n')
@@ -153,53 +288,94 @@ export async function completeStageWithSummary(options: {
           { role: 'system', content: sys },
           { role: 'user', content: userPrompt },
         ],
-        { maxTokens: 1600, temperature: 0.45 },
+        { maxTokens: 1600, temperature: 0.35 },
       )
       const obj = extractJsonObject(raw)
       if (obj) {
-        const takeaways = Array.isArray(obj.takeaways)
-          ? obj.takeaways.map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 6)
-          : []
         const rawEvals = Array.isArray(obj.pointEvaluations)
           ? (obj.pointEvaluations as Array<Record<string, unknown>>)
           : []
-        const pointEvaluations = rawEvals.length
-          ? rawEvals.map((e) => ({
-              name: String(e.name ?? '').trim() || '核心知识点',
-              mastery: Number.isFinite(Number(e.mastery)) ? Math.max(0.2, Math.min(1, Number(e.mastery))) : 0.8,
-              comment: String(e.comment ?? '').trim() || '已完成本阶段学习。',
-            }))
-          : stage.keyPoints.map((k) => ({
-              name: k.name,
-              mastery: Math.max(k.mastery, 0.8),
-              comment: '已完成本阶段学习。',
-            }))
+        const pointEvaluations: StagePointEvaluation[] = stage.keyPoints.map((kp) => {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(kp.progress) || 0)))
+          const def = defaultImprovementForKp(kp)
+          const matched = rawEvals.find(
+            (e) => String(e?.pointId ?? '') === kp.id || String(e?.name ?? '').trim() === kp.name,
+          )
+          if (pct >= 100) {
+            return {
+              pointId: kp.id,
+              name: kp.name,
+              progress: 100,
+              mastery: 1,
+              status: 'mastered',
+              studyTurns: kp.studyTurns || 0,
+              quizTotal: kp.quizTotal || 0,
+              quizCorrect: kp.quizCorrect || 0,
+              comment: String(matched?.comment ?? '').trim() || def.comment,
+              improvementPlan: '',
+              encouragement: String(matched?.encouragement ?? '').trim() || def.encouragement,
+              boostAction: 'none',
+            }
+          }
+          const actRaw = String(matched?.boostAction ?? '').trim()
+          const boostAction: PointBoostAction =
+            actRaw === 'teach' || actRaw === 'quiz' || actRaw === 'both' ? actRaw : def.boostAction
+          return {
+            pointId: kp.id,
+            name: kp.name,
+            progress: pct,
+            mastery: pct / 100,
+            status: pct === 0 ? 'unstudied' : 'in_progress',
+            studyTurns: kp.studyTurns || 0,
+            quizTotal: kp.quizTotal || 0,
+            quizCorrect: kp.quizCorrect || 0,
+            comment:
+              pct === 0
+                ? def.comment
+                : String(matched?.comment ?? '').trim() || def.comment,
+            improvementPlan: String(matched?.improvementPlan ?? '').trim() || def.improvementPlan,
+            encouragement: '',
+            boostAction,
+          }
+        })
+
+        const takeaways = Array.isArray(obj.takeaways)
+          ? obj.takeaways.map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 5)
+          : []
         const weaknesses = Array.isArray(obj.weaknesses)
           ? obj.weaknesses.map((w) => String(w ?? '').trim()).filter(Boolean).slice(0, 5)
           : []
-        const reviewAdvice = String(obj.reviewAdvice ?? '').trim() || '已自动加入间隔复习队列，建议明天快速回顾一遍。'
+        const reviewAdvice =
+          String(obj.reviewAdvice ?? '').trim() ||
+          (stageCompleted
+            ? '本阶段已全部掌握，可以进入下一阶段！'
+            : '点击下方未满 100% 知识点的「开始提升」，按方案定向补讲与练习。')
         const companionNote =
           String(obj.companionNote ?? '').trim() ||
-          `${card.cosplay.address || '同学'}，这一阶段完成得很棒，继续保持！`
-        const nextPreview =
-          String(obj.nextPreview ?? '').trim() ||
-          (nextStage ? `${nextStage.title} —— ${nextStage.goal}` : '全部阶段已完成！')
+          `${card.cosplay.address || '同学'}，一步一个脚印把进度扎扎实实练上去！`
 
-        const base = {
+        const base: Omit<StageSummary, 'markdown'> = {
           generatedAt: new Date().toISOString(),
           usedModel: true,
-          takeaways: takeaways.length ? takeaways : [`完成「${stage.title}」核心学习目标。`],
+          stageCompleted,
+          stageProgressPercent: stagePct,
+          takeaways: takeaways.length ? takeaways : [`「${stage.title}」当前真实进度为 ${stagePct}%。`],
           pointEvaluations,
           weaknesses,
           reviewAdvice,
           companionNote,
-          nextPreview,
+          nextPreview:
+            stageCompleted && nextStage
+              ? `${nextStage.title} —— ${nextStage.goal}`
+              : stageCompleted
+                ? '本阶段知识点已全部达 100%！'
+                : '将本阶段全部知识点提升至 100% 后自动完成本阶段。',
           isGraduation,
         }
         summary = { ...base, markdown: buildSummaryMarkdown(plan, stage, base) }
       }
     } catch {
-      /* 失败时走本地结构化兜底 */
+      /* 失败时走本地诚实兜底 */
     }
   }
 
@@ -207,54 +383,54 @@ export async function completeStageWithSummary(options: {
     summary = buildFallbackSummary(plan, stage, nextStage, card, mistakes)
   }
 
-  // 1. 更新当前阶段状态与知识点掌握度
+  // Read again after awaiting the model. Only patch this stage on the current on-disk plan.
+  const current = readPlanById(dataDir, planId)
+  const currentStage = current?.stages.find((item) => item.id === stageId)
+  if (!current || !currentStage) return { ok: false, error: '学习方案或阶段已删除。' }
+  const activePlan = getActivePlan(dataDir)
+  const next = current.stages[currentStage.index + 1] ?? null
+  if (JSON.stringify(stage.keyPoints) !== JSON.stringify(currentStage.keyPoints)) {
+    summary = buildFallbackSummary(current, currentStage, next, card, mistakes)
+  }
+
+  const updatedReport = { ...summary, stageCompleted: reportOnly ? currentStage.status === 'completed' : true }
+  if (reportOnly) currentStage.progressReport = updatedReport
+  else currentStage.summary = updatedReport
   const now = new Date().toISOString()
-  stage.status = 'completed'
-  stage.completedAt = now
-  stage.summary = summary
-  const evalMap = new Map(summary.pointEvaluations.map((e) => [e.name, e.mastery]))
-  for (const kp of stage.keyPoints) {
-    kp.done = true
-    kp.mastery = Math.max(kp.mastery, evalMap.get(kp.name) ?? 0.8)
-    // 2. 自动写入间隔复习队列（points.ts），首页「接下来要复习」立即接管
+  if (!reportOnly && currentStage.status !== 'completed') {
+    currentStage.status = 'completed'
+    currentStage.completedAt = currentStage.completedAt ?? now
+    for (const kp of currentStage.keyPoints) {
+      kp.done = true
+      try {
+        upsertPoint(dataDir, { name: kp.name, subject: current.course, stage: current.stage, mastery: kp.mastery, source: current.id })
+      } catch {
+        // The plan is still saved if the review queue is unavailable.
+      }
+    }
     try {
-      upsertPoint(dataDir, {
-        name: kp.name,
-        subject: plan.course,
-        stage: plan.stage,
-        mastery: kp.mastery,
-        source: plan.id,
-      })
+      appendMemory(dataDir, 'experiences', '完成了《' + current.title + '》的「' + currentStage.title + '」', current.id)
     } catch {
-      /* 单点失败不阻断总结 */
+      // A memory write must not prevent saving the plan.
+    }
+    if (activePlan?.id === current.id && current.activeStageIndex === currentStage.index) {
+      const nextPending = current.stages.find((item) => item.index > currentStage.index && item.status !== 'completed')
+      if (nextPending) {
+        current.stages.forEach((item) => { if (item.status === 'active') item.status = 'pending' })
+        nextPending.status = 'active'
+        nextPending.startedAt = nextPending.startedAt ?? now
+        current.activeStageIndex = nextPending.index
+      }
     }
   }
-
-  // 3. 写入长期记忆（经历），让伴学角色记得这段里程碑
-  try {
-    appendMemory(
-      dataDir,
-      'experiences',
-      `完成了《${plan.title}》的「${stage.title}」（掌握 ${stage.keyPoints.length} 个知识点）`,
-      plan.id,
-    )
-  } catch {
-    /* 记忆写入失败不阻断总结 */
-  }
-
-  // 4. 若有下一阶段，保持待进入状态或自动解锁为 active
-  if (nextStage) {
-    nextStage.status = 'active'
-    nextStage.startedAt = nextStage.startedAt || now
-    plan.activeStageIndex = idx + 1
-  }
-
-  const saved = savePlan(dataDir, plan, undefined, true)
+  const saved = savePlan(dataDir, current, undefined, false)
   return {
     ok: true,
     plan: saved,
-    completedStage: saved.stages[idx],
-    summary,
-    nextStage: nextStage ? saved.stages[idx + 1] ?? null : null,
+    completedStage: saved.stages[currentStage.index],
+    summary: updatedReport,
+    stageCompleted: currentStage.status === 'completed',
+    nextStage: !reportOnly && saved.activeStageIndex !== currentStage.index && activePlan?.id === current.id
+      ? saved.stages[saved.activeStageIndex] ?? null : null,
   }
 }

@@ -1,4 +1,6 @@
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
+import type { BillingMutationResult, BillingRateInput, BillingSummary } from '../shared/billing'
+import type { RoleSwitchInfo, RoleSwitchMode, RoleSwitchResult } from '../shared/role-switch'
 import type { LearnQuiz, QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, ActivityRecord, GeneratedActivity, UiRepair } from '../shared/generative-ui'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
@@ -49,7 +51,14 @@ export interface CardDetail {
   rules: string
   behavior: string
   opening: string
+  catchphrase?: string
+  dislikes?: string
+  stage?: string
+  exercise?: string
+  errorMode?: string
+  explain?: number
   ageRating: string
+  dims?: Record<string, number>
 }
 
 /** learn:overview 的返回结构 */
@@ -70,7 +79,7 @@ export interface OverviewPayload {
 export type CardsApi = {
   list: () => Promise<CardSummary[]>
   get: (id: string) => Promise<CardDetail | null>
-  create: (name?: string) => Promise<CardSummary | null>
+  create: (name?: string, patch?: Record<string, unknown>) => Promise<CardSummary | null>
   duplicate: (id: string) => Promise<CardSummary | null>
   remove: (id: string) => Promise<boolean>
   setActive: (id: string) => Promise<boolean>
@@ -149,9 +158,15 @@ const api = {
   /** 清空聊天记录（会把原记录挪到 会话/已删除/ 备份，不直接销毁） */
   sessionClear: (id?: string): Promise<{ ok: boolean; removed: number; backup?: string; error?: string }> =>
     ipcRenderer.invoke('session:clear', id),
+  /** 查询切换角色时的上下文状态（用于弹出轻量交接选择） */
+  sessionRoleSwitchInfo: (targetCardId: string): Promise<RoleSwitchInfo> =>
+    ipcRenderer.invoke('session:role-switch-info', targetCardId),
+  /** 执行角色切换（resume / handoff / fresh） */
+  sessionSwitchRole: (payload: { targetCardId: string; mode: RoleSwitchMode }): Promise<RoleSwitchResult> =>
+    ipcRenderer.invoke('session:switch-role', payload),
 
   /** P1：一轮学习对话（落盘 + 调模型） */
-  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; repair?: UiRepair }): Promise<{
+  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; repair?: UiRepair; quizFollowupId?: string }): Promise<{
     ok: boolean
     queued?: boolean
     busy?: boolean
@@ -169,7 +184,7 @@ const api = {
     /** 开了搜索但没搜成功时的原因（回答仍然会返回，只是没有联网内容） */
     searchError?: string
   }> => ipcRenderer.invoke('learn:reply', payload),
-  learnQuizAnswer: (sessionId: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string }> =>
+  learnQuizAnswer: (sessionId: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string; newlyRecorded?: boolean }> =>
     ipcRenderer.invoke('learn:quiz-answer', sessionId, answer),
   learnActivity: (sessionId: string, moduleId: string, action: ActivityAction): Promise<{ ok: boolean; record?: ActivityRecord; error?: string }> =>
     ipcRenderer.invoke('learn:activity', sessionId, moduleId, action),
@@ -334,6 +349,14 @@ const api = {
 
   settingsClear: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('settings:clear'),
 
+  /** 费用账单 */
+  billingSummary: (): Promise<BillingSummary> => ipcRenderer.invoke('billing:summary'),
+  billingSaveRate: (payload: BillingRateInput & { model: string }): Promise<BillingMutationResult> =>
+    ipcRenderer.invoke('billing:save-rate', payload),
+  billingResetRate: (model: string): Promise<BillingMutationResult> =>
+    ipcRenderer.invoke('billing:reset-rate', model),
+  billingClear: (): Promise<BillingMutationResult> => ipcRenderer.invoke('billing:clear'),
+
   /** 真打一次模型 */
   settingsTest: (draft?: { apiKey?: string; baseUrl?: string; model?: string }): Promise<{ ok: boolean; ms: number; client: string; snippet?: string; error?: string }> =>
     ipcRenderer.invoke('settings:test', draft),
@@ -388,7 +411,7 @@ const api = {
       ipcRenderer.invoke('plan:toggle-point', payload),
     setStage: (payload: { planId: string; stageId: string }): Promise<StudyPlan | null> =>
       ipcRenderer.invoke('plan:set-stage', payload),
-    completeStage: (payload: { planId: string; stageId: string }): Promise<StudyPlanCompleteResult> =>
+    completeStage: (payload: { planId: string; stageId: string; reportOnly?: boolean }): Promise<StudyPlanCompleteResult> =>
       ipcRenderer.invoke('plan:complete-stage', payload),
     sourcePreview: (payload: { planId: string; stageId: string }): Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null> =>
       ipcRenderer.invoke('plan:source-preview', payload),

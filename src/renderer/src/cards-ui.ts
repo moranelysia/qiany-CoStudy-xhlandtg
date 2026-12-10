@@ -119,22 +119,27 @@ async function fillEditor(api: CostudyCardsApi, id: string): Promise<void> {
   const card = await api.get(id)
   if (!card) return
 
-  const name = String(card.name ?? '')
-  const address = String(card.address ?? '')
+  window.__ceHydrating = (window.__ceHydrating || 0) + 1
+  try {
+    const name = String(card.name ?? '')
+    const address = String(card.address ?? '')
 
-  const nameInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
-  if (nameInput && name) {
-    nameInput.value = name
-    // 派发 input 事件，让原型自己的状态跟着更新（它监听的就是这个）
-    nameInput.dispatchEvent(new Event('input', { bubbles: true }))
-  }
+    const nameInput = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
+    if (nameInput && name) {
+      nameInput.value = name
+      // 派发 input 事件，让原型自己的状态跟着更新（它监听的就是这个）
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+    }
 
-  const addressInput = document.querySelector<HTMLInputElement>(
-    '.v-studio [data-in="address"], .v-studio [data-in="learner"]',
-  )
-  if (addressInput && address) {
-    addressInput.value = address
-    addressInput.dispatchEvent(new Event('input', { bubbles: true }))
+    const addressInput = document.querySelector<HTMLInputElement>(
+      '.v-studio [data-in="nickname"], .v-studio [data-in="address"], .v-studio [data-in="learner"]',
+    )
+    if (addressInput && address) {
+      addressInput.value = address
+      addressInput.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  } finally {
+    window.__ceHydrating = Math.max(0, (window.__ceHydrating || 1) - 1)
   }
 }
 
@@ -203,6 +208,7 @@ export async function syncCardsToRail(): Promise<boolean> {
         el.closest('.card-item')?.querySelector('.card-name')?.textContent?.trim() ?? '这个角色'
       armedEl = null
       void (async () => {
+        if ((await window.__costudyFlushCardAutoSave?.()) === false) return
         const gone = await api.remove(id)
         if (!gone) {
           window.__toast?.('删不掉：这张卡可能已经不在磁盘上了')
@@ -226,19 +232,21 @@ export async function syncCardsToRail(): Promise<boolean> {
       const id = el.dataset.card ?? ''
       if (!id) return
       void (async () => {
-        await api.setActive(id)
+        if (typeof window.__costudySwitchRole === 'function') {
+          const switched = await window.__costudySwitchRole(id)
+          if (!switched) return
+        } else {
+          if (!(await api.setActive(id))) return
+          window.dispatchEvent(new CustomEvent('costudy:card-changed'))
+        }
         rail.querySelectorAll('[data-card]').forEach((node) => {
           node.classList.toggle('is-on', node === el)
           const caption = node.querySelector('.card-line')
           if (caption) caption.textContent = node === el ? '当前角色' : '已保存'
         })
         await fillEditor(api, id)
-        if (window.costudy?.rolePromptPreview) {
-          await syncIdentityInputs()
-          await syncDimsFromCard()
-        }
-        // 通知编辑器：当前卡变了（它要重挂，否则保存会写到旧卡）
-        window.dispatchEvent(new CustomEvent('costudy:card-changed'))
+        await syncIdentityInputs()
+        await syncDimsFromCard()
       })()
     })
   })
@@ -265,27 +273,37 @@ export async function syncIdentityInputs(): Promise<boolean> {
     if (!active) return false
     const card = await api.cards.get(active.id)
     if (!card) return false
-    const nameEl = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
-    const nickEl = document.querySelector<HTMLInputElement>('.v-studio [data-in="nickname"]')
-    if (nameEl && nameEl.value !== card.name) {
-      nameEl.value = card.name
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    if (nickEl && card.address && nickEl.value !== card.address) {
-      nickEl.value = card.address
-      nickEl.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    if (window.costudy?.rolePromptPreview) {
+    window.__ceHydrating = (window.__ceHydrating || 0) + 1
+    try {
+      const nameEl = document.querySelector<HTMLInputElement>('.v-studio [data-in="name"]')
+      const nickEl = document.querySelector<HTMLInputElement>('.v-studio [data-in="nickname"]')
+      if (nameEl && nameEl.value !== card.name) {
+        nameEl.value = card.name
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      if (nickEl && card.address && nickEl.value !== card.address) {
+        nickEl.value = card.address
+        nickEl.dispatchEvent(new Event('input', { bubbles: true }))
+      }
       const phrase = document.querySelector<HTMLInputElement>('.v-studio [data-in="catchphrase"]')
-      if (phrase) {
-        phrase.value = card.catchphrase ?? ''
+      if (phrase && typeof card.catchphrase === 'string' && phrase.value !== card.catchphrase) {
+        phrase.value = card.catchphrase
         phrase.dispatchEvent(new Event('input', { bubbles: true }))
       }
-      const choices = { stage: card.stage ?? '高中', exercise: card.exercise ?? '中', error: card.errorMode ?? '立刻纠正' }
-      for (const [name, value] of Object.entries(choices)) {
-        document.querySelectorAll<HTMLButtonElement>('.v-studio [data-segmented="' + name + '"] [data-value]')
-          .forEach((button) => { if (button.dataset.value === value) button.click() })
+      const choices = {
+        stage: card.stage || '高中',
+        exercise: card.exercise || '中',
+        error: card.errorMode || '立刻纠正',
       }
+      for (const [name, value] of Object.entries(choices)) {
+        document
+          .querySelectorAll<HTMLButtonElement>('.v-studio [data-segmented="' + name + '"] [data-value]')
+          .forEach((button) => {
+            if (button.dataset.value === value) button.click()
+          })
+      }
+    } finally {
+      window.__ceHydrating = Math.max(0, (window.__ceHydrating || 1) - 1)
     }
     return true
   } catch {
@@ -322,17 +340,28 @@ export async function syncDimsFromCard(): Promise<boolean> {
     const card = await api.cards.get(active.id)
     if (!card?.dims) return false
     let applied = 0
-    const selector = api.rolePromptPreview ? '.v-studio [data-dim]' : '.v-studio [data-dims] [data-dim]'
-    document.querySelectorAll<HTMLElement>(selector).forEach((row) => {
-      const key = row.getAttribute('data-dim')
-      const value = key ? card.dims[key] ?? (api.rolePromptPreview ? (key === 'explain' ? 38 : 50) : undefined) : undefined
-      if (!key || typeof value !== 'number') return
-      const input = row.querySelector<HTMLInputElement>('[data-slider]')
-      if (!input || Number(input.value) === value) return
-      input.value = String(value)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      applied += 1
-    })
+    window.__ceHydrating = (window.__ceHydrating || 0) + 1
+    try {
+      document.querySelectorAll<HTMLElement>('.v-studio [data-dim]').forEach((row) => {
+        const key = row.getAttribute('data-dim')
+        const value =
+          key === 'explain'
+            ? typeof card.explain === 'number'
+              ? card.explain
+              : card.dims?.explain ?? 38
+            : key
+              ? card.dims[key]
+              : undefined
+        if (!key || typeof value !== 'number') return
+        const input = row.querySelector<HTMLInputElement>('[data-slider]')
+        if (!input || Number(input.value) === value) return
+        input.value = String(value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        applied += 1
+      })
+    } finally {
+      window.__ceHydrating = Math.max(0, (window.__ceHydrating || 1) - 1)
+    }
     return applied > 0
   } catch {
     return false

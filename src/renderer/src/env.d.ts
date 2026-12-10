@@ -12,6 +12,8 @@ import type {
   StudyPlanSummaryItem,
 } from '../../shared/study-plan'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../../shared/learn-progress'
+import type { BillingMutationResult, BillingRateInput, BillingSummary } from '../../shared/billing'
+import type { RoleSwitchInfo, RoleSwitchMode, RoleSwitchResult } from '../../shared/role-switch'
 export {}
 
 /** 当前学习主题（伴学页「改所学内容」改的就是这三项） */
@@ -66,6 +68,7 @@ declare global {
     stage?: string
     exercise?: string
     errorMode?: string
+    explain?: number
   }
 
   interface Window {
@@ -100,12 +103,14 @@ declare global {
       sessionAdvance: (id: string, to: string) => Promise<{ ok: boolean; phase?: string; error?: string }>
       /** 清空聊天记录（原记录备份在 会话/已删除/） */
       sessionClear: (id?: string) => Promise<{ ok: boolean; removed: number; backup?: string; error?: string }>
+      sessionRoleSwitchInfo?: (targetCardId: string) => Promise<RoleSwitchInfo>
+      sessionSwitchRole?: (payload: { targetCardId: string; mode: RoleSwitchMode }) => Promise<RoleSwitchResult>
       onLearnProgress?: (callback: (event: LearnProgressEvent) => void) => (() => void)
       outboxList?: () => Promise<QueuedLearnMessage[]>
       outboxRetry?: (id: string, requestId?: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
       webAttachmentsValidate?: (files: File[]) => string | null
       webAttachmentGet?: (id: string) => Promise<Blob | null>
-      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[]; repair?: UiRepair }) => Promise<{
+      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[]; repair?: UiRepair; quizFollowupId?: string }) => Promise<{
         ok: boolean
         queued?: boolean
         busy?: boolean
@@ -124,7 +129,7 @@ declare global {
         /** 开了搜索但没搜成功的原因（回答仍会返回） */
         searchError?: string
       }>
-      learnQuizAnswer?: (sessionId: string, answer: QuizSubmission) => Promise<{ ok: boolean; error?: string; warning?: string }>
+      learnQuizAnswer?: (sessionId: string, answer: QuizSubmission) => Promise<{ ok: boolean; error?: string; warning?: string; newlyRecorded?: boolean }>
       learnActivity?: (sessionId: string, moduleId: string, action: ActivityAction) => Promise<{ ok: boolean; record?: ActivityRecord; error?: string }>
       registerGeneratedUi?: (adapter: {
         guide: string
@@ -295,6 +300,10 @@ declare global {
         model?: string
       }) => Promise<{ ok: boolean; error?: string }>
       settingsClear: () => Promise<{ ok: boolean }>
+      billingSummary?: () => Promise<BillingSummary>
+      billingSaveRate?: (payload: BillingRateInput & { model: string }) => Promise<BillingMutationResult>
+      billingResetRate?: (model: string) => Promise<BillingMutationResult>
+      billingClear?: () => Promise<BillingMutationResult>
       settingsTest: (draft?: { apiKey?: string; baseUrl?: string; model?: string }) => Promise<{
         ok: boolean
         ms: number
@@ -356,7 +365,7 @@ declare global {
         remove: (planId: string) => Promise<boolean>
         togglePoint: (payload: { planId: string; stageId: string; pointId: string; done?: boolean }) => Promise<StudyPlan | null>
         setStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlan | null>
-        completeStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlanCompleteResult>
+        completeStage: (payload: { planId: string; stageId: string; reportOnly?: boolean }) => Promise<StudyPlanCompleteResult>
         sourcePreview: (payload: { planId: string; stageId: string }) => Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null>
       }
 
@@ -388,5 +397,12 @@ declare global {
       }
     }
     __toast?: (msg: string) => void
+    __ceHydrating?: number
+    __costudyFlushCardAutoSave?: (() => Promise<boolean>) | null
+    __costudySwitchRole?: (targetCardId: string) => Promise<boolean>
+    __costudyResetCompanionView?: () => void
+    __costudySendMessage?: (promptText: string) => Promise<void>
+    __costudySetActive?: (index: number, opts?: { animate?: boolean; history?: boolean }) => void
+    __costudyEnterLearn?: () => void
   }
 }

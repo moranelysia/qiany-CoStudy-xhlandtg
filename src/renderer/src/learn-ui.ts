@@ -20,12 +20,16 @@ import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisual
  */
 import { speak, speakSlow, stopSpeaking } from './speech-play'
 import { isMicRunning, startMic, stopMic } from './mic-input'
+import { ensureRoleSwitchStyle } from './role-switch-ui'
 
 interface SessionMeta {
   id: string
   phase: string
   title: string
   count: number
+  cardId?: string
+  handoffBrief?: string
+  handoffFromName?: string
   progress?: LearnPhaseStatus
 }
 
@@ -604,6 +608,11 @@ let renderedEl: HTMLElement | null = null
 /** 上一次画进界面的消息条数（清空按钮上要显示"清空 N 条"） */
 let lastMsgCount = 0
 
+window.__costudyResetCompanionView = () => {
+  lastSig = ''
+  sessionId = ''
+}
+
 async function renderHistory(openLatestGenerated = false): Promise<void> {
   const api = window.costudy
   const t = thread()
@@ -632,11 +641,37 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
     if (thread() !== t || renderAgain || turnHere()) return
     const messages = (history ?? []) as unknown as Msg[]
     const pending = (queued ?? []).filter((item) => item.sessionId === meta.id)
-    const sig = meta.id + '|' + messages.length + '|' + (messages.at(-1)?.text ?? '') + '|' + pending.map((item) => item.id).join(',')
+    const sig =
+      meta.id +
+      '|' +
+      (meta.cardId ?? '') +
+      '|' +
+      (meta.handoffBrief ? '1' : '0') +
+      '|' +
+      messages.length +
+      '|' +
+      (messages.at(-1)?.text ?? '') +
+      '|' +
+      pending.map((item) => item.id).join(',')
     lastMsgCount = messages.length
     if (sig === lastSig && t === renderedEl) return
 
     const content = document.createDocumentFragment()
+    if (meta.handoffBrief) {
+      ensureRoleSwitchStyle()
+      const banner = document.createElement('div')
+      banner.className = 'rs-handoff-banner'
+      const safeBrief = String(meta.handoffBrief).replace(
+        /[&<>]/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c,
+      )
+      banner.innerHTML =
+        '<div class="rs-handoff-head"><span class="rs-handoff-dot"></span><span>已切换角色并同步学习进度 · 对话上下文已隔离</span></div>' +
+        '<details class="rs-handoff-details"><summary>查看客观进度交接摘要</summary><div class="rs-handoff-body">' +
+        safeBrief +
+        '</div></details>'
+      content.appendChild(banner)
+    }
     if (!messages.length) {
       const opening = (await loadOpening()) ?? '说说你想弄懂什么 —— 我会先问清目标，再一步步往下讲。'
       if (thread() !== t || renderAgain || turnHere()) return
@@ -808,9 +843,11 @@ async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok:
   if (!t || !api?.learnQuizAnswer || sessionId !== origin) return { ok: false, error: '这道题已不在当前对话中。' }
   if (busy) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
   busy = true
+  let autoContinue = false
   try {
     const result = await api.learnQuizAnswer(origin, answer)
     if (result.ok) {
+      autoContinue = isDesktop() && result.newlyRecorded === true
       if (thread() === t && sessionId === origin) {
         lastMsgCount += 1
         void api.sessionEnsure().then((data) => {
@@ -823,6 +860,13 @@ async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok:
     return result
   } finally {
     busy = false
+    if (autoContinue) {
+      window.setTimeout(() => {
+        if (!busy && thread() === t && sessionId === origin) {
+          void send('请讲解刚提交的答案。', undefined, false, undefined, answer.quizId)
+        }
+      }, 100)
+    }
   }
 }
 
@@ -830,7 +874,9 @@ function expireQuiz(t: HTMLElement): void {
   t.querySelector('[data-quiz-pending]')?.dispatchEvent(new Event('costudy:quiz-expired'))
 }
 
-async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair): Promise<void> {
+window.__costudySendMessage = (promptText: string) => send(String(promptText ?? '').trim())
+
+async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair, quizFollowupId?: string): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!t) return
@@ -862,7 +908,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
 
   const selected = files.map((file) => ({ name: file.name, bytes: file.size, mime: file.type, id: '' }))
   const sent = bubble('user', text, selected)
-  t.appendChild(sent)
+  if (!quizFollowupId) t.appendChild(sent)
   stopSpeaking()
   const pending = pendingReply(t)
   activeTurn = { thread: t, sessionId: origin, pending: pending.element }
@@ -932,7 +978,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
 
   try {
     const result = await api.learnReply({
-      sessionId: origin, text, search: !interactive && searchOn(), requestId: pending.requestId, interactive,
+      sessionId: origin, text, search: !quizFollowupId && !interactive && searchOn(), requestId: pending.requestId, interactive,
+      ...(quizFollowupId ? { quizFollowupId } : {}),
       ...(repair ? { repair } : {}),
       ...(files.length ? { attachments: files } : {}),
     })
@@ -941,7 +988,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
       if (result.queued) {
         if (stillHere()) lastMsgCount += 1
       }
-      showSendError(result.error ?? '未知错误', result.queued, result.requiresModel, result.outboxId, result.busy)
+      if (quizFollowupId) window.__toast?.(result.error ?? '作答已保存，自动讲解暂时失败。')
+      else showSendError(result.error ?? '未知错误', result.queued, result.requiresModel, result.outboxId, result.busy)
       return
     }
     if (files.length) {
@@ -987,7 +1035,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     void speak(quiz ? [result.reply, quizQuestionText(quiz)].filter(Boolean).join('\n') : result.reply ?? '')
     if (!isDesktop() && result.sessionId) sessionId = result.sessionId
     if (thread() === t) {
-      lastMsgCount += 2
+      lastMsgCount += quizFollowupId ? 1 : 2
       window.dispatchEvent(new Event('costudy:turn-complete'))
       if (isDesktop()) {
         void api.sessionEnsure().then((data) => {
@@ -997,7 +1045,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
       }
     }
   } catch (error) {
-    showSendError(error instanceof Error ? error.message : String(error))
+    if (quizFollowupId) window.__toast?.('作答已保存，自动讲解暂时失败。')
+    else showSendError(error instanceof Error ? error.message : String(error))
   } finally {
     input?.removeEventListener('input', markEdited)
     pending.dispose()

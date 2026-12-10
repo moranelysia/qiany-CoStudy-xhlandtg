@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { LEGACY_NAMES, ensureDirs, loadConfig } from './config'
 import type { CostudyConfig } from './config'
 import { CardStore } from './cards'
-import { DIM_KEYS, type CharacterCard } from './character'
+import { AGE_RATINGS, DIM_KEYS, type AgeRating, type CharacterCard } from './character'
 import { buildSystemPrompt } from './prompt'
 import {
   runCardSelfTest,
@@ -24,6 +24,13 @@ import {
 } from './selftest'
 import { diffCard, generateCardDraft } from './llm/generate-card'
 import { createClient, describeClient, getLastUsage, learnThinkingMode } from './llm/client'
+import {
+  buildBillingSummary,
+  clearBillingLedger,
+  readCustomBillingRates,
+  setBillingDataDir,
+  writeCustomBillingRates,
+} from './billing/ledger'
 import { clearKey, describeSettings, encryptionStatus, normalizeBaseUrl, normalizeModel, resolveLlmConfig, saveSettings, visionCapable } from './settings'
 import { polishPrompt } from './polish'
 import { draftFromChat, draftToPatch } from './learn/m3-chat'
@@ -32,9 +39,12 @@ import {
   advancePhase,
   appendMessage,
   clearMessages,
+  bindSessionCard,
   createSession,
   currentSession,
   ensureSession,
+  ensureSessionForCard,
+  findLatestSessionForCard,
   listSessions,
   loadMessages,
   removeSession,
@@ -43,6 +53,7 @@ import {
   setSessionPoint,
   type SessionMeta,
 } from './learn/session-store'
+import type { RoleSwitchMode } from '../shared/role-switch'
 import { fetchPageText } from './web-fetch'
 import { fetchWebPage, searchWeb } from './deepseek-web'
 import { appendMemory, deleteMemory, readMemory } from './memory/score'
@@ -89,6 +100,7 @@ import {
 } from './learn/session'
 import { readTopic, writeTopic, type StudyTopic } from './learn/topic'
 import { buildStudyPlanPromptBlock, registerStudyPlanIpc } from './study-plan'
+import { activeStudyPlanRef, getActivePlan, trackStudyPlanProgress } from './study-plan/store'
 import { describeTtsConfig, readTtsConfig, saveTtsConfig } from './tts/costudy-config'
 import { describeAsrSettings, saveAsrSettings } from './asr/costudy-config'
 import { glossaryPrompt, readGlossary, saveGlossary } from './asr/asr-glossary'
@@ -239,6 +251,7 @@ function freshClient(mode: 'chat' | 'work' = 'chat'): ReturnType<typeof createCl
 // 应用身份中性化：名字与 ID 全部来自配置，代码里不再出现任何角色名
 app.setName(config.appName)
 if (process.platform === 'win32') app.setAppUserModelId(config.appId)
+  setBillingDataDir(config.dataDir)
   setChartDataDir(config.dataDir)
   setNoteDataDir(config.dataDir)
   // 代码工作区：写操作只在这个目录里免审批，外面一律弹窗问人
@@ -643,6 +656,10 @@ ipcMain.handle('cards:get', (_e, id: string) => {
     opening: card.cosplay.opening,
     catchphrase: card.cosplay.catchphrase ?? '',
     dislikes: card.cosplay.dislikes ?? '',
+    stage: card.cosplay.stage ?? '',
+    exercise: card.cosplay.exercise ?? '',
+    errorMode: card.cosplay.errorMode ?? '',
+    explain: card.cosplay.explain,
     ageRating: card.ageRating,
     dims: card.dims,
   }
@@ -664,7 +681,7 @@ ipcMain.handle('cards:duplicate', (_e, id: string) => {
 
 ipcMain.handle('cards:delete', (_e, id: string) => cards.remove(String(id)))
 
-ipcMain.handle('cards:setActive', (_e, id: string) => cards.setActive(String(id)))
+ipcMain.handle('cards:setActive', (_e, id: string) => !learningInFlight && cards.setActive(String(id)))
 
 ipcMain.handle('cards:import', (_e, text: string) => {
   const result = cards.importJson(String(text ?? ''))
@@ -713,9 +730,31 @@ function applyCardPatch(card: CharacterCard, patch: Record<string, unknown>): vo
   if (opening !== undefined) card.cosplay.opening = opening
   const address = text('address')
   if (address !== undefined) card.cosplay.address = address.trim() || card.cosplay.address
+  const ageRating = text('ageRating')
+  if (ageRating !== undefined && (AGE_RATINGS as readonly string[]).includes(ageRating)) {
+    card.ageRating = ageRating as AgeRating
+  }
+  const stage = text('stage')
+  if (stage !== undefined) card.cosplay.stage = stage
+  const exercise = text('exercise')
+  if (exercise !== undefined) card.cosplay.exercise = exercise
+  const errorMode = text('errorMode')
+  if (errorMode !== undefined) card.cosplay.errorMode = errorMode
 
-  // 性格维度：只接受已知键，值夹到 0-100。渲染进程传什么都不信。
+  // 性格维度与讲解比例：只接受已知键，值夹到 0-100。渲染进程传什么都不信。
   const dimsRaw = patch['dims']
+  const explainVal =
+    typeof patch['explain'] === 'number'
+      ? patch['explain']
+      : dimsRaw &&
+          typeof dimsRaw === 'object' &&
+          !Array.isArray(dimsRaw) &&
+          typeof (dimsRaw as Record<string, unknown>)['explain'] === 'number'
+        ? ((dimsRaw as Record<string, unknown>)['explain'] as number)
+        : undefined
+  if (typeof explainVal === 'number' && Number.isFinite(explainVal)) {
+    card.cosplay.explain = Math.max(0, Math.min(100, Math.round(explainVal)))
+  }
   if (dimsRaw && typeof dimsRaw === 'object' && !Array.isArray(dimsRaw)) {
     const incoming = dimsRaw as Record<string, unknown>
     for (const key of DIM_KEYS) {
@@ -1191,6 +1230,53 @@ ipcMain.handle('settings:get', () => {
   return { ...info, encryption: enc }
 })
 
+/* ---------- IPC：费用账单 ---------- */
+
+ipcMain.handle('billing:summary', () => {
+  const activeCfg = resolveLlmConfig(config.dataDir)
+  return buildBillingSummary(config.dataDir, activeCfg.model)
+})
+
+ipcMain.handle(
+  'billing:save-rate',
+  (_e, payload?: { model?: string; inputPerM?: number; cachePerM?: number; outputPerM?: number }) => {
+    const model = String(payload?.model ?? '').trim()
+    if (!model) return { ok: false, error: '模型名不能为空' }
+    const inputPerM = Number(payload?.inputPerM)
+    const outputPerM = Number(payload?.outputPerM)
+    const cachePerM = Number(payload?.cachePerM)
+    if (!Number.isFinite(inputPerM) || inputPerM < 0 || !Number.isFinite(outputPerM) || outputPerM < 0) {
+      return { ok: false, error: '请输入有效的非负单价' }
+    }
+    const rates = readCustomBillingRates(config.dataDir)
+    rates[model] = {
+      inputPerM,
+      cachePerM: Number.isFinite(cachePerM) && cachePerM >= 0 ? cachePerM : inputPerM,
+      outputPerM,
+    }
+    writeCustomBillingRates(config.dataDir, rates)
+    const activeCfg = resolveLlmConfig(config.dataDir)
+    return { ok: true, summary: buildBillingSummary(config.dataDir, activeCfg.model) }
+  },
+)
+
+ipcMain.handle('billing:reset-rate', (_e, modelRaw?: string) => {
+  const model = String(modelRaw ?? '').trim()
+  const rates = readCustomBillingRates(config.dataDir)
+  if (model && model in rates) {
+    delete rates[model]
+    writeCustomBillingRates(config.dataDir, rates)
+  }
+  const activeCfg = resolveLlmConfig(config.dataDir)
+  return { ok: true, summary: buildBillingSummary(config.dataDir, activeCfg.model) }
+})
+
+ipcMain.handle('billing:clear', () => {
+  clearBillingLedger(config.dataDir)
+  const activeCfg = resolveLlmConfig(config.dataDir)
+  return { ok: true, summary: buildBillingSummary(config.dataDir, activeCfg.model) }
+})
+
 ipcMain.handle('settings:save', (_e, patch: { apiKey?: string; baseUrl?: string; model?: string }) => {
   const result = saveSettings(config.dataDir, patch ?? {})
   if (result.ok) llm = createClient(resolveLlmConfig(config.dataDir))
@@ -1457,8 +1543,28 @@ ipcMain.handle('card:chat-apply', (_e, payload: {
 /* ---------- P1：会话（消息落盘 + 多会话 + 阶段）---------- */
 ipcMain.handle('session:list', () => listSessions(config.dataDir))
 ipcMain.handle('session:current', () => currentSession(config.dataDir))
+
+function activeRoleId(): string {
+  return cards.activeId() || cards.list()[0]?.id || ''
+}
+
+function buildNeutralHandoff(dataDir: string, fromSession: SessionMeta, topic: StudyTopic | null): string {
+  const plan = getActivePlan(dataDir)
+  const stage = plan?.stages[plan.activeStageIndex]
+  const openPoints = stage?.keyPoints.filter((point) => !point.done).slice(0, 3).map((point) => point.name)
+  const state = loadSessionState(dataDir, fromSession, config.stage)
+  return [
+    topic?.course ? '科目：' + topic.course : '',
+    state.goal || topic?.goal ? '目标：' + (state.goal || topic?.goal) : '',
+    stage ? '教材阶段：' + stage.title : '',
+    openPoints?.length ? '未完成的知识点：' + openPoints.join('；') : '',
+    fromSession.point ? '当前知识点：' + fromSession.point : '',
+  ].filter(Boolean).join('\n').slice(0, 1200)
+}
+
 ipcMain.handle('session:ensure', () => {
-  const meta = ensureSession(config.dataDir)
+  const activeCardId = activeRoleId()
+  const meta = ensureSessionForCard(config.dataDir, activeCardId)
   seedPointFromProfile(meta)
   const current = currentSession(config.dataDir) ?? meta
   const state = loadSessionState(config.dataDir, current, config.stage)
@@ -1472,7 +1578,78 @@ ipcMain.handle('session:ensure', () => {
     },
   }
 })
-ipcMain.handle('session:create', (_e, title: string) => createSession(config.dataDir, String(title ?? '')))
+
+ipcMain.handle('session:role-switch-info', (_e, targetCardIdRaw: string) => {
+  const targetCardId = String(targetCardIdRaw ?? '').trim()
+  const list = cards.list()
+  const fromCardId = activeRoleId()
+  const fromCard = list.find((c) => c.id === fromCardId) ?? null
+  const targetCard = list.find((c) => c.id === targetCardId) ?? null
+  if (!targetCard) return { ok: false, error: '找不到目标角色卡' }
+  const current = currentSession(config.dataDir)
+  const cur = current?.cardId === fromCardId ? current : findLatestSessionForCard(config.dataDir, fromCardId)
+  const curMsgs = cur ? loadMessages(config.dataDir, cur.id) : []
+  const targetSess = findLatestSessionForCard(config.dataDir, targetCardId, true)
+  const targetMsgs = targetSess ? loadMessages(config.dataDir, targetSess.id) : []
+  return {
+    ok: true,
+    same: targetCardId === fromCardId,
+    fromCardId,
+    fromCardName: fromCard?.name ?? '',
+    fromHasMessages: curMsgs.length > 0,
+    fromMessageCount: curMsgs.length,
+    targetCardId,
+    targetCardName: targetCard.name,
+    targetEmoji: targetCard.emoji || '✧',
+    targetHasHistory: targetMsgs.length > 0,
+    targetSessionId: targetSess?.id ?? '',
+    targetMessageCount: targetMsgs.length,
+    targetUpdatedAt: targetSess?.updatedAt ?? '',
+  }
+})
+
+ipcMain.handle(
+  'session:switch-role',
+  async (_e, payload?: { targetCardId?: string; mode?: RoleSwitchMode }) => {
+    const targetCardId = String(payload?.targetCardId ?? '').trim()
+    const mode = payload?.mode ?? 'resume'
+    if (mode !== 'resume' && mode !== 'handoff' && mode !== 'fresh') return { ok: false, error: '切换方式无效。' }
+    if (learningInFlight) return { ok: false, error: '请等待当前回复结束。' }
+    const list = cards.list()
+    const fromCardId = activeRoleId()
+    const fromCard = list.find((c) => c.id === fromCardId) ?? null
+    const targetCard = list.find((c) => c.id === targetCardId) ?? null
+    if (!targetCard) return { ok: false, error: '找不到目标角色卡' }
+    const fromSession = ensureSessionForCard(config.dataDir, fromCardId)
+    const handoffBrief = mode === 'handoff' ? buildNeutralHandoff(config.dataDir, fromSession, readTopic(config.dataDir)) : ''
+    if (!cards.setActive(targetCardId)) return { ok: false, error: '无法切换到目标角色。' }
+    let nextSession: SessionMeta | null = null
+    if (mode === 'resume') {
+      const prev = findLatestSessionForCard(config.dataDir, targetCardId, true)
+      if (prev) {
+        setCurrent(config.dataDir, prev.id)
+        nextSession = currentSession(config.dataDir) ?? prev
+      } else {
+        nextSession = createSession(config.dataDir, '', { cardId: targetCardId })
+      }
+    } else if (mode === 'handoff') {
+      nextSession = createSession(config.dataDir, '', {
+        cardId: targetCardId,
+        handoffBrief,
+        handoffFromName: fromCard?.name ?? '',
+      })
+    } else {
+      nextSession = createSession(config.dataDir, '', { cardId: targetCardId })
+    }
+    return {
+      ok: true,
+      mode,
+      session: nextSession,
+      card: targetCard,
+    }
+  },
+)
+ipcMain.handle('session:create', (_e, title: string) => createSession(config.dataDir, String(title ?? ''), { cardId: activeRoleId() }))
 ipcMain.handle('session:setCurrent', (_e, id: string) => setCurrent(config.dataDir, String(id ?? '')))
 ipcMain.handle('session:messages', (_e, id: string) => loadMessages(config.dataDir, String(id ?? '')))
 ipcMain.handle('session:append', (_e, payload: { id: string; role: 'user' | 'assistant'; text: string }) =>
@@ -1648,7 +1825,7 @@ function seedPointFromProfile(session: { id: string; point?: string }): void {
  *   2. 用 phaseGuide 告诉模型"这一步该干什么"
  *   3. 回复落盘
  */
-type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string; repair?: UiRepair }
+type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string; repair?: UiRepair; quizFollowupId?: string }
 type LearnProgress = (stage: LearnProgressStage, text?: string) => void
 
 function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgress | undefined {
@@ -1736,6 +1913,16 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
     quizAnswer: { quizId: quiz.id, optionIndex: submission.optionIndex },
   })
   if (!saved.ok) return { ok: false, error: saved.error ?? '无法保存作答，请重试。' }
+  try {
+    if (latest?.studyPlan) trackStudyPlanProgress(config.dataDir, {
+      ...latest.studyPlan,
+      kind: 'quiz',
+      question: quiz.question,
+      correct: submission.optionIndex === quiz.correctIndex,
+    })
+  } catch {
+    /* 进度同步失败不影响提交结果 */
+  }
   if (session.phase === 'check') {
     try {
       const state = loadSessionState(config.dataDir, session, config.stage)
@@ -1743,10 +1930,10 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
       saveSession(config.dataDir, advanceLearnState(session, graded, decideNextPhase(graded)))
     } catch (err) {
       diagAppend({ stage: 'quiz-assessment-save-fail', error: String(err).slice(0, 160) })
-      return { ok: true, warning: '作答已保存，学习进度暂时未能更新。' }
+      return { ok: true, newlyRecorded: true, warning: '作答已保存，学习进度暂时未能更新。' }
     }
   }
-  return { ok: true }
+  return { ok: true, newlyRecorded: true }
 })
 
 ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, action: ActivityAction) => {
@@ -1789,7 +1976,16 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   if (!llmCfg.apiKey) return { ok: false, requiresModel: true, error: '请先在「模型设置」连接模型。' }
   const meta = payload?.sessionId ? listSessions(config.dataDir).find((s) => s.id === payload.sessionId) : null
   if (payload?.sessionId && !meta) return { ok: false, error: '这段对话已不存在。' }
-  const session = meta ?? ensureSession(config.dataDir)
+  const session = meta ?? ensureSessionForCard(config.dataDir, activeRoleId())
+  if (meta?.cardId && !cards.read(meta.cardId)) return { ok: false, error: '这段对话的角色卡已不存在。' }
+  if (meta && !retryMessages && session.id !== currentSession(config.dataDir)?.id) {
+    return { ok: false, error: '这段对话已切换，请重新打开后发送。' }
+  }
+  const quizFollowup = typeof payload.quizFollowupId === 'string' ? payload.quizFollowupId : ''
+  if (quizFollowup && loadMessages(config.dataDir, session.id).at(-1)?.quizAnswer?.quizId !== quizFollowup) {
+    return { ok: false, error: '本题已经讲解或对话已继续。' }
+  }
+  const planRef = activeStudyPlanRef(config.dataDir)
   let state = loadSessionState(config.dataDir, session, config.stage)
   if (payload.practice && !retryMessages && state.phase !== 'check') {
     return { ok: false, error: '进入阶段检验后，可以做一道同类题。' }
@@ -1798,7 +1994,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
   seedPointFromProfile(session)
 
-  if (!retryMessages) {
+  if (!retryMessages && !quizFollowup) {
     const saved = appendMessage(config.dataDir, session.id, 'user', text)
     if (!saved.ok) return { ok: false, error: saved.error ?? '写入失败' }
   }
@@ -1815,12 +2011,12 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     .filter((m): m is NonNullable<ReturnType<typeof readImage>> => Boolean(m))
   const vision = visionCapable(llmCfg.model)
 
-  const card = cards.activeCard(config.cardPath)
+  const card = (session.cardId ? cards.read(session.cardId) : null) ?? cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
-  const expectedQuestions = payload.practice ? 0 : requestedQuizSize(text)
+  const expectedQuestions = payload.practice || quizFollowup ? 0 : requestedQuizSize(text)
   const repair = payload.repair === 'browser-api' ? payload.repair : undefined
-  const incline = expectedQuestions || repair ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
+  const incline = expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
     progress?.('drawing')
     try {
@@ -1933,8 +2129,10 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     }
   }
 
-  // 记忆第三层：从以往会话里召回相关片段（BM25，零依赖、不发网络请求）
-  const recallBlock = formatRecall(searchSessions(config.dataDir, text, { topK: 3 }))
+  // 记忆第三层：从以往会话里召回相关片段（按角色卡隔离，防其他角色语气串台）
+  const recallBlock = formatRecall(
+    session.cardId ? searchSessions(config.dataDir, text, { topK: 3, cardId: session.cardId }) : [],
+  )
   diagAppend({ stage: 'recall', chars: recallBlock.length })
   const topic = readTopic(config.dataDir)
   const permissions = allowedPermissions(readMode(config.dataDir))
@@ -1943,7 +2141,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     .filter((name) => name !== 'get_current_time' || clockRequested)
   const previous = allMessages.slice(0, -1).filter((message) => message.role === 'user').slice(-3).map((message) => message.text)
   const standaloneDiagram = !clockRequested && useStandaloneDiagram(text, previous, enabledTools)
-  const availableTools = standaloneDiagram ? [] : enabledTools
+  const availableTools = standaloneDiagram || quizFollowup ? [] : enabledTools
   const system = [
     buildSystemPrompt({
       card,
@@ -1963,6 +2161,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   MEMORY_MARKER_GUIDE,
     availableTools.includes('draw_diagram') ? DIAGRAM_GUIDE : LAB_FALLBACK_NOTICE,
     LEARNING_MARKERS_GUIDE,
+    quizFollowup ? '【测验讲解】上一条消息已记录学员作答。根据上一题和所选答案讲清原因，然后给出下一步提示，无需重新出题或重复录入作答。' : '',
     MATH_GUIDE,
     QUIZ_GUIDE,
     GENERATIVE_UI_GUIDE,
@@ -1975,6 +2174,11 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     summaryBlock,
     // 记忆库检索：拿这一句做查询，召回以前记过的相关条目（全量记录、带标记）
     recallLibraryBlock(config.dataDir, text, 5),
+    // 角色切换后的客观进度交接摘要（不含任何旧角色语气）
+    session.handoffBrief
+      ? '【客观学习进度交接】\n以下仅为学习者此前进度的客观摘要，不含任何其他角色的语气。请完全按照你自己的角色设定、称呼、口头禅与教学风格自然接棒，绝不模仿其他角色：\n' +
+        session.handoffBrief
+      : '',
     // 教材学习方案：注入当前阶段目标、知识点清单与 BM25 精选教材原文
     buildStudyPlanPromptBlock(config.dataDir, text),
     teachingPluginHints(config.dataDir),
@@ -1998,6 +2202,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     const client = createClient(learnModel)
     const stream = progress ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
     const failedReply = (reason: string) => {
+      if (quizFollowup) return { ok: false, sessionId: session.id, error: '作答已保存，自动讲解暂时失败。' }
       const interrupted = Boolean(stream?.hasText)
       const item = retryMessages ? null : pushOutbox(config.dataDir, session.id, text,
         interrupted ? '流式输出已中断，等待手动重试' : reason.slice(0, 120), payload.practice, payload.interactive, repair)
@@ -2121,9 +2326,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       generated = { status: 'invalid' }
       quiz = undefined
     }
-    if (state.phase === 'check' && !generated && (payload.practice || quiz)) {
+    if (state.phase === 'check' && !quizFollowup && !generated && (payload.practice || quiz)) {
       state = { ...state, lastQuestion: (quiz?.question ?? clean).slice(0, 600), lastCheck: undefined }
-    } else if (session.phase === 'check' && !generated) {
+    } else if (session.phase === 'check' && !quizFollowup && !generated) {
       progress?.('checking')
       const lastAssistant = allMessages
         .filter((m) => m.role === 'assistant')
@@ -2144,8 +2349,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
 
     // 由程序决定是否推进阶段：事件齐了就走，没齐就停在原地。
     // 模型不再有机会自己说"我们进入下一步"。
-    let nextPhase = payload.practice || quiz || generated ? null : decideNextPhase(state)
-    if (!nextPhase && !payload.practice && !quiz && !generated) {
+    let nextPhase = payload.practice || quiz || generated || quizFollowup ? null : decideNextPhase(state)
+    if (!nextPhase && !payload.practice && !quiz && !generated && !quizFollowup) {
       // 兜底：模型忘了给 [目标:] 时，用学生原话当目标（仅在学习请求且目标为空时生效）
       const inferred = inferGoal(state, text)
       if (inferred !== state) {
@@ -2155,11 +2360,18 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: quiz ? planRef : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据
     saveSession(config.dataDir, { ...state, updatedAt: new Date().toISOString() })
+    try {
+      if (planRef && !retryMessages && !quizFollowup) {
+        trackStudyPlanProgress(config.dataDir, { ...planRef, kind: 'chat', userText: text })
+      }
+    } catch {
+      /* 进度同步失败不影响正常回复 */
+    }
     diagAppend({ stage: 'reply-ok' })
     // 顺手看看能不能更新画像（不阻塞回复）
     void maybeAutoAnalyze(session.id, client).catch(() => undefined)
@@ -2857,6 +3069,12 @@ if (isCardViewTest) {
 } else {
   app.whenReady().then(async () => {
     ensureDirs(config)
+    // On upgrade preserve the conversation already open for the persisted active role.
+    const legacySession = currentSession(config.dataDir)
+    const persistedRole = cards.activeId()
+    if (legacySession && !legacySession.cardId && persistedRole) {
+      bindSessionCard(config.dataDir, legacySession.id, persistedRole)
+    }
     cards.ensure()
     const win = createWindow()
 

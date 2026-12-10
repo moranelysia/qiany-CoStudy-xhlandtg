@@ -78,7 +78,7 @@ export class CardStore {
     return typeof pointer?.id === 'string' ? pointer.id : ''
   }
 
-  private activeId(): string {
+  activeId(): string {
     const id = this.pointerRaw()
     if (id && fs.existsSync(this.cardFile(id))) return id
     return ''

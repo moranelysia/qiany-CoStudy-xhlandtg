@@ -5,10 +5,12 @@ import { app, BrowserWindow, type WebFrameMain } from 'electron'
 import { functionFixture, genUiFixtureFor } from './generative-ui-fixtures'
 import type { StudyPlan, StudyPlanDraftRequest, StudyPlanDraftResult } from '../../shared/study-plan'
 import { appendMessage, loadMessages } from './session-store'
+import { verifyReleaseCompatibility } from './release-compat-selftest'
 
 const fence = '\x60\x60\x60'
 
 export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> {
+  await verifyReleaseCompatibility()
   let canary = ''
   const badRequests: string[] = []
   let retries = 0
@@ -124,7 +126,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         if (prompt === '流式同条') {
           res.write(frame({ content: '先看 [示例] 和 **\\(N\\) 那支箭，两张一样长。**' }))
           setTimeout(() => res.write(frame({ content: '\n\n然后看第二步。' })), 210)
-          setTimeout(() => res.end(frame({ content: '\n\n最后一步。' }, 'stop')), 460)
+          setTimeout(() => {
+            res.write(frame({ content: '\n\n最后一步。' }, 'stop'))
+            res.end('data: ' + JSON.stringify({ choices: [], usage: { prompt_tokens: 80, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 30 } } }) + '\n\ndata: [DONE]\n\n')
+          }, 460)
         } else if (prompt === '流式中断') {
           res.write(frame({ content: '连接中断前收到的正文。' }))
           setTimeout(() => res.end(), 180)
@@ -473,6 +478,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
     check(requests === 13, 'Unexpected requests during recovery: ' + requests)
     await verifyStreaming(true)
+    check(await host('window.costudy.billingSummary().then(b => b.recent.some(r => !r.estimated && r.promptTokens === 80 && r.completionTokens === 40 && r.cachedTokens === 30))'), 'Billing did not capture the real usage packet after the stream finish')
     await host('Promise.all([window.costudy.pluginsSet("mcp-open-lab", false), window.costudy.pluginsSet("mcp-jsxgraph", false)])')
     await verifyDiagramFallback()
     const cards = Number(await host('document.querySelectorAll(".chart-box").length'))
@@ -631,6 +637,44 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(await host('window.costudy.studyPlan.remove(' + JSON.stringify(studyPlan.id) + ')'), 'Study plan cleanup failed')
     check(await host('window.costudy.studyPlan.active().then(plan => plan === null)'), 'Removed study plan was still active')
     console.log('[GENUITEST] PASS study plan generation, stage numbering, storage, source preview, scrolling and restore')
+
+    const roles = await host(`(async () => {
+      const api = window.costudy
+      const first = await api.cards.create('回归测试甲')
+      const second = await api.cards.create('回归测试乙')
+      await api.cards.setActive(first.id)
+      const firstSession = await api.sessionEnsure()
+      return { firstId: first.id, secondId: second.id, sessionId: firstSession.id }
+    })()`) as { firstId: string; secondId: string; sessionId: string }
+    check(appendMessage(process.env.COSTUDY_DATA_DIR!, roles.sessionId, 'user', '先学二次函数').ok, 'Cannot seed role history')
+    const separated = await host(`(async () => {
+      const api = window.costudy
+      const other = await api.sessionSwitchRole({ targetCardId: ${JSON.stringify(roles.secondId)}, mode: 'handoff' })
+      const otherMessages = await api.sessionMessages(other.session.id)
+      const restored = await api.sessionSwitchRole({ targetCardId: ${JSON.stringify(roles.firstId)}, mode: 'resume' })
+      return restored.session.id === ${JSON.stringify(roles.sessionId)} &&
+        other.session.id !== restored.session.id && otherMessages.length === 0 &&
+        typeof other.session.handoffBrief === 'string'
+    })()`)
+    check(separated, 'Role switching did not isolate sessions and restore the original history')
+    await host('window.__costudySetActive(0)')
+    await wait('original studio layout and role hydration', () => host(`Boolean(
+      document.querySelector('.v-studio [data-templates]') &&
+      document.querySelector('.v-studio [data-ce-act="import"]') &&
+      document.querySelector('.v-studio [data-ce-act="export"]') &&
+      document.querySelector('.v-studio [data-in="name"]')?.value === '回归测试甲'
+    )`))
+    await host(`(() => {
+      const name = document.querySelector('.v-studio [data-in="name"]')
+      name.value = '回归测试甲自动保存'
+      name.dispatchEvent(new Event('input', {bubbles: true}))
+    })()`)
+    await wait('desktop role autosave', () => host(`Promise.all([
+      window.costudy.cards.get(${JSON.stringify(roles.firstId)}),
+      window.costudy.cards.get(${JSON.stringify(roles.secondId)})
+    ]).then(([first, second]) => first?.name === '回归测试甲自动保存' && second?.name === '回归测试乙')`))
+    console.log('[GENUITEST] PASS studio layout, scoped autosave, role switching and history resume')
+
 
   } finally {
     if (web && !web.isDestroyed()) web.destroy()

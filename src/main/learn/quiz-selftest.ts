@@ -20,7 +20,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     options: ['4 和 5', '2 和 10', '−4 和 −5', '1 和 20'],
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
-  const requests: Array<{ text: string; guide: boolean }> = []
+  const requests: Array<{ text: string; guide: boolean; followup: boolean }> = []
   const server = createServer((req, res) => {
     let body = ''
     req.setEncoding('utf8')
@@ -28,8 +28,9 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     req.on('end', () => {
       const { messages, stream } = JSON.parse(body) as { messages: Array<{ content: string }>; stream?: boolean }
       const text = messages.at(-1)?.content ?? ''
-      requests.push({ text, guide: messages[0].content.includes('costudy-quiz') })
-      const output = text.includes('坏格式')
+      const followup = messages[0].content.includes('【测验讲解】')
+      requests.push({ text, followup, guide: messages[0].content.includes('costudy-quiz') })
+      const output = followup ? '接着讲解刚才的作答。' : text.includes('坏格式')
         ? wrap({ answer: 1 })
         : text.includes('普通代码')
           ? fence + 'js\nconst n = 1;\n' + fence + '\n' + fence + '`md\n' + wrap({ ...quiz, ignored: '' }) + '\n' + fence + '`'
@@ -55,8 +56,9 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
   process.env.COSTUDY_LLM_API_KEY = 'local-test-placeholder'
   try {
     const result = await win.webContents.executeJavaScript('(async () => {' + ANSWER_FLOW + '})()')
-    if (requests.length !== 5 || !requests.every((request) => request.guide)) {
-      throw new Error('提交答案和恢复历史应在本地完成，测试请求：' + JSON.stringify(requests))
+    if (requests.length !== 7 || requests.filter((request) => request.followup).length !== 2 ||
+      !requests.every((request) => request.guide)) {
+      throw new Error('首次提交应各接续一次，重试和恢复历史不得重复讲解，测试请求：' + JSON.stringify(requests))
     }
     const screenshotDir = process.env.COSTUDY_UI_SHOT_DIR
     if (screenshotDir) {
@@ -127,6 +129,8 @@ check((await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: 2 }
 check(!(await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: 0 })).ok, 'Answer can be overwritten');
 const history = await api.sessionMessages(session.id);
 check(history.filter(item => item.quizAnswer?.quizId === firstId).length === 1, 'Duplicate answers persisted');
+await wait(() => q('.learn-thread').textContent.includes('接着讲解刚才的作答。'));
+check((await api.sessionMessages(session.id)).filter(item => item.role === 'user').length === 2, 'Automatic explanation added a duplicate user turn');
 
 await switchTo(3);
 await switchTo(2);
@@ -140,6 +144,7 @@ check(next.textContent.includes('4 和 5'), 'Next turn did not receive the previ
 next.querySelector('input[value="0"]').click();
 next.querySelector('button').click();
 await wait(() => q('.learn-quiz[data-quiz-state=correct]'));
+await wait(() => q('.learn-thread').textContent.split('接着讲解刚才的作答。').length === 3);
 check((await api.sessionEnsure()).phase === 'wrap', 'Correct response did not complete the assessment');
 const malformed = await api.learnReply({ sessionId: session.id, text: '坏格式' });
 check(malformed.ok && !malformed.quiz && malformed.reply.includes('没生成完整'), 'Malformed widget had no fallback');
