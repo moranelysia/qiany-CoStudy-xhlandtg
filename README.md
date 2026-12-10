@@ -8,7 +8,7 @@
 
 [下载 Windows 桌面版](https://github.com/moranelysia/qiany-CoStudy-xhlandtg/releases/latest/download/CoStudy-Desktop-Setup.exe) · [试学一道题](https://moranelysia.github.io/qiany-CoStudy-xhlandtg/trial.html) · [进入网页版](https://moranelysia.github.io/qiany-CoStudy-xhlandtg/app.html) · [产品官网](https://moranelysia.github.io/qiany-CoStudy-xhlandtg/)
 
-[![CoStudy 实机演示，展示交互式斜面受力图和学习报告](docs/media/costudy-desktop-demo.jpg)](https://moranelysia.github.io/qiany-CoStudy-xhlandtg/#capabilities)
+[![CoStudy 桌面正式版演示，展示从导入讲义到复测和学习报告](docs/media/costudy-desktop-demo.jpg?v=desktop-study-loop)](https://moranelysia.github.io/qiany-CoStudy-xhlandtg/#desktop-demo)
 
 ## 从哪里开始
 
