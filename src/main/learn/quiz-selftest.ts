@@ -180,7 +180,11 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const wait = () => new Promise(r => setTimeout(r, 50))
       const read = s => document.querySelector('#stage .v-studio ' + s)
       const note = () => read('[data-teaching-style]')
-      for (let i=0; i<60 && !note()?.textContent.includes('先完整示范'); i++) await wait()
+      // Slider hydration and the editor's save listeners attach independently.
+      const ready = () => note()?.textContent.includes('先完整示范') && !window.__ceHydrating &&
+        read('[data-ce-status]')?.textContent.includes('教学策略测试')
+      for (let i=0; i<80 && !ready(); i++) await wait()
+      if (!ready()) return 'editor not ready'
       if (!note()?.offsetWidth || !note().textContent.includes('先完整示范')) return note()?.textContent || 'missing'
       read('[data-errormode] [data-value="引导自检"]').click()
       read('[data-exercise] [data-value="少"]').click()
@@ -193,7 +197,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         if (card?.explain===15 && card.exercise==='少' && card.errorMode==='引导自检' &&
             note().textContent.includes('先问一个关键问题') && note().textContent.includes('自行检查')) return 'ok'
       }
-      return note().textContent
+      return note().textContent + ' ' + read('[data-ce-status]')?.textContent
     })()`)
     if (workshop !== 'ok') throw Error('Workshop strategy sync: ' + workshop)
     console.log('[QUIZTEST] PASS live workshop preview and persisted teaching preferences')
