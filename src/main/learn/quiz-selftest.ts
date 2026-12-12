@@ -22,7 +22,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     options: ['4 和 5', '2 和 10', '−4 和 −5', '1 和 20'],
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
-  let repairs = 0, statusSeen = false
+  let continuationSeen = false, repairs = 0, statusSeen = false
   const requests: Array<{ text: string; guide: boolean; followup: boolean }> = []
   const server = createServer((req, res) => {
     if (req.method !== 'POST') { res.writeHead(404).end(); return }
@@ -37,11 +37,14 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const guide = messages[0].content
       const fixing = guide.includes('【测验补全】')
       if (fixing) repairs++
+      if (text === '再出五到吧') continuationSeen = guide.includes('最近一组已提交') &&
+        guide.includes('自测 5/5') && guide.includes('questions 数组必须恰好有 5 项')
       if (text === '为什么没有') statusSeen = guide.includes('未生成有效卡片') && guide.includes('questions 数组必须恰好有 5 项')
       const set = (title: string) => fence + 'costudy-quiz-set\n' + JSON.stringify({ title, questions:
         Array.from({length:5}, (_,i) => ({question: title + '第' + i + '题', options:['正确词义','错词一','错词二','错词三'],
           correctIndex:0, explanation:'正确答案是A。'})) }) + '\n' + fence
       const output = fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
+        : text === '再出五到吧' ? set('续题组')
         : text === '考我五个单词' ? set('第一组')
         : text === '再来五个吧' ? '五个词。\n【交互演示】第二组｜词汇。共 5 题，全部作答后查看自测结果和解析。'
         : text === '再出五道选择题' ? '题目都在这里了。'
@@ -115,6 +118,9 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     }
     await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()')
     await widget('document.body.innerText.includes("自测得分 5 / 5")')
+    await send('再出五到吧')
+    if (!continuationSeen || (await latest()).generated?.module?.questionCount !== 5 || Number(repairs) !== 1)
+      throw Error('Missing submission context or typo continuation')
     await send('再出五道选择题')
     if ((await latest()).generated?.status !== 'invalid' || Number(repairs) !== 2) throw Error('Missing repair limit')
     await send('为什么没有')

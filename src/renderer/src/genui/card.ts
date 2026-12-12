@@ -259,7 +259,9 @@ export function renderGeneratedActivity(
           }
           if (validState(data.state)) {
             latestState = data.state
-            stateTimer ??= window.setTimeout(flushState, 900)
+            // A follow-up can be sent immediately after the score appears.
+            if (module.questionCount && JSON.parse(data.state)?.submitted === true) flushState()
+            else stateTimer ??= window.setTimeout(flushState, 900)
           }
           if (module.assessment && !record?.completedAt && !record?.pendingAnswers && !offering &&
               Array.isArray(data.answers) && data.answers.length === 5 &&

@@ -23,6 +23,11 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   }
   assert.equal(quizIntent('再来两个类似的', true).count, 2)
   assert.equal(quizIntent('再来两个类似的').count, 0)
+  assert.equal(quizIntent('再出五到吧', true).count, 5)
+  assert.equal(quizIntent('再出五到吧').count, 0)
+  assert.equal(quizIntent('再来５到！', true).count, 5)
+  assert.equal(quizIntent('不要再出五道', true).count, 0)
+  assert.equal(quizIntent('再来五到十分钟', true).count, 0)
   for (const [request, theta, mass, mu] of [
     ['画一个37°光滑斜面受力图', 37, 1, 0],
     ['画一个倾角为37度、摩擦系数为0.5的粗糙斜面受力图', 37, 1, 0.5],

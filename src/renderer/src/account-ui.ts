@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>新题随机排列选项。连续测验缺少卡片时自动补全一次，失败后可以直接追问或重试。</p></details>` : ''}
+          <p>连续出题时，角色可以看到上一组的提交情况和自测结果。修复口语续题时卡片缺失的问题。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

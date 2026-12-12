@@ -1,4 +1,4 @@
-import { UI_LIMITS, type GeneratedActivity } from './generative-ui'
+import { UI_LIMITS, type GeneratedActivity, type GeneratedUi } from './generative-ui'
 
 const MAX_QUESTIONS = 20
 const digits = '零一二三四五六七八九'
@@ -24,12 +24,15 @@ export function quizIntent(text: string, previousExercise = false): { count: num
     if (sequential || /核验词库|已核验成绩/.test(clause)) continue
     if (/做错|答错|错了|答对了|做对了|已经做|做了|讲解一下|分析这|错题解析|怎么做|为什么|什么是|怎么出|怎么考|做过|做完|帮我讲|请讲解|分析一下|讲一讲|讲讲|复盘/.test(clause) && !/再出|再来|再考/.test(clause))
       return { count: 0, review: true }
+    if (previousExercise && /(?:不要|不用|不想|别|先不|不再)\s*再?(?:出|来|练|考)/.test(clause)) return { count: 0, review: true }
     const request = /出|来|给|生成|安排|我想做|我要做|^做|练习一下|考我|测测|整套|再练|练一练/.test(clause)
     const topic = /小测|测验|测试题|题|单词|词汇|选择练习/.test(clause)
-    const similar = previousExercise && /再来|再出|类似的|同类的|变式/.test(clause)
+    const similar = previousExercise && /再来|再出|再练|再考我|类似的|同类的|变式/.test(clause)
     if (!request || !(topic || similar)) continue
     if (/第[零一二三四五六七八九十0-9]+(?:道|题)/.test(clause) && !/再出|再来/.test(clause)) return none
-    const quantity = /(?:^|[^\d])([0-9]{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:道|题|个|条)/.exec(clause)?.[1]
+    // Only interpret 到 as a classifier in a short follow-up, never in a range.
+    const followup = previousExercise && /^(?:请|麻烦)?再(?:出|来|练|考我)\s*[0-9一二两三四五六七八九十]{1,3}\s*到[吧啊呀呢嘛啦]?$/.test(clause)
+    const quantity = /(?:^|[^\d])([0-9]{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:道|题|个|条)/.exec(followup ? clause.replace('到', '道') : clause)?.[1]
     if (quantity && !/(?:一个|1个).{0,10}(?:小测|测验)/.test(clause)) {
       const chinese = quantity.replace('两', '二')
       const [tens, ones] = chinese.split('十')
@@ -158,4 +161,26 @@ export function parseQuizSet(wire: string): GeneratedActivity {
 
 export function matchesQuizSize(activity: GeneratedActivity | undefined, expected: number): boolean {
   return !expected || (activity?.status === 'ready' && activity.module.questionCount === expected)
+}
+
+// Read only the data prefix of a saved native set. Never run the module or trust a reported score.
+export function submittedQuizSummary(module: GeneratedUi, state: string): string {
+  const prefix = 'const questions = '
+  try {
+    const n = module.questionCount
+    if (!n || n < 2 || n > MAX_QUESTIONS || !module.js.startsWith(prefix) || state.length > UI_LIMITS.state) return ''
+    const { answers, submitted } = JSON.parse(state)
+    const items = JSON.parse(module.js.split(';\n', 1)[0].slice(prefix.length))
+    if (submitted !== true || !Array.isArray(answers) || answers.length !== n || !Array.isArray(items) || items.length !== n) return ''
+    const wrong: number[] = []
+    for (const [i, item] of items.entries()) {
+      if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 6 ||
+          ![answers[i], item.correctIndex].every(k => Number.isInteger(k) && k >= 0 && k < item.options.length)) return ''
+      if (answers[i] !== item.correctIndex) wrong.push(i + 1)
+    }
+    return '最近一组已提交，按本组参考答案自测 ' + (n - wrong.length) + '/' + n +
+      (wrong.length ? '，错题序号为 ' + wrong.join('、') : '') + '。不要再询问是否提交。'
+  } catch {
+    return ''
+  }
 }

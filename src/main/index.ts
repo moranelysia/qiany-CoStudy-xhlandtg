@@ -68,7 +68,7 @@ import { judgeAnswer, type JudgeResult } from './learn/evaluate'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
-import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent } from '../shared/quiz-set'
+import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent, submittedQuizSummary } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
@@ -2025,16 +2025,33 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const previousTutor = !lastTutor?.generated && !lastTutor?.quiz && recent[0]?.role === 'assistant' &&
     recent[1]?.role === 'user' && complaint.test(recent[1].text.trim()) &&
     (recent[0].generated?.status === 'invalid' || missingQuizSize(recent[0].text)) ? recent[0] : lastTutor
-  const missingCount = previousTutor?.generated?.status === 'invalid'
+  let missingCount = previousTutor?.generated?.status === 'invalid'
     ? previousTutor.generated.expectedQuestions ?? 0
     : previousTutor && !previousTutor.generated ? missingQuizSize(previousTutor.text) : 0
-  const previousSet = previousTutor?.generated?.status === 'ready' ? previousTutor.generated.module.questionCount : 0
-  const intent = quizIntent(text, Boolean(previousTutor?.quiz || previousSet || missingCount))
+  // Old failed continuation cards have no expectedQuestions. Walk back only over
+  // failed quiz requests, stopping at a topic change or another type of activity.
+  let prior = previousTutor
+  let failedSize = 0
+  for (let i = prior ? allMessages.lastIndexOf(prior) : -1; i >= Math.max(2, allMessages.length - 14); i -= 2) {
+    if (prior?.generated?.status !== 'invalid' || allMessages[i-1].role !== 'user' || allMessages[i-2].role !== 'assistant') break
+    const size = prior.generated.expectedQuestions || quizIntent(allMessages[i-1].text, true).count
+    if (!size) break
+    failedSize ||= size
+    prior = allMessages[i-2]
+  }
+  const previousSet = prior?.generated?.status === 'ready' && prior.generated.module.questionCount ? prior.generated.module : undefined
+  if (previousSet || prior?.quiz) missingCount ||= failedSize
+  const intent = quizIntent(text, Boolean(prior?.quiz || previousSet || missingCount))
   const recover = missingCount > 0 && !intent.count && (complaint.test(text.trim()) ||
     /^(?:重试|重新生成|补上|再试|再来一次|补发|重新出题)[吧啊。！!？?]*$/.test(text.trim()))
   const expectedQuestions = payload.practice || quizFollowup ? 0 : recover ? missingCount : intent.count
-  const cardStatus = missingCount ? '上一轮的 ' + missingCount + ' 道测验未生成有效卡片，学生没有收到可作答的题组。'
-    : previousSet ? '上一轮已生成 ' + previousSet + ' 道测验，是否显示和作答须以实际反馈为准。' : ''
+  const submitted = previousSet && /^[a-z0-9-]+$/i.test(previousSet.id)
+    ? submittedQuizSummary(previousSet, updateActivity(config.dataDir, session.id, previousSet, { type: 'read' }).state) : ''
+  const cardStatus = [
+    submitted || (previousSet ? '最近一组共 ' + previousSet.questionCount + ' 题，提交情况未知，不要推断未作答。' : ''),
+    missingCount ? '上一轮的 ' + missingCount + ' 道测验未生成有效卡片，学生没有收到可作答的题组。' : '',
+    expectedQuestions ? '学生明确要求现在出题。未指定新主题时沿用上组主题和难度，换新题，直接给出题组，不要先追问或等待作答。' : '',
+  ].join('')
   const repair = payload.repair === 'browser-api' ? payload.repair : undefined
   const incline = expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
@@ -2291,7 +2308,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       progress?.('checking')
       try {
         const fixed = await client.complete([
-          { role: 'system', content: '【测验补全】只返回完整的 JSON 围栏，不要调用工具或重复摘要。' + quizSetGuide(count) },
+          { role: 'system', content: '【测验补全】只返回完整的 JSON 围栏，不要调用工具或重复摘要。' + cardStatus + quizSetGuide(count) },
           ...plainHistory.slice(-6),
           { role: 'assistant', content: hideActivityNotes(reply).slice(0, 800) || '上次未能生成可作答题组。' },
           { role: 'user', content: '按本轮要求补齐整套 ' + count + ' 题，保留本轮指定的词汇或主题。' },
