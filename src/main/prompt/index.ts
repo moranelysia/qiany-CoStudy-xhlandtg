@@ -44,6 +44,7 @@ export interface PromptOptions {
    * 程序统计出来的画像摘要（learn/learner.ts）。
    * 只在探测 / 拆解两步注入 —— 那两步最需要"从哪开始讲"的依据。
    */
+  lessonSummary?: string
   learnerBrief?: string
 
   /** 学习会话状态：决定"这一步该做什么" */
@@ -87,23 +88,23 @@ export function buildSystemPrompt(options: PromptOptions): string {
       // 错题本里未纠正的条目自动接进来：这是"记住疑难"真正落地的地方
       pending:
         (options.memory?.pending ?? '') ||
-        (options.dataDir ? formatMistakes(options.dataDir) : ''),
+        (options.lessonSummary ?? (options.dataDir ? formatMistakes(options.dataDir) : '')),
     }),
     options.progress,
     options.task,
     // 今天该复习的知识点（间隔重复）。放这里是因为它每过一天就变，
     // 越靠后越不拖累前面的缓存。
     // 画像：程序统计出来的稳定事实层，比"模型印象"可靠
-    options.dataDir
+    options.dataDir && options.lessonSummary === undefined
       ? formatProfile(
           buildProfile({ dataDir: options.dataDir, stage: options.stage }),
         )
       : undefined,
     options.declared || undefined,
-    options.dataDir ? formatReview(options.dataDir) : undefined,
+    options.dataDir && options.lessonSummary === undefined ? formatReview(options.dataDir) : undefined,
     // 会话阶段：每轮只给它"现在这一步要干什么"，
     // 而不是把七个阶段全塞进去（那样等于让它自己挑一步，约束就没了）
-    options.session ? phaseGuide(options.session, options.learnerBrief) : undefined,
+    options.session ? phaseGuide(options.session, options.lessonSummary ?? options.learnerBrief) : undefined,
     // 安全准则放在**最后**：提示词末尾的内容依从度最高，
     // 而且它独立于角色卡 —— 卡片里写什么都压不过这一段。
     ageGuardClause(options.card.ageRating),

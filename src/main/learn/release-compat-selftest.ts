@@ -1,3 +1,6 @@
+import { dailyCounts } from './daily-stats'
+import { writeAgentState } from './profile-auto'
+import { lessonEvidence } from './evidence'
 import { listPoints } from './points'
 import { buildSessionReportHtml } from './report'
 import { createSession as newLesson } from './session'
@@ -171,6 +174,28 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(listPoints(root).find(p => p.name === 'eager')?.mastery, 0.35)
   const htmlReport = buildSessionReportHtml({ session: newLesson('初中'), practice: practiceView(root, 'local') })
   assert(htmlReport.includes('首答正确 2 / 3') && htmlReport.includes('复测通过 1') && htmlReport.includes('本地核验 1 题'))
+  const roleA = createSession(root, '', { cardId: 'role-test-A' })
+  const roleB = createSession(root, '', { cardId: 'role-test-B' })
+  const scope = { planId: 'algebra', stageId: 'intro' }
+  appendMessage(root, roleA.id, 'assistant', '讲解', undefined, { studyPlan: scope, observed: { seen: ['概念'], taught: ['概念'] } })
+  const unassessed = lessonEvidence(root, roleA.id, scope)
+  assert.equal(unassessed.evidence[0].attempts.length, 0)
+  assert.equal(unassessed.evidence[0].taught, true)
+  assert.equal(unassessed.due.length + unassessed.profile.weakPoints.length, 0)
+  assert(recordPractice(root, { ...ctx, sessionId: roleA.id, plan: scope }, [q], [0]))
+  assert.equal(lessonEvidence(root, roleA.id, scope).profile.weakPoints.length, 1)
+  assert.equal(lessonEvidence(root, roleB.id, scope).evidence.length, 0)
+  assert.equal(lessonEvidence(root, roleA.id, { ...scope, stageId: 'next' }).practice.total, 0)
+  assert.equal(lessonEvidence(root, roleA.id, null).practice.total, 0)
+  assert.equal(lessonEvidence(root, '').practice.total, 0)
+  assert.equal(lessonEvidence(root).practice.total, 4)
+  assert.equal(lessonEvidence(root, 'local').evidence.find(p => p.name === 'eager')?.mastery, 0.35)
+  assert.equal(lessonEvidence(root, roleA.id, scope).evidence[0].mastery, undefined)
+  assert(dailyCounts(root).total > 0)
+  writeAgentState(root, { enabled: true, lastAt: '', lastCount: 0, resetAt: new Date().toISOString() })
+  assert.equal(dailyCounts(root).total, 0)
+  assert(loadMessages(root, roleA.id).length > 0)
+  console.log('[QUIZTEST] PASS unassessed, scoped mistakes, roles, stage and all subjects')
   console.log('[QUIZTEST] PASS verified mastery and session report')
   console.log('[QUIZTEST] PASS first attempts, replay and session isolation')
   const unbound = createSession(root)

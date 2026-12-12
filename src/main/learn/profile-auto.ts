@@ -51,6 +51,8 @@ export function analysisStateFile(dataDir: string): string {
 }
 
 interface AgentState {
+  resetAt?: string
+  sessionId?: string
   enabled: boolean
   lastAt: string
   /** 上次分析时的会话消息数（用来判断"又攒够了没有"） */
@@ -62,6 +64,7 @@ export function readAgentState(dataDir: string): AgentState {
     const raw = fs.readFileSync(analysisStateFile(dataDir), 'utf8').replace(/^\uFEFF/, '')
     const parsed = JSON.parse(raw) as Partial<AgentState> | null
     return {
+      resetAt: parsed?.resetAt, sessionId: parsed?.sessionId,
       enabled: parsed?.enabled !== false,
       lastAt: typeof parsed?.lastAt === 'string' ? parsed.lastAt : '',
       lastCount: typeof parsed?.lastCount === 'number' ? parsed.lastCount : 0,

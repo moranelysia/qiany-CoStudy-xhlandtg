@@ -16,6 +16,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { readAgentState } from './profile-auto'
 import { dayKeyOf } from '../study-time'
 
 export interface DailyCounts {
@@ -60,6 +61,8 @@ export function dailyCounts(dataDir: string, now = new Date()): DailyCounts {
   const seen = new Set<string>()
   const todayTs: number[] = []
   const todayKey = dayKeyOf(now)
+  // Resetting learning statistics must not require deleting chat transcripts.
+  const reset = Date.parse(readAgentState(dataDir).resetAt ?? '')
   let total = 0
 
   const chatDir = path.join(dataDir, '会话')
@@ -83,7 +86,7 @@ export function dailyCounts(dataDir: string, now = new Date()): DailyCounts {
       }
       const at = String(msg?.at ?? '')
       const ts = at ? Date.parse(at) : NaN
-      if (!Number.isFinite(ts)) continue
+      if (!Number.isFinite(ts) || ts <= reset) continue
       // 去重键：同一毫秒 + 同一角色 + 同长度，基本不会误伤（备份是整份快照）
       const key = at + '|' + String(msg?.role ?? '') + '|' + String(msg?.text ?? '').length
       if (seen.has(key)) continue

@@ -18,7 +18,7 @@ import type {
   StudyPlanCompleteResult,
   StudyStage,
 } from '../../shared/study-plan'
-import { openMistakes } from '../learn/mistakes'
+import { lessonEvidence } from '../learn/evidence'
 import { appendMemory } from '../memory/store'
 import { upsertPoint } from '../learn/points'
 import { calcStageProgress, getActivePlan, readPlanById, savePlan } from './store'
@@ -238,7 +238,7 @@ export async function completeStageWithSummary(options: {
   const stagePct = calcStageProgress(stage)
   const stageCompleted = stage.keyPoints.length > 0 && stage.keyPoints.every((k) => (k.progress || 0) >= 100)
   const isGraduation = stageCompleted && !nextStage
-  const mistakes = openMistakes(dataDir, 6).map((m) => `${m.point}（${m.errorType}：${m.wrongStep}）`)
+  const mistakes = lessonEvidence(dataDir, undefined, { planId, stageId }).evidence.filter(p => p.pending).slice(0, 6).map(p => p.name + "（待订正 " + p.pending + " 题）")
 
   let summary: StageSummary | null = null
   if (client) {

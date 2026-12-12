@@ -208,6 +208,12 @@ const overview = await api.learnOverview();
 check(overview.practice.total === 1 && overview.practice.rows.length === 1 && overview.profile.counts.openMistakes === 1, 'Duplicate or missing mistake');
 q('[data-acc-trigger]').click();
 (await wait(() => q('[data-acc-act=profile]'))).click();
+await wait(() => q('[data-scope=current][aria-pressed=true]'));
+check(!q('.ov-panel').textContent.includes('45%') && q('.ov-proof').textContent.includes('2 和 6'), 'Missing answer evidence');
+q('[data-scope=all]').click();
+(await wait(() => q('[data-scope=all][aria-pressed=true]')));
+q('[data-scope=current]').click();
+await wait(() => q('[data-scope=current][aria-pressed=true]'));
 (await wait(() => q('[data-ov-tab=mistakes]'))).click();
 const attempt = async (version, answer) => {
   const form = await wait(() => q('.ov-practice form[data-version="' + version + '"]'));
@@ -224,7 +230,7 @@ q('[data-variant]').click();
 await attempt(-4,'4 和 5');
 const reviewed = await api.learnOverview();
 check(reviewed.practice.rows[0].stage === 'passed' && reviewed.practice.rows[0].history.length === 5 &&
-  reviewed.practice.rows[0].history.at(-1).variant.includes('x^2-9x') && reviewed.practice.firstCorrect === 0 && reviewed.profile.counts.openMistakes === 0, 'Review loop failed');
+  reviewed.practice.rows[0].history.at(-1).variant.includes('x^2-9x') && reviewed.profile.weakPoints.length === 0 && reviewed.practice.firstCorrect === 0 && reviewed.profile.counts.openMistakes === 0, 'Review loop failed');
 q('[data-ov-close]').click();
 await switchTo(3);
 await switchTo(2);

@@ -77,13 +77,10 @@ import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
 import { asksForCurrentTime, buildToolRouterGuide, useStandaloneDiagram } from './prompt/tool-router'
 import { addMistake, listMistakes } from './learn/mistakes'
-import { learnerBrief, recordSessionOutcome } from './learn/learner'
+import { lessonEvidence } from './learn/evidence'
 import { buildSessionReportHtml } from './learn/report'
-import { listPoints, nextMastery, upsertPoint } from './learn/points'
+import { listPoints } from './learn/points'
 import { formatDeclaredForPrompt, readDeclaredProfile, saveDeclaredProfile } from './learn/profile-form'
-import { buildProfile } from './profile'
-import { duePoints } from './learn/points'
-import { openMistakes } from './learn/mistakes'
 import {
   addSessionPoint,
   addWeakness,
@@ -94,7 +91,6 @@ import {
   moveTo,
   nextPoint,
   PHASE_LABEL,
-  latestSession,
   loadSessionState,
   recordCheck,
   saveSession,
@@ -824,38 +820,19 @@ ipcMain.handle('learn:review-practice', (event, input) => {
   try { return reviewPractice(config.dataDir, input) } catch { return false }
 })
 
-ipcMain.handle('learn:overview', () => {
+ipcMain.handle('learn:overview', (_event, scope?: string) => {
   const card = cards.activeCard(config.cardPath)
-  const profile = buildProfile({ dataDir: config.dataDir, stage: config.stage })
-  const due = duePoints(config.dataDir)
-  const practice = practiceView(config.dataDir)
-  const ids = new Set(practice.rows.map(r => r.id))
-  const mistakes = openMistakes(config.dataDir, Infinity).filter(m => !ids.has(m.id))
-  const session = latestSession(config.dataDir)
-
+  const meta = currentSession(config.dataDir)
+  const current = meta && (meta.cardId ?? '') === activeRoleId() ? meta : undefined
+  const session = current ? loadSessionState(config.dataDir, current, config.stage) : null
+  const all = scope === 'all'
+  const stats = all ? lessonEvidence(config.dataDir)
+    : lessonEvidence(config.dataDir, current?.id ?? '', activeStudyPlanRef(config.dataDir) ?? null)
   return {
     card: { name: card.name, emoji: card.emoji, address: card.cosplay.address },
     stage: config.stage,
-    profile: {
-      subjects: profile.subjects,
-      weakPoints: profile.weakPoints,
-      errorTypes: profile.errorTypes,
-      counts: profile.counts,
-    },
-    due: due.map((p) => ({
-      name: p.name,
-      subject: p.subject,
-      nextReview: p.nextReview,
-      mastery: p.mastery,
-    })),
-    practice,
-    mistakes: mistakes.map((m) => ({
-      point: m.point,
-      errorType: m.errorType,
-      wrongStep: m.wrongStep,
-      recurrences: m.recurrences,
-    })),
-    session: session
+    ...stats,
+    session: !all && session
       ? {
           phase: PHASE_LABEL[session.phase] ?? String(session.phase ?? ""),
           goal: session.goal,
@@ -876,11 +853,7 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
   const meta = id ? listSessions(config.dataDir).find((item) => item.id === id) : currentSession(config.dataDir)
   if (!meta?.count) return { ok: false, error: '先在这段对话中完成一轮伴学，再生成学习报告。' }
   const session = loadSessionState(config.dataDir, meta, config.stage)
-  const due = duePoints(config.dataDir).map((p) => ({
-    name: p.name,
-    mastery: p.mastery,
-    nextReview: p.nextReview,
-  }))
+  const { due, evidence } = lessonEvidence(config.dataDir, meta.id)
   const mistakes = listMistakes(config.dataDir)
     .filter(m => m.sessionId === meta.id)
     .slice(-5)
@@ -892,7 +865,7 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
     }))
   const file = join(config.dataDir, '学习报告-' + session.id + '.html')
   try {
-    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, practice: practiceView(config.dataDir, meta.id) }), 'utf8')
+    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, evidence, practice: practiceView(config.dataDir, meta.id) }), 'utf8')
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
@@ -1592,7 +1565,6 @@ function buildNeutralHandoff(dataDir: string, fromSession: SessionMeta, topic: S
 ipcMain.handle('session:ensure', () => {
   const activeCardId = activeRoleId()
   const meta = ensureSessionForCard(config.dataDir, activeCardId)
-  seedPointFromProfile(meta)
   const current = currentSession(config.dataDir) ?? meta
   const state = loadSessionState(config.dataDir, current, config.stage)
   return {
@@ -1786,13 +1758,7 @@ const MEMORY_MARKER_GUIDE = [
   ' 标记会被系统删掉，用户看不到；不要在正文里解释它。',
   '',
 ].join('\n')
-/**
- * 会话没有"当前点"时，用学情里第一个目标知识点补上。
- *
- * 为什么用学情而不是让模型自己声明：
- *   这是确定性数据 —— 用户已经明确说想学什么，没理由让他再等模型开口。
- *   模型声明那条（[当前点: …]）以后可以再加，作为覆盖。
- */
+
 /**
  * 自动画像分析（闲时触发）。
  *
@@ -1808,8 +1774,8 @@ async function maybeAutoAnalyze(
 ): Promise<void> {
   const state = readAgentState(config.dataDir)
   if (!state.enabled) return
-  const all = loadMessages(config.dataDir, sessionId)
-  if (all.length - state.lastCount < AUTO_ANALYZE_MIN_MESSAGES) return
+  const all = loadMessages(config.dataDir, sessionId).filter(m => !state.resetAt || m.at > state.resetAt)
+  if (all.length - (state.sessionId === sessionId ? state.lastCount : 0) < AUTO_ANALYZE_MIN_MESSAGES) return
   const lastAt = state.lastAt ? Date.parse(state.lastAt) : 0
   if (lastAt && Date.now() - lastAt < AUTO_ANALYZE_MIN_INTERVAL_MS) return
 
@@ -1830,21 +1796,17 @@ async function maybeAutoAnalyze(
     // 依据原文：把这一批对话片断一起存进画像历史（学 elysia：每条画像都要有出处）
     const basePatch = parseAnalysis(reply)
     const patch = basePatch ? ({ ...basePatch, evidence: recent.slice(0, 260) } as typeof basePatch) : null
+  // Auto-inferred topics belong to the session, not the learner's global declared goals.
+  if (patch) delete patch.targetPoints
   if (!patch) {
     diagAppend({ stage: 'auto-profile', result: 'unparsable' })
     return
   }
   const merged = mergeProfile(config.dataDir, patch)
-  writeAgentState(config.dataDir, { ...state, lastAt: new Date().toISOString(), lastCount: all.length })
+  writeAgentState(config.dataDir, { ...state, sessionId, lastAt: new Date().toISOString(), lastCount: all.length })
   diagAppend({ stage: 'auto-profile', changed: merged.changed, keys: Object.keys(patch).join('+') })
 }
-function seedPointFromProfile(session: { id: string; point?: string }): void {
-  if (session.point) return
-  const profile = readDeclaredProfile(config.dataDir)
-  const first = profile.targetPoints[0]
-  if (!first) return
-  setSessionPoint(config.dataDir, session.id, first)
-}
+
 /* ---------- P1：学习对话（落盘 -> 调模型 -> 落盘）---------- */
 /**
  * 一轮对话：
@@ -1889,10 +1851,7 @@ function applyLearnAssessment(
   modelQuiz = false,
 ): SessionState {
   const name = session.point || '本轮练习'
-  if (!modelQuiz && result.correct !== null) {
-    const previous = listPoints(config.dataDir).find((p) => p.name === name)?.mastery ?? 0
-    upsertPoint(config.dataDir, { name, mastery: nextMastery(previous, result.correct), source: session.id })
-  }
+
   if (!modelQuiz && result.correct === false) {
     addMistake(config.dataDir, {
       point: name,
@@ -1900,6 +1859,7 @@ function applyLearnAssessment(
       approach: answer.slice(0, 120),
       errorType: result.errorType ?? '其他',
       wrongStep: result.wrongStep ?? '',
+      plan: activeStudyPlanRef(config.dataDir),
       sessionId: session.id,
     })
   }
@@ -1913,10 +1873,7 @@ function advanceLearnState(session: SessionMeta, state: SessionState, nextPhase:
   if (!moved.ok) return state
   setPhase(config.dataDir, session.id, moved.state.phase)
   session.phase = moved.state.phase
-  if (nextPhase === 'wrap') {
-    const back = recordSessionOutcome(config.dataDir, moved.state)
-    diagAppend({ stage: 'session-outcome', points: back.pointsUpdated, weak: back.weakAdded })
-  }
+
   return moved.state
 }
 
@@ -1947,7 +1904,7 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
   let recorded = false
   try {
     recorded = recordPractice(config.dataDir, {
-      sessionId: session.id, cardId: quiz.id, source: '单题', point: session.point || '本轮练习', plan: latest?.studyPlan,
+      sessionId: session.id, cardId: quiz.id, source: '单题', point: latest?.observed?.seen[0] || session.point || quiz.question.slice(0, 60), plan: latest?.studyPlan,
     }, [quiz], [submission.optionIndex])
   } catch { diagAppend({ stage: 'quiz-record-failed' }) }
   if (session.phase === 'check') {
@@ -2033,7 +1990,6 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   }
   progress?.('preparing')
 
-  seedPointFromProfile(session)
 
   if (!retryMessages && !quizFollowup) {
     const saved = appendMessage(config.dataDir, session.id, 'user', text)
@@ -2225,7 +2181,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       dataDir: config.dataDir,
       declared: formatDeclaredForPrompt(readDeclaredProfile(config.dataDir)),
       // 程序统计的画像：探测/拆解两步据此决定"从哪开始讲"
-      learnerBrief: learnerBrief(config.dataDir).text,
+      lessonSummary: lessonEvidence(config.dataDir, session.id, planRef ?? null).evidence
+        .filter(p => p.pending || p.passed || p.corrected).slice(-6)
+        .map(p => p.name + '：待订正 ' + p.pending + '，已订正 ' + p.corrected + '，复测通过 ' + p.passed).join('\n'),
       session: state as never,
     }),
     // 工具路由：放在最前面，明确「什么时候必须动手」
@@ -2381,6 +2339,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     // 标记从给用户看的文本里删掉，用户不该看到内部协议。
     const parsed = parseMemoryMarkers(raw)
     const clean = fixChartMarkers(parsed.clean, (cid) => Boolean(readChart(config.dataDir, cid)), turnChartIds())
+    const observed = { seen: [] as string[], taught: [] as string[] }
     const items = parsed.items
     for (const item of items) {
       // 学习事件：只更新会话状态，不写记忆（它们是结构化事实，不是聊天内容）
@@ -2393,6 +2352,8 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         continue
       }
       if (item.kind === 'taught') {
+        const teaching = currentPoint(state)?.name
+        if (teaching) observed.taught.push(teaching)
         const raw = Number(((item.content.match(/[0-9.]+/) ?? [])[0] ?? '').trim())
         const mastery = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.6
         state = nextPoint(markTaught(state, mastery))
@@ -2402,8 +2363,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         // 知识点标记：让画像面板跟着「到底学了什么」走，而不是只在判对错时才更新
         const name = String(item.content).slice(0, 40)
         if (name) {
-          const exist = listPoints(config.dataDir).find((p: { name: string }) => p.name === name)
-          if (!exist) upsertPoint(config.dataDir, { name, mastery: 0.45 })
+          observed.seen.push(name)
           // 同时记进本次会话的知识点列表，拆解阶段据此推进
           state = addSessionPoint(state, name)
         }
@@ -2459,7 +2419,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: quiz || generated?.status === 'ready' ? planRef : undefined })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据
@@ -2692,7 +2652,6 @@ if (isCardViewTest) {
     win.webContents.once("did-finish-load", () => {
       setTimeout(async () => {
         const session = ensureSession(config.dataDir)
-        seedPointFromProfile(session)
         const point = (currentSession(config.dataDir) || session).point || ""
         const steps = ["goal", "probe", "breakdown", "teach", "check"]
         const moved = []

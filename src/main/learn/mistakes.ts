@@ -46,6 +46,7 @@ export interface MistakeRecord {
   lastSeenAt: string
   /** 来自哪次会话 */
   sessionId: string
+  plan?: import('../../shared/study-plan').StudyPlanRef
 }
 
 interface Store {
@@ -91,6 +92,7 @@ export interface NewMistake {
   errorType?: ErrorType
   wrongStep?: string
   sessionId?: string
+  plan?: import('../../shared/study-plan').StudyPlanRef
 }
 
 /**
@@ -107,7 +109,7 @@ export function addMistake(dataDir: string, input: NewMistake): MistakeRecord {
     : '其他'
 
   const existing = store.records.find(
-    (r) => r.point === point && r.errorType === errorType && r.wrongStep === wrongStep,
+    (r) => r.sessionId === (input.sessionId ?? '') && r.plan?.planId === input.plan?.planId && r.plan?.stageId === input.plan?.stageId && r.point === point && r.errorType === errorType && r.wrongStep === wrongStep,
   )
   if (existing) {
     existing.recurrences += 1
@@ -129,11 +131,15 @@ export function addMistake(dataDir: string, input: NewMistake): MistakeRecord {
     recurrences: 0,
     createdAt: nowIso(),
     lastSeenAt: nowIso(),
-    sessionId: input.sessionId ?? '',
+    sessionId: input.sessionId ?? '', plan: input.plan,
   }
   store.records.push(record)
   writeStore(dataDir, store)
   return record
+}
+
+export function writtenMistakes(dir: string): MistakeRecord[] {
+  return readStore(dir).records
 }
 
 export function listMistakes(dataDir: string): MistakeRecord[] {

@@ -18,6 +18,7 @@ export interface ReportInput {
   due?: Array<{ name: string; mastery: number; nextReview: string }>
   /** 错题（取最近的几条） */
   mistakes?: Array<{ point: string; errorType: string; wrongStep?: string; recurrences?: number }>
+  evidence?: import('../../shared/practice').TopicEvidence[]
   practice?: import('../../shared/practice').PracticeView
   generatedAt?: string
 }
@@ -54,26 +55,26 @@ function timeline(session: SessionState): string {
 }
 
 /** 知识点：讲过/没讲 + 掌握度条 */
-function pointsTable(session: SessionState): string {
+function pointsTable(session: SessionState, evidence: ReportInput['evidence'] = []): string {
   if (!session.points.length) {
     return '<p class="empty">这一节还没有拆出知识点。</p>'
   }
   const rows = session.points
     .map((p, i) => {
+      const answers = evidence.find(e => e.name === p.name)?.attempts ?? []
       const active = i === session.activeIndex && !p.taught
       return `<tr class="${active ? 'active' : ''}">
         <td class="idx">${i + 1}</td>
         <td class="pname">${esc(p.name)}${active ? ' <span class="badge">当前</span>' : ''}</td>
         <td class="state">${p.taught ? '已讲' : '未讲'}</td>
         <td class="bar-cell">
-          <span class="bar"><i style="width:${pct(p.mastery)}"></i></span>
-          <span class="num">${pct(p.mastery)}</span>
+          ${answers.length ? answers.filter(a => a.correct).length + ' / ' + answers.length : '尚未测评'}
         </td>
       </tr>`
     })
     .join('')
   return `<table class="pts">
-    <thead><tr><th>#</th><th>知识点</th><th>状态</th><th>掌握度</th></tr></thead>
+    <thead><tr><th>#</th><th>知识点</th><th>状态</th><th>首答正确</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`
 }
@@ -96,7 +97,7 @@ function dueList(due: ReportInput['due']): string {
   return `<ul class="plain">${due
     .map(
       (d) =>
-        `<li><span class="li-name">${esc(d.name)}</span><span class="muted">掌握度 ${pct(
+        `<li><span class="li-name">${esc(d.name)}</span><span class="muted">核验首答正确率 ${pct(
           d.mastery,
         )} · 建议 ${esc(d.nextReview)} 复习</span></li>`,
     )
@@ -121,9 +122,7 @@ export function buildSessionReportHtml(input: ReportInput): string {
   const { session } = input
   const at = input.generatedAt ?? new Date().toISOString()
   const done = session.points.filter((p) => p.taught).length
-  const avg = session.points.length
-    ? session.points.reduce((s, p) => s + p.mastery, 0) / session.points.length
-    : 0
+  const first = input.practice?.total ? pct(input.practice.firstCorrect / input.practice.total) : '尚未测评'
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -237,8 +236,8 @@ export function buildSessionReportHtml(input: ReportInput): string {
     <div class="kpis">
       <div class="kpi hl"><b>${esc(PHASE_LABEL[session.phase])}</b><span>当前阶段</span></div>
       <div class="kpi"><b>${done}/${session.points.length || 0}</b><span>讲完的知识点</span></div>
-      <div class="kpi"><b>${pct(avg)}</b><span>平均掌握度</span></div>
-      <div class="kpi"><b>${session.weaknesses.length}</b><span>探测到的薄弱点</span></div>
+      <div class="kpi"><b>${first}</b><span>首答正确率</span></div>
+      <div class="kpi"><b>${input.evidence?.filter(p => p.pending).length ?? 0}</b><span>待订正知识点</span></div>
     </div>
   </section>
 
@@ -248,8 +247,8 @@ export function buildSessionReportHtml(input: ReportInput): string {
   </section>
 
   <section>
-    <h2>知识点与掌握度</h2>
-    ${pointsTable(session)}
+    <h2>知识点与作答</h2>
+    ${pointsTable(session, input.evidence)}
   </section>
 
   <section>

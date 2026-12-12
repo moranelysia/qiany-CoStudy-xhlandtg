@@ -30,11 +30,12 @@ export interface Overview {
   stage: string
   profile: {
     subjects: Array<{ subject: string; points: number; avgMastery: number }>
-    weakPoints: Array<{ name: string; mastery: number }>
+    weakPoints: Array<{ name: string; pending: number }>
     errorTypes: Array<{ type: string; count: number }>
     counts: { points: number; dueToday: number; mistakes: number; openMistakes: number }
   }
   due: OverviewDue[]
+  evidence: import('../../shared/practice').TopicEvidence[]
   practice?: import('../../shared/practice').PracticeView
   mistakes: OverviewMistake[]
   session: { phase: string; goal: string; taught: number; total: number } | null
@@ -68,7 +69,7 @@ function pct(value: number): string {
 function practiceList({ rows, firstCorrect, total, verified }: import('../../shared/practice').PracticeView): string {
   const passed = rows.filter(r => r.stage === 'passed').length
   const waiting = rows.filter(r => r.stage === 'retest').length
-  return `<li class="ov-summary">按参考答案首答正确 ${firstCorrect} / ${total} · 待订正 ${rows.length - passed - waiting} · 待复测 ${waiting} · 已通过 ${passed}<br>本地核验 ${verified} 题 · 模型参考 ${total - verified} 题</li>` +
+  return `<li class="ov-totals">按参考答案首答正确 ${firstCorrect} / ${total} · 待订正 ${rows.length - passed - waiting} · 待复测 ${waiting} · 已通过 ${passed}<br>本地核验 ${verified} 题 · 模型参考 ${total - verified} 题</li>` +
     rows.map(r => {
       const test = r.stage === 'retest'
       const done = r.stage === 'passed'
@@ -89,21 +90,17 @@ function practiceList({ rows, firstCorrect, total, verified }: import('../../sha
 
 function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string {
   if (tab === 'weak') {
-    if (!data.profile.weakPoints.length) {
-      return '<li class="ov-empty">还没有记录过知识点</li>'
-    }
-    return data.profile.weakPoints
-      .map((p) => {
-        const v = clampPct(p.mastery)
-        return `<li class="ov-row">
-          <span class="ov-row-name">${esc(p.name)}</span>
-          <span class="ov-row-meter">
-            <span class="ov-bar"><i style="width:${v}%"></i></span>
-            <span class="ov-pct">${v}%</span>
-          </span>
-        </li>`
-      })
-      .join('')
+    if (!data.evidence.length) return '<li class="ov-empty">尚未测评。开始学习或提交一道题后，这里会显示学习记录。</li>'
+    return data.evidence.slice().sort((a,b) => b.pending - a.pending).map(p => {
+      const status = [p.seen && '已接触', p.taught && '已讲解', p.mastery === undefined ? '掌握度尚未核验' : '掌握度估计 ' + pct(p.mastery), p.pending && p.pending + ' 道待订正',
+        p.corrected && p.corrected + ' 道已订正', p.passed && p.passed + ' 道复测通过'].filter(Boolean).join(' · ')
+      const result = p.attempts.length ? '首答正确 ' + p.attempts.filter(a => a.correct).length + ' / ' + p.attempts.length : '尚未测评'
+      const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '词库核验' : '模型参考'} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}</div>`).join('')
+      return `<li class="ov-row"><div class="ov-row-main">
+        <span>${esc(p.name)}</span><span class="ov-row-sub">${esc(status)}</span>
+        ${history ? '<details><summary>' + result + ' · 查看作答</summary>' + (p.mastery === undefined ? '' : '<p class="ov-row-sub">掌握度仅按词库核验首答估算。答对补足剩余差距的 35%，答错保留原值的 55%。</p>') + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
+      </div></li>`
+    }).join('')
   }
 
   if (tab === 'due') {
@@ -145,29 +142,16 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
     .join('')
 }
 
-function render(data: Overview): string {
-  const subjects = data.profile.subjects || []
-  let avgVal: number | null = null
-  let subjLabel = '未分类'
-  if (subjects.length === 1) {
-    avgVal = clampPct(subjects[0].avgMastery)
-    subjLabel = subjects[0].subject || '未分类'
-  } else if (subjects.length > 1) {
-    const totalW = subjects.reduce((a, s) => a + (s.points || 1), 0)
-    const sum = subjects.reduce((a, s) => a + s.avgMastery * (s.points || 1), 0)
-    avgVal = totalW > 0 ? clampPct(sum / totalW) : 0
-    subjLabel = '综合'
-  }
-  const subjTip = subjects.map((s) => `${s.subject || '未分类'} ${pct(s.avgMastery)}（${s.points} 点）`).join(' / ')
-
+function render(data: Overview, scope: 'current' | 'all'): string {
+  const answers = data.evidence.flatMap(p => p.attempts)
+  const correct = answers.filter(a => a.correct).length
   const pointsCount = data.profile.counts?.points ?? 0
   const openMistakes = data.profile.counts?.openMistakes ?? data.profile.counts?.mistakes ?? 0
-  const weakCount = data.profile.weakPoints?.length ?? 0
   const dueCount = data.due?.length ?? 0
   const mistakeCount = data.mistakes.length + (data.practice?.rows.length ?? 0)
 
   const phaseText = data.session ? PHASE_CN[data.session.phase] || data.session.phase : ''
-  const sessionText = data.session
+  const sessionText = scope === 'all' ? '全部学科 · 仅统计本机保存的学习记录' : data.session
     ? `当前会话 · ${esc(phaseText)}${data.session.goal ? '：' + esc(data.session.goal) : ''}`
     : '还没有进行中的会话'
   const sessionBadge =
@@ -175,7 +159,7 @@ function render(data: Overview): string {
       ? `<span class="ov-foot-badge">${data.session.taught} / ${data.session.total}</span>`
       : ''
 
-  const subParts = ['全部来自本机记录', data.card?.name, data.stage].filter(Boolean)
+  const subParts = scope === 'all' ? ['全部学科', '包含所有角色和会话'] : [data.card?.name, '当前会话与学习阶段'].filter(Boolean)
 
   return `
     <div class="ov-head">
@@ -188,11 +172,15 @@ function render(data: Overview): string {
       </button>
     </div>
 
+    <div class="ov-tabs" aria-label="统计范围">
+      <button type="button" data-scope="current" class="ov-tab ${scope === 'current' ? 'is-on' : ''}" aria-pressed="${scope === 'current'}">当前学习</button>
+      <button type="button" data-scope="all" class="ov-tab ${scope === 'all' ? 'is-on' : ''}" aria-pressed="${scope === 'all'}">全部学科</button>
+    </div>
     <div class="ov-summary">
-      <div class="ov-stat" title="${esc(subjTip)}">
-        <div class="ov-stat-k">各科掌握度（${esc(subjLabel)}）</div>
-        <div class="ov-stat-v">${avgVal === null ? '—' : avgVal + '%'}</div>
-        <div class="ov-stat-bar"><i style="width:${avgVal ?? 0}%"></i></div>
+      <div class="ov-stat">
+        <div class="ov-stat-k">首答正确率</div>
+        <div class="ov-stat-v">${answers.length ? pct(correct / answers.length) : '<small>尚未测评</small>'}</div>
+        <div class="ov-stat-note">${answers.length ? correct + ' / ' + answers.length + ' 题，含自测' : '暂无作答记录'}</div>
       </div>
       <div class="ov-stat">
         <div class="ov-stat-k">知识点总数</div>
@@ -206,7 +194,7 @@ function render(data: Overview): string {
     </div>
 
     <div class="ov-tabs" role="tablist">
-      <button type="button" class="ov-tab is-on" role="tab" aria-selected="true" data-ov-tab="weak">最薄弱 ${weakCount}</button>
+      <button type="button" class="ov-tab is-on" role="tab" aria-selected="true" data-ov-tab="weak">学习记录 ${pointsCount}</button>
       <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="due">今天该复习 ${dueCount}</button>
       <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="mistakes">错题本 ${mistakeCount}</button>
     </div>
@@ -290,6 +278,7 @@ const STYLE = `
 }
 .ov-stat-note { margin-top: 5px; font-size: 11.5px; color: #948f87; }
 
+.ov-tabs:has([data-scope]) { grid-template-columns: repeat(2, 1fr); }
 .ov-tabs {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
   padding: 3px;
@@ -311,7 +300,10 @@ const STYLE = `
   box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
 }
 
-.ov-summary { color: #365146; font-size: 13px; padding: 10px 0; }
+.ov-proof { margin: 8px 0; font-size: 13px; color: #625e57; overflow-wrap: anywhere; }
+.ov-row summary { cursor:pointer; font-size: 13px; color:#365146; }
+.ov-stat-v small {font-size:16px}
+.ov-totals { color: #365146; font-size: 13px; padding: 10px 0; }
 .ov-practice { border-top: 1px solid #e8e5df; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .ov-practice .katex-display { overflow-x: auto; overflow-y: hidden; }
 .ov-practice summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
@@ -397,7 +389,7 @@ function ensureStyle(): void {
   document.head.appendChild(style)
 }
 
-export async function openOverview(): Promise<void> {
+export async function openOverview(scope: 'current' | 'all' = 'current'): Promise<void> {
   ensureStyle()
   if (panel) {
     panel.remove()
@@ -410,14 +402,14 @@ export async function openOverview(): Promise<void> {
     return
   }
 
-  const data = await api.learnOverview()
+  const data = await api.learnOverview(scope)
   const mask = document.createElement('div')
   mask.className = 'ov-mask'
   const box = document.createElement('div')
   box.className = 'ov-panel'
   box.setAttribute('role', 'dialog')
   box.setAttribute('aria-label', '学习者画像')
-  box.innerHTML = render(data)
+  box.innerHTML = render(data, scope)
   mask.appendChild(box)
   document.body.appendChild(mask)
   panel = mask
@@ -437,6 +429,11 @@ export async function openOverview(): Promise<void> {
   })
   document.addEventListener('keydown', onKey)
 
+  box.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.scope === scope) return
+    close()
+    void openOverview(btn.dataset.scope === 'all' ? 'all' : 'current')
+  }))
   const listEl = box.querySelector<HTMLUListElement>('[data-ov-list]')
   listEl?.addEventListener('click', async event => {
     const button = event.target
@@ -450,7 +447,7 @@ export async function openOverview(): Promise<void> {
     form.hidden = true
     try {
       if (!await api.practiceVariant(id, Number(form.dataset.version))) throw Error()
-      Object.assign(data, await api.learnOverview())
+      Object.assign(data, await api.learnOverview(scope))
       if (!details.isConnected) return
       listEl.innerHTML = renderTabBody(data, 'mistakes')
       const next = Array.from(listEl.querySelectorAll('details')).find(d => d.dataset.practice === id)
@@ -476,7 +473,7 @@ export async function openOverview(): Promise<void> {
     button.disabled = true
     try {
       const saved = await api.reviewPractice({ id, version: Number(form.dataset.version), option: Number(choice) })
-      Object.assign(data, await api.learnOverview())
+      Object.assign(data, await api.learnOverview(scope))
       if (!form.isConnected) return
       listEl.innerHTML = renderTabBody(data, 'mistakes')
       const count = data.profile.counts.openMistakes

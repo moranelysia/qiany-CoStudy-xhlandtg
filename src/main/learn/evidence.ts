@@ -1,0 +1,55 @@
+import type { TopicEvidence } from '../../shared/practice'
+import type { StudyPlanRef } from '../../shared/study-plan'
+import { listSessions, loadMessages } from './session-store'
+import { writtenMistakes } from './mistakes'
+import { inScope, practiceView } from './practice'
+import { dayKey, INTERVALS_DAYS, nextMastery, nextStep } from './points'
+
+// Undefined scope deliberately means "all subjects". Empty session means no active lesson.
+export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlanRef | null) {
+  const topics = new Map<string, TopicEvidence>()
+  function get(name: string): TopicEvidence {
+    if (!topics.has(name)) topics.set(name, { name, seen: false, taught: false, attempts: [], pending: 0, corrected: 0, passed: 0 })
+    return topics.get(name)!
+  }
+  const sessions = sessionId === undefined ? listSessions(dir).map(s => s.id) : sessionId ? [sessionId] : []
+  for (const id of sessions) {
+    for (const message of loadMessages(dir, id)) {
+      if (!message.observed || !inScope(message.studyPlan, plan)) continue
+      for (const name of message.observed.seen) get(name).seen = true
+      for (const name of message.observed.taught) get(name).taught = true
+    }
+  }
+  const practice = practiceView(dir, sessionId, plan, entry => {
+    const p = get(entry.point)
+    const first = entry.attempts[0]
+    p.attempts.push({ question: entry.question, answer: entry.options[first.option],
+      correct: first.option === entry.correctIndex, verified: entry.source === '核验词库', at: first.at })
+    if (entry.stage === 'correcting') p.pending++
+    if (entry.attempts.some(a => a.kind === '订正' && a.option === entry.correctIndex)) p.corrected++
+    if (entry.stage === 'passed') p.passed++
+  })
+  const mistakes = writtenMistakes(dir).filter(m => !m.corrected &&
+    (sessionId === undefined || m.sessionId === sessionId) && inScope(m.plan, plan))
+  for (const m of mistakes) get(m.point).pending++
+  const evidence = [...topics.values()]
+  const weakPoints = evidence.filter(p => p.pending > 0).map(p => ({ name: p.name, pending: p.pending }))
+  const due = evidence.flatMap(p => {
+    const verified = p.attempts.filter(a => a.verified)
+    if (!verified.length) return []
+    // Recompute only from host-verified first attempts inside this scope.
+    let level = 0, step = 0
+    for (const [i, answer] of verified.entries()) {
+      level = nextMastery(level, answer.correct)
+      if (i) step = nextStep(step, level)
+    }
+    p.mastery = level
+    const next = new Date(verified.at(-1)!.at)
+    next.setDate(next.getDate() + INTERVALS_DAYS[step])
+    if (!Number.isFinite(+next) || dayKey(next) > dayKey(new Date())) return []
+    return [{ name: p.name, subject: '核验首答', mastery: verified.filter(a => a.correct).length / verified.length, nextReview: dayKey(next) }]
+  })
+  const counts = { points: evidence.length, mistakes: mistakes.length + practice.rows.length,
+    openMistakes: mistakes.length + practice.rows.filter(r => r.stage !== 'passed').length, dueToday: due.length }
+  return { profile: { subjects: [], weakPoints, errorTypes: [], counts }, due, evidence, practice, mistakes }
+}

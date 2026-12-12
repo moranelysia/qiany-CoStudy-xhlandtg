@@ -1,3 +1,13 @@
+export interface TopicEvidence {
+  name: string
+  mastery?: number
+  seen: boolean
+  taught: boolean
+  attempts: Array<{ question: string; answer: string; correct: boolean; verified: boolean; at: string }>
+  pending: number
+  corrected: number
+  passed: number
+}
 export type PracticeStage = 'correct' | 'correcting' | 'retest' | 'passed'
 export interface PracticeRow {
   id: string

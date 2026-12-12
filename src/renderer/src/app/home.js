@@ -480,15 +480,15 @@ async function fill(stage, signal) {
     const rows = due.length
       ? due.slice(0, 3).map((d) => ({
           name: d.name,
-          sub: (d.subject ? d.subject + ' · ' : '') + '掌握度 ' + Math.round((d.mastery || 0) * 100) + '%',
+          sub: (d.subject ? d.subject + ' · ' : '') + '正确率 ' + Math.round(d.mastery * 100) + '%',
           tag: '待复习',
           tone: 'due',
           btn: '开始复习',
         }))
       : weak.slice(0, 3).map((w) => ({
           name: w.name,
-          sub: '掌握度 ' + Math.round((w.mastery || 0) * 100) + '%',
-          tag: '最薄弱',
+          sub: '有 ' + w.pending + ' 道错题待订正',
+          tag: '待订正',
           tone: 'due',
           btn: '去练一下',
         }))

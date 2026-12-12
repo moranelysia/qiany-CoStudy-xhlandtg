@@ -115,10 +115,16 @@ export function reviewPractice(dir: string, input: PracticeAnswer): boolean {
   return true
 }
 
-export function practiceView(dir: string, sessionId?: string): PracticeView {
+export function inScope(plan?: StudyPlanRef, filter?: StudyPlanRef | null): boolean {
+  return filter === undefined || (filter === null ? !plan : plan?.planId === filter.planId && plan.stageId === filter.stageId)
+}
+
+export function practiceView(dir: string, sessionId?: string, filter?: StudyPlanRef | null,
+  observe?: (entry: Entry) => void): PracticeView {
   let entries: Entry[]
-  try { entries = read(dir).filter(e => !sessionId || e.sessionId === sessionId) }
+  try { entries = read(dir).filter(e => (sessionId === undefined || e.sessionId === sessionId) && inScope(e.plan, filter)) }
   catch { return { total: 0, firstCorrect: 0, verified: 0, rows: [] } }
+  if (observe) entries.forEach(observe)
   const missed = entries.filter(e => e.stage !== 'correct')
   const rows = missed.reverse().sort((a,b) => Number(a.stage === 'passed') - Number(b.stage === 'passed')).map(e => ({
     id: e.id, sessionId: e.sessionId, source: e.source, question: e.question, point: e.point, stage: e.stage,

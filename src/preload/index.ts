@@ -67,11 +67,12 @@ export interface OverviewPayload {
   stage: string
   profile: {
     subjects: Array<{ subject: string; points: number; avgMastery: number }>
-    weakPoints: Array<{ name: string; mastery: number }>
+    weakPoints: Array<{ name: string; pending: number }>
     errorTypes: Array<{ type: string; count: number }>
     counts: { points: number; dueToday: number; mistakes: number; openMistakes: number }
   }
   due: Array<{ name: string; subject: string; nextReview: string; mastery: number }>
+  evidence: import('../shared/practice').TopicEvidence[]
   practice: import('../shared/practice').PracticeView
   mistakes: Array<{ point: string; errorType: string; wrongStep: string; recurrences: number }>
   session: { phase: string; goal: string; taught: number; total: number } | null
@@ -375,7 +376,7 @@ const api = {
   memoryLibraryDelete: (id: string): Promise<boolean> => ipcRenderer.invoke('memory:library:delete', id),
   practiceVariant: (id: string, version: number): Promise<boolean> => ipcRenderer.invoke('learn:practice-variant', id, version),
   reviewPractice: (answer: import('../shared/practice').PracticeAnswer): Promise<boolean> => ipcRenderer.invoke('learn:review-practice', answer),
-  learnOverview: (): Promise<OverviewPayload> => ipcRenderer.invoke('learn:overview'),
+  learnOverview: (scope?: 'current' | 'all'): Promise<OverviewPayload> => ipcRenderer.invoke('learn:overview', scope),
   /** 生成并打开本节课的学习报告（自包含 HTML） */
   learnReportOpen: (sessionId?: string): Promise<{ ok: boolean; path?: string; error?: string }> =>
     ipcRenderer.invoke('learn:report', sessionId),

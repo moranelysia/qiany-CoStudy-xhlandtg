@@ -328,16 +328,17 @@ declare global {
   memoryLibraryDelete?: (id: string) => Promise<boolean>
       practiceVariant: (id: string, version: number) => Promise<boolean>
       reviewPractice: (answer: import('../../shared/practice').PracticeAnswer) => Promise<boolean>
-      learnOverview: () => Promise<{
+      learnOverview: (scope?: 'current' | 'all') => Promise<{
         card: { name: string; emoji: string; address: string }
         stage: string
         profile: {
           subjects: Array<{ subject: string; points: number; avgMastery: number }>
-          weakPoints: Array<{ name: string; mastery: number }>
+          weakPoints: Array<{ name: string; pending: number }>
           errorTypes: Array<{ type: string; count: number }>
           counts: { points: number; dueToday: number; mistakes: number; openMistakes: number }
         }
         due: Array<{ name: string; subject: string; nextReview: string; mastery: number }>
+        evidence: import('../../shared/practice').TopicEvidence[]
         practice: import('../../shared/practice').PracticeView
         mistakes: Array<{ point: string; errorType: string; wrongStep: string; recurrences: number }>
         session: { phase: string; goal: string; taught: number; total: number } | null

@@ -100,7 +100,7 @@ function writeStore(dataDir: string, store: Store): void {
  * 按掌握度决定档位移动。
  * 跳档而不是逐档走：教得太慢对已经会的人是一种惩罚。
  */
-function nextStep(current: number, mastery: number): number {
+export function nextStep(current: number, mastery: number): number {
   const max = INTERVALS_DAYS.length - 1
   if (mastery >= 0.8) return Math.min(max, current + 2)
   if (mastery >= 0.5) return Math.min(max, current + 1)
@@ -182,7 +182,7 @@ export function listPoints(dataDir: string): PointRecord[] {
 export function duePoints(dataDir: string, now: Date = new Date()): PointRecord[] {
   const today = dayKey(now)
   return listPoints(dataDir)
-    .filter((p) => p.nextReview <= today)
+    .filter((p) => p.nextReview <= today && !(p.mastery === 0.45 && p.reviewCount === 1 && !p.sources.length))
     .sort((a, b) => a.nextReview.localeCompare(b.nextReview))
 }
 

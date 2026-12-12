@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>单题和题组统一记录首答。在学习者画像的错题本里订正、复测，保留每次作答。</p></details>` : ''}
+          <p>画像默认只看当前会话和学习阶段，可切换全部学科。首答、订正、复测分别记录，未测评不再显示默认分数。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

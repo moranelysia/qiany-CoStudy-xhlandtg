@@ -58,7 +58,7 @@ export interface BuildOptions {
 
 export function buildProfile(options: BuildOptions): Profile {
   const now = options.now ?? new Date()
-  const points = listPoints(options.dataDir)
+  const points = listPoints(options.dataDir).filter(p => !(p.mastery === 0.45 && p.reviewCount === 1 && !p.sources.length))
   const mistakes = listMistakes(options.dataDir)
 
   // 按科目聚合
@@ -80,7 +80,7 @@ export function buildProfile(options: BuildOptions): Profile {
     .sort((a, b) => b.points - a.points)
 
   const weakPoints: WeakPoint[] = points
-    .slice()
+    .filter(p => mistakes.some(m => !m.corrected && m.point === p.name))
     .sort((a, b) => a.mastery - b.mastery)
     .slice(0, 5)
     .map((p) => ({ name: p.name, mastery: p.mastery }))
