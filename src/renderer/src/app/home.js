@@ -1,3 +1,4 @@
+import { calcPlanProgress } from '../../../shared/study-plan'
 /**
  * 首页（v-home）：伴学仪表盘。
  *
@@ -444,20 +445,11 @@ async function fill(stage, signal) {
 
   if (activePlan && Array.isArray(activePlan.stages) && activePlan.stages.length) {
     const curSt = activePlan.stages[activePlan.activeStageIndex] || activePlan.stages[0]
-    const completedCnt = activePlan.stages.filter((s) => s.status === 'completed').length
-    let totalPts = 0
-    let donePts = 0
-    for (const s of activePlan.stages) {
-      const kps = Array.isArray(s.keyPoints) ? s.keyPoints : []
-      totalPts += kps.length
-      if (s.status === 'completed') donePts += kps.length
-      else donePts += kps.filter((k) => k.done).length
-    }
-    const pct = totalPts > 0 ? Math.round((donePts / totalPts) * 100) : Math.round((completedCnt / activePlan.stages.length) * 100)
+    const { progressPercent: pct, donePoints: donePts, totalPoints: totalPts } = calcPlanProgress(activePlan)
     if (goalEl) goalEl.textContent = activePlan.title + ' · ' + curSt.title
     if (note) note.textContent = curSt.goal || '在伴学页右侧可查看全部后续阶段与阶段总结。'
     if (prog) prog.style.width = pct + '%'
-    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已完成 ' + completedCnt + '/' + activePlan.stages.length + ' 阶段'
+    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已掌握 ' + donePts + '/' + totalPts + ' 知识点'
   } else {
     if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
     if (note) {

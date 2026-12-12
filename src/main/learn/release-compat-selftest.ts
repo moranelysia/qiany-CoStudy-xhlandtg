@@ -49,6 +49,11 @@ export async function verifyReleaseCompatibility(): Promise<void> {
     completedStages: 1, totalStages: 2, donePoints: 2, totalPoints: 3, progressPercent: 67,
   })
 
+  const fractional = structuredClone(initial)
+  fractional.stages[1].keyPoints[0].progress = 19
+  assert.equal(calcPlanProgress(fractional).progressPercent, 40)
+  assert.equal(calcPlanProgress(fractional).donePoints, 1)
+
   const ref = activeStudyPlanRef(root)
   assert(ref)
   let finish!: (body: string) => void

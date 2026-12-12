@@ -15,98 +15,114 @@ const STYLE_ID = 'memory-ui-style'
 
 const CSS = `
 .mem-panel {
-  /* 不用全屏遮罩层：实测（2026-11-02）position fixed + inset 0 的遮罩在这个环境里
-     整层不渲染 —— DOM 在、getComputedStyle 全对、elementFromPoint 也能命中，
-     但截出来是空的；把面板从遮罩里提出来单独 fixed 就正常。
-     所以改成面板自己 fixed 居中，暗底用超大的 box-shadow 铺满屏幕（同一个绘制层，不会丢）。
-     注意：CSS 注释里不能写反引号，这个文件是模板字符串。 */
+  /* 不用全屏遮罩层：面板自己 fixed 居中，暗底用超大 box-shadow 铺满屏幕 */
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   z-index: 96;
   display: flex; flex-direction: column;
   width: min(760px, calc(100vw - 56px));
-  height: min(660px, calc(100vh - 88px));
-  padding: 22px 24px 16px;
+  height: min(650px, calc(100vh - 84px));
+  padding: 26px 28px 20px;
   border-radius: 26px;
-  color: var(--label-1, #10151c);
-  background: #fff;
-  border: .5px solid rgba(120, 148, 178, .22);
-  box-shadow: 0 0 0 100vmax rgba(18, 26, 38, .28), 0 24px 70px rgba(30, 44, 62, .24);
+  color: #1c1917;
+  background: #ffffff;
+  border: 1px solid #e6e2da;
+  box-shadow: 0 0 0 100vmax rgba(28, 27, 25, .28), 0 28px 72px rgba(28, 27, 25, .18);
   -webkit-app-region: no-drag;
 }
 
 .mem-head { display: flex; align-items: flex-start; gap: 12px; }
 .mem-head-main { flex: 1; min-width: 0; }
-.mem-title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
-.mem-sub { margin-top: 4px; font-size: 12px; color: var(--label-2); line-height: 1.6; }
+.mem-title { font-size: 20px; font-weight: 800; color: #1c1917; letter-spacing: -.015em; }
+.mem-sub { margin-top: 5px; font-size: 13px; color: #6e6a64; line-height: 1.6; }
 .mem-close {
-  flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%;
-  cursor: pointer; font-size: 14px; color: var(--label-2); background: rgba(120, 148, 178, .12);
+  flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%;
+  cursor: pointer; font-size: 14px; color: #5c5851; background: #f3f1ec;
+  display: grid; place-items: center;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.mem-close:hover { background: rgba(120, 148, 178, .2); }
+.mem-close:hover { background: #e8e4dc; color: #1c1917; }
 
-.mem-stats { display: flex; gap: 18px; margin: 14px 0 12px; }
-.mem-stat { font-size: 12px; color: var(--label-2); }
-.mem-stat b { font-size: 15px; font-weight: 700; color: var(--label-1, #10151c); margin-right: 3px; }
+.mem-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 14px; }
+.mem-stat {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  padding: 6px 12px; border-radius: 12px;
+  background: #faf9f6; border: 1px solid #ece8e0;
+  font-size: 12.5px; color: #6e6a64;
+}
+.mem-stat b { font-size: 15px; font-weight: 800; color: #2f4d41; margin-right: 1px; font-variant-numeric: tabular-nums; }
 
 .mem-toolbar { display: flex; gap: 8px; }
 .mem-add { display: flex; gap: 8px; margin-top: 8px; }
 .mem-add input { min-width: 0; }
 .mem-q {
-  flex: 1; height: 36px; padding: 0 12px; font: inherit; font-size: 13px;
-  border: .5px solid rgba(120, 148, 178, .34); border-radius: 10px;
-  background: rgba(255, 255, 255, .8); color: inherit; outline: none;
+  flex: 1; height: 40px; padding: 0 14px; font: inherit; font-size: 13.5px;
+  border: 1px solid #e4e0d8; border-radius: 12px;
+  background: #faf9f6; color: #1c1917; outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
-.mem-q:focus { border-color: rgba(10, 132, 255, .5); }
+.mem-q::placeholder { color: #9a948b; }
+.mem-q:focus { background: #ffffff; border-color: #2f4d41; box-shadow: 0 0 0 3px rgba(47, 77, 65, .12); }
 .mem-op {
-  flex: none; height: 36px; padding: 0 14px; border: 0; border-radius: 10px;
-  cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600;
-  color: #0a5cc4; background: rgba(10, 132, 255, .12);
+  flex: none; height: 40px; padding: 0 18px; border: 0; border-radius: 12px;
+  cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+  color: #ffffff; background: #2f4d41;
+  transition: background-color 140ms ease, transform 120ms ease;
 }
-.mem-op:hover { background: rgba(10, 132, 255, .2); }
+.mem-op:hover { background: #243d33; }
+.mem-op:active { transform: scale(0.98); }
 
-.mem-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.mem-filters { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 4px; }
 .mem-chip {
-  border: .5px solid rgba(120, 148, 178, .3); background: rgba(120, 148, 178, .08);
-  color: var(--label-2); border-radius: 999px; padding: 3px 10px;
-  font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  border: 1px solid #e6e2da; background: #faf9f6;
+  color: #5c5851; border-radius: 999px; padding: 4px 12px;
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.mem-chip[data-on] { color: #0a5cc4; background: rgba(10, 132, 255, .14); border-color: rgba(10, 132, 255, .4); }
+.mem-chip:hover { background: #f1eee8; border-color: #d6d1c7; color: #1c1917; }
+.mem-chip[data-on] { color: #ffffff; background: #2f4d41; border-color: #2f4d41; }
 .mem-chip:disabled { opacity: .38; cursor: default; }
 
-.mem-hits-line { margin: 8px 0 0; font-size: 11.5px; color: var(--label-2); }
+.mem-hits-line { margin: 8px 0 0; font-size: 12px; color: #6e6a64; }
 
-.mem-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-right: 4px; }
+.mem-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-right: 4px; display: flex; flex-direction: column; gap: 10px; }
 .mem-card {
-  display: flex; gap: 12px; align-items: flex-start;
-  padding: 12px 0; border-top: .5px solid rgba(120, 148, 178, .2);
+  display: flex; gap: 14px; align-items: flex-start;
+  padding: 14px 16px; border-radius: 16px;
+  background: #faf9f6; border: 1px solid #ece8e0;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
-.mem-card:first-child { border-top: 0; }
+.mem-card:hover { background: #f6f4ef; border-color: #ded9cf; }
 .mem-card-main { flex: 1; min-width: 0; }
-.mem-card-text { font-size: 13.5px; line-height: 1.7; word-break: break-word; }
-.mem-card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.mem-card-text { font-size: 14px; font-weight: 500; color: #1c1917; line-height: 1.65; word-break: break-word; }
+.mem-card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .mem-tag {
-  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
-  color: #0a5cc4; background: rgba(10, 132, 255, .1);
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: #2f4d41; background: #e8f0ec;
 }
-.mem-tag.kind { color: #8a5a00; background: rgba(214, 158, 46, .16); }
-.mem-card-ev { margin-top: 6px; font-size: 11.5px; color: var(--label-2); line-height: 1.5; }
+.mem-tag.kind { color: #87591d; background: #f5efe2; }
+.mem-card-ev { margin-top: 7px; font-size: 12px; color: #78736c; line-height: 1.55; }
 .mem-card-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.mem-hits { font-size: 11px; color: var(--label-2); }
+.mem-hits { font-size: 11.5px; color: #8c877f; font-variant-numeric: tabular-nums; }
 .mem-arch {
-  border: 0; border-radius: 8px; padding: 3px 9px; cursor: pointer;
-  font: inherit; font-size: 11px; font-weight: 600;
-  color: #6b7a8a; background: rgba(120, 148, 178, .14);
+  border: 1px solid #e4e0d8; border-radius: 8px; padding: 4px 10px; cursor: pointer;
+  font: inherit; font-size: 11.5px; font-weight: 600;
+  color: #5c5851; background: #ffffff;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.mem-arch:hover { color: #b42318; background: rgba(180, 35, 24, .12); }
-/* 删除：物理删除、不可恢复，和归档（可恢复）必须一眼分开，所以常驻一档淡红 */
+.mem-arch:hover { color: #2f4d41; background: #e8f0ec; border-color: rgba(47, 77, 65, .28); }
 .mem-del {
-  border: 0; border-radius: 8px; padding: 3px 9px; cursor: pointer;
-  font: inherit; font-size: 11px; font-weight: 600;
-  color: #b42318; background: rgba(180, 35, 24, .10);
+  border: 1px solid rgba(180, 35, 24, .18); border-radius: 8px; padding: 4px 10px; cursor: pointer;
+  font: inherit; font-size: 11.5px; font-weight: 600;
+  color: #b42318; background: #faf1f0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.mem-del:hover { color: #fff; background: #d92d20; }
+.mem-del:hover { color: #ffffff; background: #c53024; border-color: #c53024; }
 
-.mem-empty { padding: 40px 12px; text-align: center; font-size: 12.5px; color: var(--label-2); line-height: 1.8; }
+.mem-empty {
+  margin: auto 0; padding: 48px 24px; text-align: center;
+  border-radius: 18px; background: #faf9f6; border: 1px dashed #dcd7ce;
+  font-size: 13.5px; color: #78736c; line-height: 1.85;
+}
 `
 
 interface MemEntry {

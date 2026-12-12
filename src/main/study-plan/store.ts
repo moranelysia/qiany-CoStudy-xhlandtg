@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { calcPlanProgress } from '../../shared/study-plan'
 import type {
   MaterialChunk,
   StageKeyPoint,
@@ -132,30 +133,7 @@ export function calcStageProgress(stage: StudyStage | null | undefined): number 
   return Math.round(sum / kps.length)
 }
 
-export function calcPlanProgress(plan: StudyPlan): {
-  completedStages: number
-  totalStages: number
-  donePoints: number
-  totalPoints: number
-  progressPercent: number
-} {
-  const totalStages = plan.stages.length
-  const completedStages = plan.stages.filter((s) => s.status === 'completed').length
-  let totalPoints = 0
-  let donePoints = 0
-  for (const s of plan.stages) {
-    totalPoints += s.keyPoints.length
-    if (s.status === 'completed') donePoints += s.keyPoints.length
-    else donePoints += s.keyPoints.filter((k) => k.done).length
-  }
-  const progressPercent =
-    totalPoints > 0
-      ? Math.round((donePoints / totalPoints) * 100)
-      : totalStages > 0
-        ? Math.round((completedStages / totalStages) * 100)
-        : 0
-  return { completedStages, totalStages, donePoints, totalPoints, progressPercent }
-}
+export { calcPlanProgress }
 
 export function normalizePlan(plan: StudyPlan): StudyPlan {
   const stages: StudyStage[] = plan.stages.map((st, idx) => ({

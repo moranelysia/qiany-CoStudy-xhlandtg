@@ -25,6 +25,8 @@ interface StudyTopic {
 }
 
 declare global {
+  const __COSTUDY_VERSION__: string
+  const __COSTUDY_REVISION__: string
   interface AppInfo {
     name: string
     version: string

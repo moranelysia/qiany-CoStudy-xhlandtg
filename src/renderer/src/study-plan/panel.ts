@@ -1,3 +1,4 @@
+import { calcPlanProgress } from '../../../shared/study-plan'
 /**
  * 教材学习方案侧栏与实时学习报告卡片。
  *
@@ -111,18 +112,36 @@ const CSS = `
   cursor: pointer;
 }
 .sp-ref-btn:hover { background: #eaf2ee; }
-.sp-kps { display: flex; flex-direction: column; gap: 6px; }
+.sp-kps { display: flex; flex-direction: column; gap: 8px; }
 .sp-kp {
-  display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
-  border-radius: 10px; background: #ffffff; border: 1px solid #e6ece8;
-  cursor: pointer; font-size: 13px; line-height: 1.45; color: #1c1917;
+  display: flex; flex-direction: column; gap: 6px; padding: 9px 11px;
+  border-radius: 11px; background: #ffffff; border: 1px solid #e6ece8;
+  font-size: 13px; line-height: 1.45; color: #1c1917;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
-.sp-kp:hover { border-color: #b7ccc1; }
-.sp-kp input { margin: 3px 0 0; accent-color: #2f4d41; flex: none; cursor: pointer; }
-.sp-kp[data-done] { background: #f2f7f4; color: #57534e; }
-.sp-kp[data-done] span { text-decoration: line-through; }
-.sp-kp .sp-practice-evidence { display:block; color:#57534e; font-size:11.5px; margin-top:3px; }
+.sp-kp:hover { border-color: #c5d6cd; }
+.sp-kp[data-done] { background: #f2f7f4; border-color: rgba(47, 77, 65, 0.25); }
+.sp-kp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.sp-kp-left { display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1; }
+.sp-kp-name { font-size: 13px; font-weight: 600; color: #1c1917; line-height: 1.42; word-break: break-word; }
+.sp-kp[data-done] .sp-kp-name { color: #2f4d41; }
+.sp-kp-pct {
+  flex: none; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 1px 7px; border-radius: 999px; background: #f3f1ec; color: #78736c;
+}
+.sp-kp[data-prog="partial"] .sp-kp-pct { background: #edf3f0; color: #2f4d41; }
+.sp-kp[data-done] .sp-kp-pct { background: #2f4d41; color: #ffffff; }
+.sp-kp-bar { height: 5px; border-radius: 999px; background: #ece8e0; overflow: hidden; }
+.sp-kp-bar i { display: block; height: 100%; border-radius: 999px; background: #2f4d41; transition: width 260ms ease; }
+.sp-kp-meta { font-size: 11px; color: #8c877f; display: flex; align-items: center; justify-content: space-between; }
+.sp-report-actions { display: flex; flex-direction: column; gap: 7px; }
+.sp-secondary-btn {
+  width: 100%; height: 32px; border-radius: 999px; border: 1px solid #dcd7ce;
+  background: #ffffff; color: #2f4d41; font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
+}
+.sp-secondary-btn:hover { background: #eef4f1; border-color: rgba(47, 77, 65, 0.35); }
+.sp-kp input { accent-color:#2f4d41; flex:none; margin:2px 0; }
 .sp-ready-tip {
   padding: 8px 11px; border-radius: 10px; background: #e8f2ec; color: #234236;
   font-size: 12.5px; font-weight: 600; line-height: 1.45;
@@ -288,25 +307,7 @@ function kpProgressVal(kp: StageKeyPoint | null | undefined): number {
   if (kp?.progress !== undefined && Number.isFinite(Number(kp.progress))) {
     return Math.max(0, Math.min(100, Math.round(Number(kp.progress))))
   }
-  return 0
-}
-
-function calcProgress(plan: StudyPlan): {
-  completed: number
-  total: number
-  percent: number
-} {
-  const total = plan.stages.length
-  const completed = plan.stages.filter((s) => s.status === 'completed').length
-  let totalPts = 0
-  let donePts = 0
-  for (const s of plan.stages) {
-    totalPts += s.keyPoints.length
-    if (s.status === 'completed') donePts += s.keyPoints.length
-    else donePts += s.keyPoints.filter((k) => k.done).length
-  }
-  const percent = totalPts > 0 ? Math.round((donePts / totalPts) * 100) : total > 0 ? Math.round((completed / total) * 100) : 0
-  return { completed, total, percent }
+  return kp?.done ? 100 : 0
 }
 
 let cachedPlan: StudyPlan | null = null
@@ -646,7 +647,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
       </div>`
   }
 
-  const prog = calcProgress(plan)
+  const prog = calcPlanProgress(plan)
   const activeStage = plan.stages[plan.activeStageIndex] ?? plan.stages[0]
   const upcoming = plan.stages.filter((s, i) => i > plan.activeStageIndex && s.status !== 'completed')
   const completed = plan.stages.filter((s) => s.status === 'completed')
@@ -666,10 +667,10 @@ function buildPlanHtml(plan: StudyPlan | null): string {
         </div>
       </div>
       <div class="sp-prog-meta">
-        <span>已完成 ${prog.completed} / ${prog.total} 阶段</span>
-        <b>${prog.percent}%</b>
+        <span>总掌握进度 · 已掌握 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
+        <b>${prog.progressPercent}%</b>
       </div>
-      <div class="sp-prog-track"><div class="sp-prog-fill" style="width:${prog.percent}%"></div></div>
+      <div class="sp-prog-track"><div class="sp-prog-fill" style="width:${prog.progressPercent}%"></div></div>
     </div>
     <div class="sp-rail-body">
       <div class="sp-sec-label">
@@ -685,13 +686,30 @@ function buildPlanHtml(plan: StudyPlan | null): string {
             : ''
         }
         <div class="sp-kps">
-          ${activeStage.keyPoints.map((kp) => `
-            <label class="sp-kp" ${kp.done ? 'data-done' : ''}>
-              <input type="checkbox" data-sp-kp="${esc(kp.id)}" data-sp-st="${esc(activeStage.id)}" ${kp.done ? 'checked' : ''} />
-              <span>${esc(kp.name)}${typeof kp.progress === 'number'
-                ? `<small class="sp-practice-evidence">练习进度 ${kpProgressVal(kp)}%${kp.quizTotal ? ` · 答对 ${kp.quizCorrect ?? 0}/${kp.quizTotal}` : ''}</small>`
-                : ''}</span>
-            </label>`).join('')}
+          ${activeStage.keyPoints
+            .map((kp) => {
+              const pct = kpProgressVal(kp)
+              const done = pct >= 100
+              const progAttr = done ? 'done' : pct > 0 ? 'partial' : 'zero'
+              const metaText = done
+                ? `进度已满 · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}`
+                : pct === 0
+                  ? '未开始学习'
+                  : `对话 ${kp.studyTurns || 0} 轮${kp.quizTotal ? ` · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal}` : ' · 尚未做题校验'}`
+              return `
+            <div class="sp-kp" ${done ? 'data-done' : ''} data-prog="${progAttr}">
+              <div class="sp-kp-top">
+                <div class="sp-kp-left">
+                  <input type="checkbox" aria-label="标记任务完成 · ${esc(kp.name)}" data-sp-kp="${esc(kp.id)}" data-sp-st="${esc(activeStage.id)}" ${kp.done ? 'checked' : ''} />
+                  <span class="sp-kp-name">${esc(kp.name)}</span>
+                </div>
+                <span class="sp-kp-pct">${pct}%</span>
+              </div>
+              <div class="sp-kp-bar"><i style="width:${pct}%"></i></div>
+              <div class="sp-kp-meta"><span>${metaText}</span></div>
+            </div>`
+            })
+            .join('')}
         </div>
         ${allPointsDone && activeStage.status !== 'completed'
           ? '<div class="sp-ready-tip">本阶段知识点已全部勾选，可以生成阶段总结。</div>' : ''}

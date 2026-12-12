@@ -2,6 +2,7 @@ import { openSettings } from './settings-ui'
 import { openOverview } from './overview'
 import { openModelsPanel } from './models-ui'
 import { openVoiceSettings } from './voice-ui'
+import { openMemoryLibrary } from './memory-ui'
 import { fmtCny, openBillingModal } from './billing-ui'
 
 interface LocalAccount {
@@ -150,6 +151,14 @@ export function installAccountEntry(): void {
           </span>
           <span class="acc-item-arr">→</span>
         </button>
+        <button type="button" class="acc-item" data-acc-act="memory">
+          <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="4.2" rx="4.8" ry="1.8"/><path d="M3.2 4.2v3.6c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8V4.2"/><path d="M3.2 7.8v3.6c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8V7.8"/></svg></span>
+          <span class="acc-item-body">
+            <span class="acc-item-title">记忆库</span>
+            <span class="acc-item-desc">检索与管理长期记忆记录</span>
+          </span>
+          <span class="acc-item-arr">→</span>
+        </button>
         ${window.costudy?.billingSummary ? `        <button type="button" class="acc-item" data-acc-act="billing">
           <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 2.5h9.6v11l-1.6-1.1-1.6 1.1L8 12.4l-1.6 1.1-1.6-1.1-1.6 1.1v-11z"/><path d="M5.5 6h5M5.5 8.8h3.5"/></svg></span>
           <span class="acc-item-body">
@@ -175,6 +184,8 @@ export function installAccountEntry(): void {
           </span>
           <span class="acc-item-arr">→</span>
         </button>
+        ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
+          <p>统一桌面版与安装包版本。保留原有学习进度、知识点进度条、角色会话与学习报告，兼容旧版勾选记录。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {
@@ -205,6 +216,7 @@ export function installAccountEntry(): void {
         closeMenu()
         if (act === 'api') void openSettings()
         else if (act === 'profile') void openOverview()
+        else if (act === 'memory') void openMemoryLibrary()
         else if (act === 'billing') void openBillingModal()
         else if (act === 'models') void openModelsPanel()
         else if (act === 'voice') void openVoiceSettings()

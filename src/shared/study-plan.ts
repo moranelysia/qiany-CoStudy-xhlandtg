@@ -158,3 +158,22 @@ export interface StudyPlanCompleteResult {
   nextStage?: StudyStage | null
   error?: string
 }
+
+// Installed releases store fractional progress. Only legacy records lack this field.
+export function calcPlanProgress(plan: StudyPlan) {
+  const totalStages = plan.stages.length
+  const completedStages = plan.stages.filter(s => s.status === 'completed').length
+  let totalPoints = 0, donePoints = 0, sum = 0
+  for (const stage of plan.stages) {
+    for (const point of stage.keyPoints) {
+      const value = Number.isFinite(point.progress)
+        ? Math.max(0, Math.min(100, Math.round(point.progress!)))
+        : (stage.status === 'completed' || point.done ? 100 : 0)
+      sum += value
+      totalPoints++
+      if (value === 100) donePoints++
+    }
+  }
+  const progressPercent = Math.round(totalPoints ? sum / totalPoints : 100 * completedStages / (totalStages || 1))
+  return { completedStages, totalStages, donePoints, totalPoints, progressPercent }
+}

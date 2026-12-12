@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 
@@ -19,6 +20,10 @@ export default defineConfig({
     },
   },
   renderer: {
+    define: {
+      __COSTUDY_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')).version),
+      __COSTUDY_REVISION__: JSON.stringify(process.env.COSTUDY_BUILD_REVISION?.slice(0, 8) || '开发版'),
+    },
     root: resolve(__dirname, 'src/renderer'),
     build: {
       rollupOptions: {

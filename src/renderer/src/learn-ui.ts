@@ -44,7 +44,6 @@ interface Msg {
 }
 
 import { renderChart, splitCharts } from './chart-ui'
-import { openMemoryLibrary } from './memory-ui'
 import { setMarkdownContent } from './markdown'
 import { renderLearnQuiz } from './learn-quiz-ui'
 import { renderGeneratedActivity } from './genui/card'
@@ -1007,13 +1006,29 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
       quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
+      const shown = result.sources.slice(0, 5)
+      const fold = document.createElement('details')
+      fold.className = 'src-fold'
+      const summary = document.createElement('summary')
+      summary.className = 'src-fold-head'
+      summary.innerHTML =
+        '<span class="src-fold-ico" aria-hidden="true">' +
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="8" cy="8" r="6"/><path d="M2.4 8h11.2M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"/>' +
+        '</svg></span>' +
+        '<span class="src-fold-title">联网参考资料</span>' +
+        '<span class="src-fold-count">' + shown.length + ' 条</span>' +
+        '<svg class="src-fold-chev" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M4.5 6.2 8 9.8l3.5-3.6"/></svg>'
       const list = document.createElement('ul')
       list.className = 'src-list'
-      for (const source of result.sources.slice(0, 5)) {
+      for (const source of shown) {
         const li = document.createElement('li')
         const a = document.createElement('a')
+        const label = (source.title || source.url || '').trim()
         a.href = source.url
-        a.textContent = '· ' + (source.title || source.url)
+        a.title = label
+        a.textContent = label
         a.addEventListener('click', (ev) => {
           ev.preventDefault()
           void window.costudy?.openExternal?.(source.url)
@@ -1021,7 +1036,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
         li.appendChild(a)
         list.appendChild(li)
       }
-      reply.appendChild(list)
+      fold.append(summary, list)
+      reply.appendChild(fold)
     } else if (result.searchError) {
       const note = document.createElement('div')
       note.className = 'small muted'
@@ -1168,17 +1184,6 @@ export function installLearnSession(): void {
     if (typeof document.hasFocus === 'function' && !document.hasFocus()) return
     void apiTick?.(20)
   }, 20000)
-  // 记忆库：输入框旁边的「忆」→ 打开记忆库界面（统计 / 检索 / 筛选 / 归档）
-  const memBtn = document.createElement('button')
-  memBtn.type = 'button'
-  memBtn.className = 'mem-key'
-  memBtn.title = '记忆库（可检索）'
-  memBtn.textContent = '忆'
-  memBtn.addEventListener('click', (ev) => {
-    ev.preventDefault()
-    ev.stopPropagation()
-    void openMemoryLibrary()
-  })
   // 数学键盘：输入框旁边的「∑」。点符号就插到光标处，省得切输入法找 π、√、²
   const MATH_KEYS: string[][] = [
     ['π', '°', '∠', '△', '⊥', '∥', '√', '∞'],
@@ -1258,7 +1263,7 @@ export function installLearnSession(): void {
     const dock = comp?.querySelector('.dock')
     mathPad.hidden = true
     mathBtn.removeAttribute('data-on')
-    dock?.append(ctxRing, memBtn, mathBtn)
+    dock?.append(ctxRing, mathBtn)
     comp?.appendChild(mathPad)
     ensureClearButton()
     ensureLearnSettingsButton()
