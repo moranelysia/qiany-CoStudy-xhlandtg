@@ -193,7 +193,7 @@ export function ensureSession(dataDir: string): SessionMeta {
 export function loadMessages(dataDir: string, id: string): Message[] {
   try {
     const raw = fs.readFileSync(logFile(dataDir, id), 'utf8')
-    return raw
+    const messages = raw
       .split('\n')
       .filter((line) => line.trim())
       .map((line) => {
@@ -205,6 +205,19 @@ export function loadMessages(dataDir: string, id: string): Message[] {
         }
       })
       .filter((item): item is Message => item !== null)
+    // The log stays append-only. Only the newest revision owns the live controls.
+    const live = new Set<string>()
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const item = messages[i]
+      if (item.generated?.status !== 'ready') continue
+      const module = item.generated.module
+      if (module.assessment || module.questionCount) continue
+      if (live.has(module.id)) {
+        delete item.generated
+        item.text ||= '演示已更新，见下方。'
+      } else live.add(module.id)
+    }
+    return messages
   } catch {
     return []
   }

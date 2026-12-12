@@ -213,6 +213,13 @@ const api = {
   outboxList: (): Promise<QueuedLearnMessage[]> => ipcRenderer.invoke('outbox:list'),
   outboxRetry: (id: string, requestId?: string): Promise<{ ok: boolean; skipped?: boolean; error?: string }> =>
     ipcRenderer.invoke('outbox:retry', id, requestId),
+  onUiTrial: (check: (input: import('../shared/generative-ui').UiTrial) => Promise<string>) => {
+    ipcRenderer.on('learn:trial', async (_e, key, input) => {
+      let result = 'unavailable'
+      try { result = await check(input) } catch { /* fail closed */ }
+      ipcRenderer.send('learn:trial-result', key, result)
+    })
+  },
   onLearnProgress: (callback: (event: LearnProgressEvent) => void): (() => void) => {
     const listener = (_event: unknown, progress: LearnProgressEvent): void => callback(progress)
     ipcRenderer.on('learn:progress', listener)

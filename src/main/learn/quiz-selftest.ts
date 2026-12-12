@@ -22,6 +22,8 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     options: ['4 和 5', '2 和 10', '−4 和 −5', '1 和 20'],
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
+  const faults: string[] = []
+  let revisions = 0
   const moves: string[] = []
   const styles: string[] = []
   let continuationSeen = false, repairs = 0, statusSeen = false
@@ -47,7 +49,21 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const set = (title: string) => fence + 'costudy-quiz-set\n' + JSON.stringify({ title, questions:
         Array.from({length:5}, (_,i) => ({question: title + '第' + i + '题', options:['正确词义','错词一','错词二','错词三'],
           correctIndex:0, explanation:'正确答案是A。'})) }) + '\n' + fence
-      const output = text.startsWith('分解训练') ? wrap({ ...quiz, point: '分解专题', question: text + quiz.question }) :
+      const trialFault = /【演示修复】沙箱检查失败：(\S+)/.exec(guide)?.[1]
+      if (trialFault) faults.push(trialFault)
+      const editDemo = guide.includes('【连续修改演示】') && !trialFault
+      if (editDemo && guide.includes('"from":2,"to":-2') && guide.includes('ui.load().a')) revisions++
+      const demo = (js: string, html = '<button data-action="plot">画图</button>') =>
+        fence + 'costudy-ui\n' + JSON.stringify({version:1,title:'二次函数',topic:'函数',instruction:'改变参数',css:'',data:{a:2},html,js}) + '\n' + fence
+      const working = demo('let a=ui.load().a;ui.on(()=>{ui.save({a});ui.render("<p>完成</p>")})')
+      const output = trialFault ? (text.includes('故障') ? demo('throw Error()') : working) :
+        text === '空按钮' ? demo('ui.on(()=>{})') :
+        text === '无监听' ? demo('let a=1') :
+        text === '空图演示' ? demo('ui.on(()=>{})','<svg></svg>') :
+        text === '脚本测试' ? demo('ui.on(()=>document.body)') :
+        text === '格式测试' ? fence + 'costudy-ui\n{}\n' + fence :
+        text.includes('故障') ? demo('ui.on(()=>{throw Error()})') :
+        editDemo ? working : text.startsWith('分解训练') ? wrap({ ...quiz, point: '分解专题', question: text + quiz.question }) :
         followup && guide.includes('【本轮教学决策】换种方式看') ? fence + 'costudy-ui\n' + JSON.stringify({
           version: 1, title: '观察因式', topic: '分解专题', instruction: '点开观察乘积', css: '',
           html: '<button data-action="open">展开</button>', js: 'ui.on(()=>ui.render("<p>(x-3)(x-4)</p>"))',
@@ -175,6 +191,31 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const image = await win.webContents.capturePage()
       writeFileSync(join(screenshotDir, 'quiz-review.png'), image.toPNG())
     }
+    const continuity = await host(`(async () => {
+      const api = window.costudy, sessionId = (await api.sessionEnsure()).id
+      const ask = async text => (await api.learnReply({sessionId,text,interactive:true})).generated
+      for (const prompt of ['格式测试','无监听','空按钮','空图演示','脚本测试']) {
+        const result = await ask(prompt)
+        if (result?.status !== 'ready') return prompt + ' failed'
+      }
+      const messages = () => api.sessionMessages(sessionId)
+      const id = (await messages()).at(-1).generated.module.id
+      const activity = async action => (await api.learnActivity(sessionId,id,action)).record
+      if ((await activity({type:'read'})).attempts !== 0) return 'trial leaked'
+      await activity({type:'start'})
+      await activity({type:'save',state:'{"a":-2}',control:{action:'a',from:2,to:-2}})
+      for (const text of ['加一条对称轴','把顶点也标出来']) {
+        if ((await ask(text))?.module?.id !== id) return 'new id'
+      }
+      if (!(await ask('增加故障演示'))?.updateFailed) return 'no fallback'
+      if ((await ask('加一条辅助线'))?.module?.id !== id) return 'lost after failure'
+      const stored = await activity({type:'read'})
+      if (stored.attempts !== 1 || JSON.parse(stored.state).a !== -2) return 'state lost'
+      return (await messages()).filter(m=>m.generated?.module?.id===id).length
+    })()`)
+    if (continuity !== 1 || revisions !== 4 || faults.join('/') !== 'protocol/listener/controls/controls/browser-api/script')
+      throw Error('Demo checks: '+JSON.stringify({continuity,revisions,faults}))
+    console.log('[QUIZTEST] PASS isolated trial, bounded repair, repeated edits, control context and failed revision recovery')
     const workshop = await host(`(async () => {
       document.querySelector('.proto-picker-item')?.click()
       const wait = () => new Promise(r => setTimeout(r, 50))

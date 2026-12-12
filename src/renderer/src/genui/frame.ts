@@ -79,6 +79,23 @@ function frameBootstrap(id: string, token: string, maxHtml: number, maxCss: numb
       if (typeof packet.css === 'string' && packet.css.length <= maxCss) sheet.textContent = packet.css
       if (typeof packet.dark === 'boolean') document.documentElement.dataset.theme = packet.dark ? 'dark' : 'light'
       render(packet.html)
+      if (packet.trial === true) {
+        const visible = (node: Element) => node.getBoundingClientRect().width > 0 &&
+          node.getBoundingClientRect().height > 0 && getComputedStyle(node).visibility !== 'hidden'
+        const controls = Array.from(root.querySelectorAll('button[data-action],input[data-action],select[data-action],textarea[data-action]'))
+        const enabled = controls.filter(el => visible(el) && !el.matches(':disabled'))
+        const first = enabled.find(el => !/reset|restart|pause|back|prev|clear/i.test(el.getAttribute('data-action') ?? '')) ?? enabled[0]
+        const blank = Array.from(root.querySelectorAll('svg')).some(svg => visible(svg) &&
+          !svg.querySelector('line,path,rect,circle,ellipse,polygon,polyline,text'))
+        post({ type: 'inspection', usable: !!first && !blank })
+        // Exercise one control only in the disposable trial, never in the student's card.
+        if (first instanceof HTMLButtonElement) first.click()
+        else if (first instanceof HTMLInputElement && first.type === 'range') {
+          const old = first.value
+          try { first.stepUp(); if (first.value === old) first.stepDown() } catch { /* step=any */ }
+          first.dispatchEvent(new Event('input', { bubbles: true }))
+        } else if (first) first.dispatchEvent(new Event('change', { bubbles: true }))
+      }
     }
     post({ type: 'bound' })
     new ResizeObserver(() => {
@@ -98,7 +115,9 @@ function frameBootstrap(id: string, token: string, maxHtml: number, maxCss: numb
       let value = ''
       if ('value' in control && typeof control.value === 'string') value = control.value.slice(0, 300)
       if (control instanceof HTMLInputElement && control.type === 'checkbox') value = String(control.checked)
-      post({ type: 'event', event: { type, action, value } })
+      post({ type: 'event', event: { type, action, value, range: control instanceof HTMLInputElement && control.type === 'range',
+        initial: control instanceof HTMLInputElement && control.type === 'range' && control.defaultValue !== ''
+          ? Number(control.defaultValue) : undefined } })
     })
   }
 }
@@ -108,6 +127,7 @@ export function openActivityFrame(
   title: string,
   onInput: (event: UiInput) => void,
   onBound: () => void,
+  inspect?: (usable: boolean) => void,
 ): { element: HTMLIFrameElement; view: (html: string, css?: string) => void; dispose: () => void } {
   const token = crypto.randomUUID()
   const channel = new MessageChannel()
@@ -122,7 +142,8 @@ export function openActivityFrame(
   }, { once: true })
   channel.port1.onmessage = ({ data }: MessageEvent): void => {
     if (closed || !data || data.id !== id || data.token !== token) return
-    if (data.type === 'bound') onBound()
+    if (data.type === 'inspection' && inspect) inspect(data.usable === true)
+    else if (data.type === 'bound') onBound()
     else if (data.type === 'size' && Number.isFinite(data.height)) {
       const height = Math.min(620, Math.max(88, Math.ceil(data.height) + 2))
       if (frame.height !== String(height)) frame.height = String(height)
@@ -130,7 +151,8 @@ export function openActivityFrame(
       const input = data.event
       if (input && ['click', 'input', 'change'].includes(input.type) && typeof input.action === 'string' &&
           /^[\w.:-]{1,64}$/.test(input.action) && typeof input.value === 'string' && input.value.length <= 300) {
-        onInput({ type: input.type, action: input.action, value: input.value })
+        onInput({ type: input.type, action: input.action, value: input.value, range: input.range === true,
+          initial: Number.isFinite(input.initial) ? input.initial : undefined })
       }
     }
   }
@@ -141,7 +163,7 @@ export function openActivityFrame(
     '<script nonce="' + token + '">(' + frameBootstrap.toString() + ')(' + [id, token, UI_LIMITS.html, UI_LIMITS.css].map((value) => JSON.stringify(value)).join(',') + ')</script>'
   return {
     element: frame,
-    view: (html, css) => channel.port1.postMessage({ id, token, type: 'view', html, css,
+    view: (html, css) => channel.port1.postMessage({ id, token, type: 'view', html, css, trial: !!inspect,
       dark: document.documentElement.dataset.theme === 'dark' }),
     dispose: () => {
       closed = true

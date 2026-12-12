@@ -144,7 +144,7 @@ async function start(code: string, initial: string): Promise<void> {
     vm.unwrapResult(vm.evalCode(code, 'lesson.js')).dispose()
   })
   if (!failed) {
-    emit('ready')
+    emit('ready', { listens: Boolean(listener) })
     beat = setInterval(() => emit('heartbeat'), 1000)
   }
 }
@@ -157,7 +157,8 @@ channel.onmessage = ({ data }) => {
   } else if (data.id === moduleId && dispatch && data.type === 'event' &&
       ['click', 'input', 'change'].includes(data.event?.type) && typeof data.event.action === 'string' &&
       /^[\w.:-]{1,64}$/.test(data.event.action) && typeof data.event.value === 'string' && data.event.value.length <= 300) {
+    const priorTimer = timer
     dispatch(data.event)
-    if (!failed) emit('ack')
+    if (!failed) emit('ack', { animated: timer !== undefined || priorTimer !== timer })
   }
 }

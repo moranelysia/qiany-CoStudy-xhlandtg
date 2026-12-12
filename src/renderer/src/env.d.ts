@@ -107,6 +107,7 @@ declare global {
       sessionClear: (id?: string) => Promise<{ ok: boolean; removed: number; backup?: string; error?: string }>
       sessionRoleSwitchInfo?: (targetCardId: string) => Promise<RoleSwitchInfo>
       sessionSwitchRole?: (payload: { targetCardId: string; mode: RoleSwitchMode }) => Promise<RoleSwitchResult>
+      onUiTrial?: (check: (input: import('../../shared/generative-ui').UiTrial) => Promise<string>) => void
       onLearnProgress?: (callback: (event: LearnProgressEvent) => void) => (() => void)
       outboxList?: () => Promise<QueuedLearnMessage[]>
       outboxRetry?: (id: string, requestId?: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>

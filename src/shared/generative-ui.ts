@@ -23,16 +23,23 @@ export interface GeneratedUi {
   questionCount?: number
 }
 
-export type GeneratedActivity = { status: 'ready'; module: GeneratedUi } | { status: 'invalid'; expectedQuestions?: number }
+export interface UiTrial { module: GeneratedUi; state: string }
+export type GeneratedActivity = { status: 'ready'; module: GeneratedUi } | { status: 'invalid'; expectedQuestions?: number; trialFailed?: boolean; updateFailed?: boolean }
 export type UiRepair = 'browser-api'
 
 export interface UiInput {
   type: 'click' | 'input' | 'change'
   action: string
   value: string
+  range?: boolean
+  initial?: number
 }
 
+export interface ControlTrace { action: string; from?: number; to?: number; clicks?: number }
+
+
 export interface ActivityRecord {
+  control?: ControlTrace
   state: string
   topic?: string
   attempts: number
@@ -48,7 +55,7 @@ export interface ActivityRecord {
 export type ActivityAction =
   | { type: 'read' | 'pause' }
   | { type: 'start'; restart?: boolean }
-  | { type: 'save'; state: string }
+  | { type: 'save'; state: string; control?: ControlTrace }
   | { type: 'offer'; answers: number[] }
   | { type: 'finish'; answers?: number[] }
 
@@ -96,13 +103,21 @@ export function transitionActivity(
 
   if (action.type === 'start') {
     record.topic ??= module.topic
-    if (action.restart === true) record.state = module.data
+    if (action.restart === true) { record.state = module.data; delete record.control }
     if (record.attempts === 0 || action.restart === true) record.attempts = Math.min(record.attempts + 1, 1000)
     record.startedAt ??= new Date().toISOString()
     if (!record.completedAt) activeSince ??= performance.now()
   } else if (action.type === 'save') {
     if (!record.attempts || !validState(action.state)) throw new Error('无法保存此交互状态。')
     record.state = action.state
+    // Never use module-supplied scores or free-form state as learner feedback.
+    const c = action.control
+    if (c && !module.questionCount && !module.assessment && typeof c.action === 'string' && /^[\w.:-]{1,40}$/.test(c.action)) {
+      const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
+      if (finite(c.from) && finite(c.to)) record.control = { action: c.action, from: c.from, to: c.to }
+      else if (finite(c.clicks) && Number.isInteger(c.clicks) && c.clicks > 0 && c.clicks <= 10000)
+        record.control = { action: c.action, clicks: c.clicks }
+    }
   } else if (action.type === 'offer') {
     if (!record.attempts || !module.assessment || scoreVocabulary(module.assessment, action.answers) === undefined) {
       throw new Error('这组作答无法校验。')

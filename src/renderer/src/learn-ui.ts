@@ -46,7 +46,9 @@ interface Msg {
 import { renderChart, splitCharts } from './chart-ui'
 import { setMarkdownContent } from './markdown'
 import { renderLearnQuiz } from './learn-quiz-ui'
-import { renderGeneratedActivity } from './genui/card'
+import { flushInteraction, renderGeneratedActivity } from './genui/card'
+import { trial } from './genui/trial'
+window.costudy?.onUiTrial?.(trial)
 import { openSettings } from './settings-ui'
 import { bindWebAttachmentPicker, pendingFiles, removeSentFiles, renderAttachmentList, showAttachmentComposer } from './web-attachments'
 
@@ -981,6 +983,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
   }
 
   try {
+    await flushInteraction()
     const result = await api.learnReply({
       sessionId: origin, text, search: !quizFollowupId && !interactive && searchOn(), requestId: pending.requestId, interactive,
       ...(quizFollowupId ? { quizFollowupId } : {}),
@@ -1006,6 +1009,12 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     if (!stillHere() && (isDesktop() || origin)) return
     expireQuiz(t)
     const quiz = isDesktop() ? result.quiz : undefined
+    if (result.generated?.status === 'ready') {
+      const id = result.generated.module.id
+      for (const old of t.querySelectorAll<HTMLElement>('[data-generated-id]')) {
+        if (old.dataset.generatedId === id) old.replaceWith(document.createTextNode('演示已更新，见下方。'))
+      }
+    }
     const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
     const reply = bubble('assistant', result.reply ?? '', undefined,
       quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())

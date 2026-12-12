@@ -2,6 +2,9 @@ import { UI_LIMITS, VOCABULARY, validState, type ActivityAction, type ActivityRe
 import { openActivityFrame } from './frame'
 import './style.css'
 
+let flushActive: (() => Promise<void>) | undefined
+export function flushInteraction() { return flushActive?.() }
+
 let stopActive: (() => void) | undefined
 
 function button(text: string, primary = false): HTMLButtonElement {
@@ -31,10 +34,10 @@ export function renderGeneratedActivity(
   let repair: UiRepair | undefined
   retry.addEventListener('click', () => regenerate(repair))
   if (activity.status === 'invalid') {
-    title.textContent = activity.expectedQuestions ? '小测题数不足或格式有误' : '交互卡片暂不可用'
+    title.textContent = activity.expectedQuestions ? '小测题数不足或格式有误' : activity.trialFailed ? '演示未通过运行检查' : '交互卡片暂不可用'
     status.textContent = activity.expectedQuestions
       ? '需要完整的 ' + activity.expectedQuestions + ' 道题。请重试整套小测。'
-      : '模型返回的卡片不完整。可以重试或继续对话。'
+      : activity.trialFailed ? '可以重试，也可以继续用文字讨论。' : '模型返回的卡片不完整。可以重试或继续对话。'
     actions.append(retry)
     card.append(title, status, actions)
     return card
@@ -72,6 +75,7 @@ export function renderGeneratedActivity(
   let lifespan: number | undefined
   let stateTimer: number | undefined
   let latestState: string | undefined
+  let trace: import('../../../shared/generative-ui').ControlTrace | undefined
   let offering = false
   let token = 0
   let running = false
@@ -145,10 +149,11 @@ export function renderGeneratedActivity(
   function flushState(): void {
     window.clearTimeout(stateTimer)
     stateTimer = undefined
-    if (latestState !== undefined) {
-      const state = latestState
+    if (latestState !== undefined || trace) {
+      const state = latestState ?? record?.state ?? module.data
       latestState = undefined
-      void storage({ type: 'save', state })
+      void storage({ type: 'save', state, control: trace })
+      trace = undefined
     }
   }
 
@@ -173,7 +178,7 @@ export function renderGeneratedActivity(
     framed = false
     inFlight = false
     queuedInput = undefined
-    if (stopActive === stop) stopActive = undefined
+    if (stopActive === stop) { stopActive = undefined; flushActive = undefined }
     flushState()
     void storage({ type: 'pause' })
   }
@@ -189,9 +194,21 @@ export function renderGeneratedActivity(
       if (input.type !== 'input' || queuedInput?.type !== 'click') queuedInput = input
       return
     }
+    if (!module.questionCount && !module.assessment) {
+      const action = input.action
+      const prior = trace ?? record?.control
+      if (input.range && input.value && Number.isFinite(Number(input.value))) {
+        const to = Number(input.value)
+        const from = trace?.action === action ? trace.from : prior?.action === action ? prior.to : undefined
+        trace = { action, from: from ?? input.initial ?? to, to }
+      } else if (input.type === 'click') {
+        trace = { action, clicks: 1 + (prior?.action === action ? prior.clicks ?? 0 : 0) }
+      }
+      if (trace) stateTimer ??= window.setTimeout(flushState, 400)
+    }
     inFlight = true
     sentAt = performance.now()
-    worker?.postMessage({ id: module.id, type: 'event', event: input })
+    worker?.postMessage({ id: module.id, type: 'event', event: { action: input.action, type: input.type, value: input.value } })
   }
 
   function paintReview(candidate: number[]): void {
@@ -212,6 +229,12 @@ export function renderGeneratedActivity(
     if (!api || (running && !restarting)) return
     stopActive?.()
     stopActive = stop
+    flushActive = async () => {
+      // Serialize a last slider update ahead of the follow-up chat IPC.
+      for (let i = 0; i < 12 && inFlight; i++) await new Promise(resolve => setTimeout(resolve, 16))
+      flushState()
+      await saving
+    }
     running = true
     const runId = ++token
     launch.disabled = true
