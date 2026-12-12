@@ -37,12 +37,15 @@ export interface StageKeyPoint {
   quizTotal?: number
   quizCorrect?: number
   masteryBonus?: number
+  firstCorrectAt?: string
+  delayedCheck?: 'passed' | 'missed'
   lastStudiedAt?: string
 }
 
 export type PointBoostAction = 'teach' | 'quiz' | 'both' | 'none'
 
 export interface StagePointEvaluation {
+  delayedCheck?: StageKeyPoint['delayedCheck']
   pointId?: string
   name: string
   mastery: number
@@ -159,21 +162,25 @@ export interface StudyPlanCompleteResult {
   error?: string
 }
 
-// Installed releases store fractional progress. Only legacy records lack this field.
+export function practiceEvidence(point: Pick<StageKeyPoint, 'quizTotal' | 'quizCorrect' | 'studyTurns' | 'delayedCheck'>): string {
+  if (!point.quizTotal) return `对话 ${point.studyTurns ?? 0} 轮 · 尚无作答证据`
+  const stability = point.delayedCheck === 'passed' ? '间隔复测通过' : point.delayedCheck === 'missed' ? '间隔复测需巩固' : '待间隔复测'
+  const correct = point.quizCorrect ?? 0
+  const estimate = point.quizTotal < 3 ? '掌握度待验证' : '掌握度估计 ' + Math.round(correct / point.quizTotal * 100) + '%'
+  return `答对 ${correct}/${point.quizTotal} · ${estimate} · ${stability}`
+}
+
+// Task checkboxes are independent of practice evidence, including on old plans.
+export function practiceProgress(point: StageKeyPoint): number {
+  return Number.isFinite(point.progress) ? Math.max(0, Math.min(100, Math.round(point.progress!))) : 0
+}
+
 export function calcPlanProgress(plan: StudyPlan) {
   const totalStages = plan.stages.length
   const completedStages = plan.stages.filter(s => s.status === 'completed').length
-  let totalPoints = 0, donePoints = 0, sum = 0
-  for (const stage of plan.stages) {
-    for (const point of stage.keyPoints) {
-      const value = Number.isFinite(point.progress)
-        ? Math.max(0, Math.min(100, Math.round(point.progress!)))
-        : (stage.status === 'completed' || point.done ? 100 : 0)
-      sum += value
-      totalPoints++
-      if (value === 100) donePoints++
-    }
-  }
-  const progressPercent = Math.round(totalPoints ? sum / totalPoints : 100 * completedStages / (totalStages || 1))
+  const points = plan.stages.flatMap(stage => stage.keyPoints)
+  const totalPoints = points.length
+  const donePoints = points.filter(point => point.done).length
+  const progressPercent = totalPoints ? Math.round(points.reduce((n, point) => n + practiceProgress(point), 0) / totalPoints) : 0
   return { completedStages, totalStages, donePoints, totalPoints, progressPercent }
 }

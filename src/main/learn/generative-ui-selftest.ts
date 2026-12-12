@@ -5,12 +5,10 @@ import { app, BrowserWindow, type WebFrameMain } from 'electron'
 import { functionFixture, genUiFixtureFor } from './generative-ui-fixtures'
 import type { StudyPlan, StudyPlanDraftRequest, StudyPlanDraftResult } from '../../shared/study-plan'
 import { appendMessage, loadMessages } from './session-store'
-import { verifyReleaseCompatibility } from './release-compat-selftest'
 
 const fence = '\x60\x60\x60'
 
 export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> {
-  await verifyReleaseCompatibility()
   let canary = ''
   const badRequests: string[] = []
   let retries = 0
@@ -267,6 +265,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   async function verifyInclineRetry(): Promise<void> {
     const before = requests
     const lastReply = '[...document.querySelectorAll(".learn-msg.ai")].at(-1)'
+    await send('画一个倾角为37度、质量500g、摩擦系数为0.5的粗糙斜面受力图，g=10')
+    await wait('native slope units and forces', () => host('(() => {const e=' + lastReply +
+      ';return e?.textContent.includes("质量 0.5 kg") && e.textContent.includes("倾角 37°") && e.querySelector(".chart-box svg")?.textContent.includes("f=2")})()'))
     await send('画一张光滑斜面受力图，倾角 37°，m=1 kg，g=10')
     await wait('local smooth diagram', () => host(lastReply + '?.querySelector(".chart-box svg")?.textContent.includes("光滑斜面")'))
     await send('可以在画一个没有摩擦的吗')

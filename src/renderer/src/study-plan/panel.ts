@@ -1,11 +1,11 @@
-import { calcPlanProgress } from '../../../shared/study-plan'
+import { calcPlanProgress, practiceEvidence, practiceProgress } from '../../../shared/study-plan'
 /**
  * 教材学习方案侧栏与实时学习报告卡片。
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
  * 已完成项和练习记录分别展示，保留既有勾选与完成阶段流程。
  */
-import type { StageKeyPoint, StagePointEvaluation, StageSummary, StudyPlan, StudyStage } from '../../../shared/study-plan'
+import type { StagePointEvaluation, StageSummary, StudyPlan, StudyStage } from '../../../shared/study-plan'
 import { openStudyPlanDialog } from './dialog'
 
 const STYLE_ID = 'study-plan-panel-style'
@@ -303,12 +303,7 @@ function ensureStyle(): void {
   document.head.appendChild(el)
 }
 
-function kpProgressVal(kp: StageKeyPoint | null | undefined): number {
-  if (kp?.progress !== undefined && Number.isFinite(Number(kp.progress))) {
-    return Math.max(0, Math.min(100, Math.round(Number(kp.progress))))
-  }
-  return kp?.done ? 100 : 0
-}
+const kpProgressVal = practiceProgress
 
 let cachedPlan: StudyPlan | null = null
 let railCollapsed = false
@@ -327,7 +322,7 @@ function buildSummaryInnerHtml(
       : stage.keyPoints.length
         ? Math.round(stage.keyPoints.reduce((a, k) => a + kpProgressVal(k), 0) / stage.keyPoints.length)
         : 0
-  const isDone = summary.stageCompleted ?? stage.status === 'completed'
+  const isDone = stagePct === 100
 
   return `
     <div class="sp-sum-head">
@@ -335,8 +330,8 @@ function buildSummaryInnerHtml(
         <span class="sp-sum-badge">${
           isDone
             ? summary.isGraduation
-              ? '🎉 整份资料全部掌握'
-              : '🎉 阶段全部掌握 · 学习报告'
+              ? '本阶段练习进度已满'
+              : '本阶段练习进度已满 · 学习报告'
             : `📊 阶段实时学习报告 · 当前进度 ${stagePct}%`
         }</span>
         <h3 class="sp-sum-title">${esc(stage.title)}</h3>
@@ -352,7 +347,7 @@ function buildSummaryInnerHtml(
       <ul class="sp-sum-list">${summary.takeaways.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     </div>
     <div class="sp-sum-sec">
-      <h4>二、各知识点真实掌握情况与提升方案</h4>
+      <h4>二、各知识点练习证据与提升方案</h4>
       <div class="sp-sum-evals">
         ${summary.pointEvaluations
           .map((ev, idx) => {
@@ -361,7 +356,7 @@ function buildSummaryInnerHtml(
                 ? Math.max(0, Math.min(100, Math.round(Number(ev.progress))))
                 : Math.round((Number(ev.mastery) || 0) * 100)
             const mastered = pct >= 100
-            const statusLabel = mastered ? '100% · 已掌握' : pct === 0 ? '0% · 未学习' : `${pct}% · 待提升`
+            const statusLabel = mastered ? '100% · 练习完成' : pct === 0 ? '0% · 暂无记录' : `${pct}% · 待提升`
             const pctCls = mastered ? 'is-full' : pct > 0 ? 'is-mid' : ''
             return `
           <div class="sp-sum-eval${mastered ? ' is-mastered' : ''}">
@@ -370,10 +365,11 @@ function buildSummaryInnerHtml(
               <span class="sp-sum-eval-pct ${pctCls}">${statusLabel}</span>
             </div>
             <div class="sp-sum-eval-bar"><i style="width:${pct}%"></i></div>
+            ${ev.quizTotal !== undefined ? `<div class="sp-sum-eval-c">${esc(practiceEvidence(ev))}</div>` : ''}
             <div class="sp-sum-eval-c">${esc(ev.comment)}</div>
             ${
               mastered
-                ? `<div class="sp-sum-encourage">✨ ${esc(ev.encouragement || `太棒了！「${ev.name}」已经 100% 扎实掌握，继续保持！`)}</div>`
+                ? `<div class="sp-sum-encourage">✨ ${esc(ev.encouragement || `太棒了！「${ev.name}」的练习已完成，建议隔天复测。`)}</div>`
                 : `<div class="sp-sum-boost">
               <div class="sp-sum-boost-txt"><b>提升建议：</b>${esc(ev.improvementPlan || '建议系统梳理该知识点的核心思路与常见变形，并通过针对性练习提高准确率。')}</div>
               <button type="button" class="sp-boost-btn" data-sp-boost="${idx}">开始提升 →</button>
@@ -400,7 +396,7 @@ function buildSummaryInnerHtml(
     <div class="sp-sum-foot">
       <div class="sp-sum-next-txt"><b>${isDone && nextStage ? '下一阶段：' : '阶段说明：'}</b>${esc(
         summary.nextPreview ||
-          (isDone ? '本阶段知识点已全部掌握！' : '将本阶段全部知识点练到 100% 后自动完成本阶段。'),
+          (isDone ? '本阶段练习已完成，建议隔天复测。' : '可继续练习或手动完成阶段。'),
       )}</div>
       <div style="display:flex;gap:8px;flex:none">
         ${inModal ? '<button class="sp-icon-btn" type="button" data-copy-md>复制 Markdown</button>' : ''}
@@ -667,7 +663,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
         </div>
       </div>
       <div class="sp-prog-meta">
-        <span>总掌握进度 · 已掌握 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
+        <span>练习进度 · 已勾选 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
         <b>${prog.progressPercent}%</b>
       </div>
       <div class="sp-prog-track"><div class="sp-prog-fill" style="width:${prog.progressPercent}%"></div></div>
@@ -691,11 +687,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
               const pct = kpProgressVal(kp)
               const done = pct >= 100
               const progAttr = done ? 'done' : pct > 0 ? 'partial' : 'zero'
-              const metaText = done
-                ? `进度已满 · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}`
-                : pct === 0
-                  ? '未开始学习'
-                  : `对话 ${kp.studyTurns || 0} 轮${kp.quizTotal ? ` · 做题 ${kp.quizCorrect || 0}/${kp.quizTotal}` : ' · 尚未做题校验'}`
+              const metaText = practiceEvidence(kp)
               return `
             <div class="sp-kp" ${done ? 'data-done' : ''} data-prog="${progAttr}">
               <div class="sp-kp-top">
@@ -706,7 +698,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
                 <span class="sp-kp-pct">${pct}%</span>
               </div>
               <div class="sp-kp-bar"><i style="width:${pct}%"></i></div>
-              <div class="sp-kp-meta"><span>${metaText}</span></div>
+              <div class="sp-kp-meta"><span>${esc(metaText)}</span></div>
             </div>`
             })
             .join('')}

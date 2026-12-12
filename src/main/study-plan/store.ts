@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { calcPlanProgress } from '../../shared/study-plan'
+import { calcPlanProgress, practiceProgress } from '../../shared/study-plan'
 import type {
   MaterialChunk,
   StageKeyPoint,
@@ -91,36 +91,25 @@ export function readPlanSources(dataDir: string, planId: string): MaterialChunk[
 }
 
 /**
- * 基于真实学习对话轮次 + 做题数/正确率 + 评估掌握加分计算单个知识点进度（0-100）。
- * 未学习、未做题严格返回 0%；纯概念学习未做题封顶 45%；做题正确率低于 75% 封顶 82%。
+ * 练习进度按对话与作答计入。任务勾选、旧版加分不作为掌握证据。
  */
 export function computeKeyPointProgress(kp: {
   studyTurns?: number
   quizTotal?: number
   quizCorrect?: number
-  masteryBonus?: number
 }): number {
   const turns = Math.max(0, Math.round(Number(kp.studyTurns) || 0))
   const qTotal = Math.max(0, Math.round(Number(kp.quizTotal) || 0))
   const qCorrect = Math.max(0, Math.min(qTotal, Math.round(Number(kp.quizCorrect) || 0)))
-  const bonus = Math.max(0, Math.min(25, Math.round(Number(kp.masteryBonus) || 0)))
-  if (turns === 0 && qTotal === 0 && bonus === 0) return 0
 
-  const studyScore = turns >= 3 ? 40 : turns === 2 ? 28 : turns === 1 ? 15 : 0
-  let practiceScore = 0
-  if (qTotal > 0) {
-    const acc = qCorrect / qTotal
-    const vol = Math.min(1, qTotal / 2)
-    practiceScore = Math.round(acc * 45 * vol)
-    if (qCorrect >= 3 && acc >= 0.85) practiceScore += 15
-    else if (qCorrect >= 2 && acc >= 0.8) practiceScore += 10
-    else if (qCorrect >= 1 && acc >= 0.6) practiceScore += 4
-    practiceScore = Math.min(60, practiceScore)
-  }
-  const raw = studyScore + practiceScore + bonus
-  if (qTotal === 0 && bonus < 20) return Math.min(45, raw)
-  if (qTotal > 0 && qCorrect / qTotal < 0.75) return Math.min(82, raw)
-  return Math.max(0, Math.min(100, Math.round(raw)))
+  // Three correct answers can finish practice without padding the chat.
+  // A failed attempt is still evidence of work, but never of mastery.
+  const study = Math.min(30, turns * 10)
+  if (!qTotal) return study
+  const accuracy = qCorrect / qTotal
+  if (qCorrect >= 3 && accuracy >= 0.8) return 100
+  const practice = Math.round(10 + 60 * accuracy * Math.min(1, qTotal / 3))
+  return Math.min(90, study + practice)
 }
 
 export function calcStageProgress(stage: StudyStage | null | undefined): number {
@@ -128,7 +117,7 @@ export function calcStageProgress(stage: StudyStage | null | undefined): number 
   if (!kps.length) return 0
   let sum = 0
   for (const k of kps) {
-    sum += Math.max(0, Math.min(100, Math.round(Number(k.progress) || 0)))
+    sum += practiceProgress(k)
   }
   return Math.round(sum / kps.length)
 }
@@ -149,8 +138,10 @@ export function normalizePlan(plan: StudyPlan): StudyPlan {
           ...(Number.isFinite(kp.quizCorrect) ? { quizCorrect: Math.max(0, Math.min(kp.quizTotal ?? 0, Math.round(kp.quizCorrect!))) } : {}),
           ...(Number.isFinite(kp.masteryBonus) ? { masteryBonus: Math.max(0, Math.min(25, Math.round(kp.masteryBonus!))) } : {}),
           ...(typeof kp.lastStudiedAt === 'string' ? { lastStudiedAt: kp.lastStudiedAt } : {}),
+          ...(kp.firstCorrectAt && Number.isFinite(Date.parse(kp.firstCorrectAt)) ? { firstCorrectAt: kp.firstCorrectAt } : {}),
+          ...(kp.delayedCheck === 'passed' || kp.delayedCheck === 'missed' ? { delayedCheck: kp.delayedCheck } : {}),
           done: Boolean(kp.done),
-          mastery: Number.isFinite(kp.mastery) ? Math.max(0, Math.min(1, kp.mastery)) : kp.done ? 0.8 : 0.25,
+          mastery: Number.isFinite(kp.mastery) ? Math.max(0, Math.min(1, kp.mastery)) : 0,
         }))
       : [],
     sourceRefs: Array.isArray(st.sourceRefs) ? st.sourceRefs : [],
@@ -275,7 +266,6 @@ export function toggleStageKeyPoint(
   if (!kp) return null
   const nextDone = typeof done === 'boolean' ? done : !kp.done
   kp.done = nextDone
-  kp.mastery = nextDone ? Math.max(kp.mastery, 0.8) : Math.min(kp.mastery, 0.45)
   return savePlan(dataDir, plan, undefined, false)
 }
 
@@ -353,7 +343,7 @@ export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgress
       .map((kp) => ({ kp, score: scoreKeyPointMatch(kp.name, combinedText) }))
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
-    if (scored.length) {
+    if (scored.length && scored[0].score !== scored[1]?.score) {
       // Record a verified answer against one matching point, not every point mentioned nearby.
       targets = [scored[0].kp]
     }
@@ -362,10 +352,15 @@ export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgress
 
   for (const kp of targets) {
     if (event.kind === 'quiz') {
+      if (typeof event.correct !== 'boolean') return null
+      if (kp.firstCorrectAt && Date.parse(now) - Date.parse(kp.firstCorrectAt) >= 86400000) {
+        kp.delayedCheck = event.correct ? 'passed' : 'missed'
+      }
+      if (event.correct) kp.firstCorrectAt ??= now
+      else delete kp.firstCorrectAt
       kp.quizTotal = (kp.quizTotal ?? 0) + 1
       if (event.correct) {
         kp.quizCorrect = (kp.quizCorrect ?? 0) + 1
-        kp.masteryBonus = Math.min(25, (kp.masteryBonus ?? 0) + 6)
       }
     } else {
       const text = (event.userText ?? '').trim()
@@ -373,9 +368,10 @@ export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgress
       kp.studyTurns = (kp.studyTurns ?? 0) + 1
     }
     kp.lastStudiedAt = now
-    kp.progress = computeKeyPointProgress(kp)
+    kp.progress = Math.max(practiceProgress(kp), computeKeyPointProgress(kp))
     kp.done = kp.done || kp.progress === 100
-    kp.mastery = Math.max(kp.mastery, kp.progress / 100)
+    // One answer is weak evidence. Keep task completion and chat volume out of mastery.
+    if (event.kind === 'quiz') kp.mastery = (kp.quizCorrect ?? 0) / Math.max(3, kp.quizTotal ?? 0)
   }
   return savePlan(dataDir, plan, undefined, false)
 }
@@ -438,11 +434,11 @@ export function buildStudyPlanPromptBlock(dataDir: string, userMessage: string):
 
   const lines: string[] = [
     '===== 当前教材学习方案（必须紧扣当前阶段推进） =====',
-    `教材方案：《${plan.title}》（${plan.course || '综合学科'} · 总体进度 ${prog.completedStages}/${prog.totalStages} 阶段，${prog.progressPercent}%）`,
+    `教材方案：《${plan.title}》（${plan.course || '综合学科'} · 总体进度 ${prog.completedStages}/${prog.totalStages} 阶段，练习进度 ${prog.progressPercent}%）`,
     `当前阶段：第 ${stage.index + 1}/${plan.stages.length} 阶段 · ${stage.title}`,
     `阶段目标：${stage.goal}`,
     stage.sourceRefs.length ? `对应教材出处：${stage.sourceRefs.join(' / ')}` : '',
-    donePoints.length ? `本阶段已掌握知识点：${donePoints.join('、')}` : '',
+    donePoints.length ? `本阶段已勾选任务（掌握情况需看作答）：${donePoints.join('、')}` : '',
     pendingPoints.length ? `本阶段待攻克知识点：${pendingPoints.join('、')}` : '本阶段知识点已全部勾选，可帮学习者做综合检验或提示结算阶段总结。',
     nextStage ? `下一阶段预告：第 ${nextStage.index + 1} 阶段 · ${nextStage.title}` : '当前已是最后一个学习阶段。',
     '教学要求：优先基于下面提供的教材原文片段讲解、举例和出题；讲到关键定义或例题时可自然点出出处章节/页码；保持你的角色性格与口吻，不要生硬背诵大纲。',

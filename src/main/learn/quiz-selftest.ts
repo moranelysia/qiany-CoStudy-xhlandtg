@@ -1,3 +1,4 @@
+import { verifyReleaseCompatibility } from './release-compat-selftest'
 import { createServer } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ const fence = '\x60\x60\x60'
 const wrap = (card: object): string => fence + 'costudy-quiz\n' + JSON.stringify(card) + '\n' + fence
 
 export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
+  await verifyReleaseCompatibility()
   const quiz = {
     question: '方程 $x^2-7x+12=0$ 的两个根是什么？',
     options: ['3 和 4', '2 和 6', '−3 和 −4', '1 和 12'],

@@ -15,8 +15,12 @@ OutFile "${SETUP_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\CoStudy"
 InstallDirRegKey HKCU "${APP_KEY}" "InstallDir"
 RequestExecutionLevel user
+!ifdef LOCAL_BUILD
+SetCompressor zlib
+!else
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
+!endif
 ManifestDPIAware true
 
 VIProductVersion "${APP_VERSION}.0"

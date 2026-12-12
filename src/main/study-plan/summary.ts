@@ -49,9 +49,9 @@ function defaultImprovementForKp(kp: StageKeyPoint): {
   if (p >= 100) {
     return {
       status: 'mastered',
-      comment: `已完成系统学习与练习校验（对话 ${kp.studyTurns || 0} 轮，做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}），完全掌握。`,
+      comment: `已完成系统学习与练习校验（对话 ${kp.studyTurns || 0} 轮，做题 ${kp.quizCorrect || 0}/${kp.quizTotal || 0}）。建议隔天再独立复测。`,
       improvementPlan: '',
-      encouragement: `太棒了！「${kp.name}」已经 100% 扎实掌握，思路清晰、正确率稳健，继续保持这份节奏！`,
+      encouragement: `太棒了！「${kp.name}」的练习进度已满，建议用一道新题检验能否独立完成。`,
       boostAction: 'none',
     }
   }
@@ -107,7 +107,7 @@ function buildSummaryMarkdown(
     '## 一、当前阶段进展',
     ...summary.takeaways.map((t) => `- ${t}`),
     '',
-    '## 二、各知识点真实掌握情况与提升建议',
+    '## 二、各知识点练习情况与提升建议',
     ...summary.pointEvaluations.map((p) => {
       const pct =
         p.progress !== undefined && Number.isFinite(Number(p.progress))
@@ -155,13 +155,13 @@ function buildFallbackSummary(
           `本阶段共包含 ${stage.keyPoints.length} 个核心知识点，建议点击下方任意知识点的「开始提升」从零起步。`,
         ]
       : [
-          `「${stage.title}」当前真实进度为 ${stagePct}%（已开始 ${studiedCount}/${stage.keyPoints.length} 个知识点，完全掌握 ${masteredCount} 个）。`,
+          `「${stage.title}」当前真实进度为 ${stagePct}%（已开始 ${studiedCount}/${stage.keyPoints.length} 个知识点，练习进度满分 ${masteredCount} 个）。`,
           ...stage.keyPoints
             .filter((k) => (k.progress || 0) > 0)
             .slice(0, 3)
             .map(
               (k) =>
-                `「${k.name}」当前掌握度 ${k.progress ?? 0}%（对话 ${k.studyTurns || 0} 轮，做题 ${k.quizCorrect || 0}/${k.quizTotal || 0}）`,
+                `「${k.name}」当前练习进度 ${k.progress ?? 0}%（对话 ${k.studyTurns || 0} 轮，做题 ${k.quizCorrect || 0}/${k.quizTotal || 0}）`,
             ),
         ]
 
@@ -172,7 +172,7 @@ function buildFallbackSummary(
       pointId: k.id,
       name: k.name,
       progress: pct,
-      mastery: pct / 100,
+      mastery: k.quizTotal ? k.mastery : 0,
       status: def.status,
       studyTurns: k.studyTurns || 0,
       quizTotal: k.quizTotal || 0,
@@ -187,7 +187,7 @@ function buildFallbackSummary(
   const weaknesses = recentMistakes.slice(0, 3)
   const address = card.cosplay.address || '同学'
   const reviewAdvice = stageCompleted
-    ? '本阶段全部知识点已达 100% 掌握并同步至间隔复习队列，按复习提醒巩固即可进入下一阶段！'
+    ? '本阶段练习进度已满，建议间隔一天后独立复测。'
     : studiedCount === 0
       ? '目前还没有本阶段的学习与做题记录，建议从第一个 0% 知识点点击「开始提升」，边学边练逐步点亮进度。'
       : '优先攻克进度较低的知识点，点击对应卡片上的「开始提升」，系统会直接带你补讲核心思路或出题刷准确率。'
@@ -210,8 +210,8 @@ function buildFallbackSummary(
       stageCompleted && nextStage
         ? `${nextStage.title} —— ${nextStage.goal}`
         : stageCompleted
-          ? '整份资料的本阶段已完全掌握！'
-          : '完成本阶段全部知识点至 100% 后自动解锁下一阶段。',
+          ? '本阶段练习已完成，建议隔天再次独立作答。'
+          : '在学习方案中结束本阶段后进入下一阶段。',
     isGraduation,
   }
   return { ...base, markdown: buildSummaryMarkdown(plan, stage, base) }
@@ -257,7 +257,7 @@ export async function completeStageWithSummary(options: {
     const sys = [
       `你是伴学角色「${card.name}」（称呼对方「${card.cosplay.address || '同学'}」）。`,
       '请严格基于系统监测到的【真实学习进度与做题数据】生成一份「阶段实时学习报告」。',
-      '硬性原则（绝不能违反）：',
+      '练习进度与独立掌握程度不同，不要把手动完成或对话次数当作掌握证据。',
       '1. 严禁虚构学习进度！每个知识点的 progress 必须严格等于系统给出的真实进度，从未学习过的知识点进度就是 0%，评语必须如实说明尚未学习。',
       '2. 对于真实进度 < 100% 的知识点：必须给出具体、可执行的 improvementPlan（说明要提升到 100% 还需要掌握哪些更高级的公式/思路、多做哪类题、如何提高准确率），并指定 boostAction（"teach"=先讲思路与公式，"quiz"=直接出题练习提准确率，"both"=先补讲再出题），encouragement 留空串。',
       '3. 对于真实进度 = 100% 的知识点：不再生成提升方案（improvementPlan 必须为空串，boostAction 为 "none"），只需在 encouragement 里给出真诚的鼓励语。',
@@ -306,7 +306,7 @@ export async function completeStageWithSummary(options: {
               pointId: kp.id,
               name: kp.name,
               progress: 100,
-              mastery: 1,
+              mastery: kp.quizTotal ? kp.mastery : 0,
               status: 'mastered',
               studyTurns: kp.studyTurns || 0,
               quizTotal: kp.quizTotal || 0,
@@ -324,7 +324,7 @@ export async function completeStageWithSummary(options: {
             pointId: kp.id,
             name: kp.name,
             progress: pct,
-            mastery: pct / 100,
+            mastery: kp.quizTotal ? kp.mastery : 0,
             status: pct === 0 ? 'unstudied' : 'in_progress',
             studyTurns: kp.studyTurns || 0,
             quizTotal: kp.quizTotal || 0,
@@ -369,7 +369,7 @@ export async function completeStageWithSummary(options: {
               ? `${nextStage.title} —— ${nextStage.goal}`
               : stageCompleted
                 ? '本阶段知识点已全部达 100%！'
-                : '将本阶段全部知识点提升至 100% 后自动完成本阶段。',
+                : '完成练习后，可在学习方案中结束本阶段。',
           isGraduation,
         }
         summary = { ...base, markdown: buildSummaryMarkdown(plan, stage, base) }
@@ -393,7 +393,13 @@ export async function completeStageWithSummary(options: {
     summary = buildFallbackSummary(current, currentStage, next, card, mistakes)
   }
 
-  const updatedReport = { ...summary, stageCompleted: reportOnly ? currentStage.status === 'completed' : true }
+  // Snapshot evidence at report time. Later answers must not alter older reports.
+  const updatedReport = {
+    ...summary,
+    pointEvaluations: summary.pointEvaluations.map(ev => ({
+      ...ev, delayedCheck: currentStage.keyPoints.find(k => k.id === ev.pointId)?.delayedCheck,
+    })),
+  }
   if (reportOnly) currentStage.progressReport = updatedReport
   else currentStage.summary = updatedReport
   const now = new Date().toISOString()
@@ -402,6 +408,7 @@ export async function completeStageWithSummary(options: {
     currentStage.completedAt = currentStage.completedAt ?? now
     for (const kp of currentStage.keyPoints) {
       kp.done = true
+      if (!kp.quizTotal) continue
       try {
         upsertPoint(dataDir, { name: kp.name, subject: current.course, stage: current.stage, mastery: kp.mastery, source: current.id })
       } catch {

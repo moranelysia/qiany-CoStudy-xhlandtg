@@ -3,7 +3,8 @@ param(
     [string]$ElectronDir,
     [string]$Makensis = 'makensis.exe',
     [string]$OutputDir,
-    [string]$ReleaseTag
+    [string]$ReleaseTag,
+    [switch]$LocalBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,12 +15,16 @@ $ElectronDir = (Resolve-Path -LiteralPath $ElectronDir).Path
 $manifest = Get-Content -LiteralPath (Join-Path $repoRoot 'package.json') -Raw | ConvertFrom-Json
 $version = $manifest.version
 $previousRevision = $env:COSTUDY_BUILD_REVISION
-if ($ReleaseTag) {
-    if ($ReleaseTag -cne "v$version") { throw "Release tag must be v$version" }
+if ($ReleaseTag -and $LocalBuild) { throw 'A local build cannot be a release' }
+$verified = $LocalBuild -or $ReleaseTag
+if ($verified) {
+    if ($ReleaseTag -and $ReleaseTag -cne "v$version") { throw "Release tag must be v$version" }
     $revision = git -C $repoRoot rev-parse --verify HEAD
     if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[a-f0-9]{40}$') { throw 'Missing Git revision' }
-    $tagCommit = git -C $repoRoot rev-parse --verify "refs/tags/$ReleaseTag^{commit}"
-    if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $revision) { throw 'Release tag does not match HEAD' }
+    if ($ReleaseTag) {
+        $tagCommit = git -C $repoRoot rev-parse --verify "refs/tags/$ReleaseTag^{commit}"
+        if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $revision) { throw 'Release tag does not match HEAD' }
+    }
     $dirty = git -C $repoRoot status --porcelain
     if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Official builds require a clean checkout' }
 }
@@ -30,6 +35,7 @@ if ($runtimeVersion -ne $expectedRuntime) {
 }
 
 if (!$OutputDir) { $OutputDir = Join-Path $repoRoot 'dist/windows' }
+if ($LocalBuild) { $OutputDir = Join-Path $OutputDir 'local' }
 $versionDir = (New-Item -ItemType Directory -Path (Join-Path $OutputDir "v$version") -Force).FullName
 $installer = Join-Path $versionDir 'CoStudy-Desktop-Setup.exe'
 $tempRoot = (Resolve-Path ([IO.Path]::GetTempPath())).Path
@@ -38,17 +44,19 @@ $payload = Join-Path $tempRoot $stageName
 
 Push-Location -LiteralPath $repoRoot
 try {
-    $env:COSTUDY_BUILD_REVISION = if ($ReleaseTag) { $revision } else { $null }
-    if ($ReleaseTag) {
+    $env:COSTUDY_BUILD_REVISION = if ($verified) { $revision } else { $null }
+    if ($verified) {
         & pnpm run typecheck
         if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
     }
     & pnpm run build
     if ($LASTEXITCODE -ne 0) { throw 'CoStudy 构建失败' }
 
-    if ($ReleaseTag) {
+    if ($verified) {
         if ($env:ELECTRON_RUN_AS_NODE) { throw "Disable ELECTRON_RUN_AS_NODE before release tests" }
-        foreach ($mode in @('--quiztest','--genuitest')) {
+        $modes = @('--quiztest')
+        if ($ReleaseTag) { $modes += '--genuitest' }
+        foreach ($mode in $modes) {
             $run = Start-Process -FilePath (Join-Path $ElectronDir 'electron.exe') -ArgumentList @((('"'+$repoRoot+'"')), $mode) -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $versionDir "$mode.out") -RedirectStandardError (Join-Path $versionDir "$mode.err")
             if ($run.ExitCode -ne 0) { throw "Failed $mode (exit $($run.ExitCode))" }
         }
@@ -86,12 +94,14 @@ try {
 代码工作区：工作区（已选过的工作区或旧版已有工作区会继续使用）
 "@ | Set-Content -LiteralPath (Join-Path $payload '使用说明.txt') -Encoding utf8
 
-    if ($ReleaseTag) {
+    if ($verified) {
         $staged = Get-Content (Join-Path $appDir 'package.json') -Raw | ConvertFrom-Json
         if ($staged.version -ne $version) { throw 'Staged package version mismatch' }
         $revision | Set-Content (Join-Path $appDir 'revision.txt') -Encoding ascii
     }
-    & $Makensis /V2 /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DPAYLOAD=$payload" "/DSETUP_EXE=$installer" (Join-Path $PSScriptRoot 'CoStudy.nsi')
+    $options = @()
+    if ($LocalBuild) { $options += '/DLOCAL_BUILD' }
+    & $Makensis @options /V2 /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DPAYLOAD=$payload" "/DSETUP_EXE=$installer" (Join-Path $PSScriptRoot 'CoStudy.nsi')
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Windows 安装包编译失败' }
     $file = Get-Item -LiteralPath $installer
     if ($file.VersionInfo.FileVersion -ne $version) { throw 'Installer version mismatch' }

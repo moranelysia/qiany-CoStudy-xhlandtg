@@ -3,20 +3,38 @@ import { UI_LIMITS, type GeneratedActivity } from './generative-ui'
 const MAX_QUESTIONS = 20
 const digits = '零一二三四五六七八九'
 
-export function requestedQuizSize(text: string): number {
-  if (/(?:逐题|一次一道|一题一题|核验词库|已核验成绩)|(?:为什么|什么是|怎么)(?:出|做)?(?:小测|测验)/.test(text)) return 0
-  const topic = /小测|测验|测试题|选择题|练习题|词汇题|单词题|题目/
-  const request = /出|来|给|生成|安排|做|整套|考/
-  const quantity = /(?:^|[^\d])([0-9]{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:道|题)/.exec(text)?.[1]
-  if (quantity && request.test(text) && (topic.test(text) || /(?:出|来|给)\s*[0-9一二两三四五六七八九十]+\s*道题/.test(text))) {
-    const chinese = quantity.replace('两', '二')
-    const [tens, ones] = chinese.split('十')
-    const count = /^\d+$/.test(quantity) ? Number(quantity)
-      : ones !== undefined ? 10 * (tens ? digits.indexOf(tens) : 1) + (ones ? digits.indexOf(ones) : 0)
-        : digits.indexOf(chinese)
-    return count >= 2 && count <= MAX_QUESTIONS ? count : 0
+// Only explicit requests impose a count. Ambiguous turns stay with the tutor.
+export function quizIntent(text: string, previousExercise = false): { count: number; review: boolean } {
+  const none = { count: 0, review: false }
+  const clauses = text.normalize('NFKC').split(/[，,。！!？?；;\n]/).map(s => s.trim()).filter(Boolean)
+  const sequential = /逐题|一次一道|一题一题|一道一道/.test(text)
+  for (const clause of clauses.reverse()) {
+    if (/(?:不要|不想|不需要|不做|不用|别|不再|先不|取消|停止).{0,10}(?:出题|练习|考我|题|测验|小测|测试|考)|只想听|只讲解|只要讲解|只看解析/.test(clause))
+      return { count: 0, review: true }
+    if (sequential || /核验词库|已核验成绩/.test(clause)) continue
+    if (/做错|答错|错了|答对了|做对了|已经做|做了|讲解一下|分析这|错题解析|怎么做|为什么|什么是|怎么出|怎么考|做过|做完|帮我讲|请讲解|分析一下|讲一讲|讲讲|复盘/.test(clause) && !/再出|再来|再考/.test(clause))
+      return { count: 0, review: true }
+    const request = /出|来|给|生成|安排|我想做|我要做|^做|练习一下|考我|测测|整套|再练|练一练/.test(clause)
+    const topic = /小测|测验|测试题|题|单词|词汇|选择练习/.test(clause)
+    const similar = previousExercise && /再来|再出|类似的|同类的|变式/.test(clause)
+    if (!request || !(topic || similar)) continue
+    if (/第[零一二三四五六七八九十0-9]+(?:道|题)/.test(clause) && !/再出|再来/.test(clause)) return none
+    const quantity = /(?:^|[^\d])([0-9]{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:道|题|个|条)/.exec(clause)?.[1]
+    if (quantity && !/(?:一个|1个).{0,10}(?:小测|测验)/.test(clause)) {
+      const chinese = quantity.replace('两', '二')
+      const [tens, ones] = chinese.split('十')
+      const count = /^\d+$/.test(quantity) ? Number(quantity)
+        : ones !== undefined ? 10 * (tens ? digits.indexOf(tens) : 1) + (ones ? digits.indexOf(ones) : 0)
+          : digits.indexOf(chinese)
+      return count >= 2 && count <= MAX_QUESTIONS ? { count, review: false } : none
+    }
+    if (/小测|测验|一套.*(?:选择题|练习题|测试题)/.test(clause)) return { count: 5, review: false }
   }
-  return request.test(text) && /小测|测验|一套.*(?:选择题|练习题|测试题)/.test(text) ? 5 : 0
+  return none
+}
+
+export function requestedQuizSize(text: string): number {
+  return quizIntent(text).count
 }
 
 export function quizSetGuide(count: number): string {

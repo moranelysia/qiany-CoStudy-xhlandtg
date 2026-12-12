@@ -1,3 +1,5 @@
+import { quizIntent } from '../../shared/quiz-set'
+import { inclineDrawing, drawInclineReply } from './incline-diagram'
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -5,12 +7,42 @@ import { join } from 'node:path'
 import type { StudyPlan } from '../../shared/study-plan'
 import { normalizeCard } from '../character'
 import { completeStageWithSummary } from '../study-plan/summary'
-import { activeStudyPlanRef, calcPlanProgress, readPlanById, selectActivePlan, trackStudyPlanProgress } from '../study-plan/store'
+import { calcStageProgress, computeKeyPointProgress, toggleStageKeyPoint, activeStudyPlanRef, calcPlanProgress, readPlanById, selectActivePlan, trackStudyPlanProgress } from '../study-plan/store'
 import { collectChunks } from './retrieval'
 import { appendMessage, bindSessionCard, createSession, ensureSessionForCard, loadMessages } from './session-store'
 
 export async function verifyReleaseCompatibility(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'costudy-release-compat-'))
+  for (const [request, count] of [
+    ['来五道英语词汇题', 5], ['考我五个单词', 5], ['给我出三道配方法的题', 3],
+    ['出一个英语小测', 5], ['出十二道选择题', 12], ['出五道选择题，一题一题来', 0],
+    ['给我看看第三道题', 0], ['我已经做了五道题', 0], ['第一道题怎么做', 0], ['给我讲讲第二道题', 0], ['讲一下测验', 0],
+  ] as const) assert.equal(quizIntent(request).count, count, request)
+  for (const request of ['这次测验我做错了两道选择题，帮我讲一讲', '我不想做测验，只想听讲解']) {
+    assert.deepEqual(quizIntent(request), { count: 0, review: true })
+  }
+  assert.equal(quizIntent('再来两个类似的', true).count, 2)
+  assert.equal(quizIntent('再来两个类似的').count, 0)
+  for (const [request, theta, mass, mu] of [
+    ['画一个37°光滑斜面受力图', 37, 1, 0],
+    ['画一个倾角为37度、摩擦系数为0.5的粗糙斜面受力图', 37, 1, 0.5],
+    ['画一个倾角37°、质量500g的光滑斜面受力图', 37, 0.5, 0],
+    ['画斜面受力图，质量为250克，倾角是４５度，μ=.3', 45, 0.25, 0.3],
+    ['画斜面 θ=25° m=2 g=10 μ=0.4', 25, 2, 0.4],
+  ] as const) {
+    const result = inclineDrawing(root, request, [])
+    assert(result && 'surfaces' in result, request)
+    assert.deepEqual([result.theta, result.m, result.surfaces[0].mu], [theta, mass, mu], request)
+  }
+  for (const request of ['画倾角90度的斜面', '画斜面 μ=-0.3', '画质量0克的斜面', '画光滑斜面 μ=0.2', '画斜面并计算支持力']) {
+    const result = inclineDrawing(root, request, [])
+    assert(result && 'clarification' in result, request)
+  }
+  const drawing = inclineDrawing(root, '画倾角为37度、质量500g、摩擦系数为0.5的斜面受力图，g=10', [])
+  assert(drawing && 'surfaces' in drawing)
+  const reply = await drawInclineReply(root, drawing)
+  assert(reply.includes('质量 0.5 kg') && reply.includes('摩擦力 2 N') && reply.includes('[chart:'), reply)
+  console.log('[GENUITEST] PASS slope units, invalid parameters, quiz intent and context')
   const now = new Date().toISOString()
   const legacy: StudyPlan = {
     id: 'plan-test-v129',
@@ -46,14 +78,21 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert(initial)
   assert.deepEqual(initial.stages, legacy.stages)
   assert.deepEqual(calcPlanProgress(initial), {
-    completedStages: 1, totalStages: 2, donePoints: 2, totalPoints: 3, progressPercent: 67,
+    completedStages: 1, totalStages: 2, donePoints: 2, totalPoints: 3, progressPercent: 0,
   })
 
   const fractional = structuredClone(initial)
   fractional.stages[1].keyPoints[0].progress = 19
-  assert.equal(calcPlanProgress(fractional).progressPercent, 40)
-  assert.equal(calcPlanProgress(fractional).donePoints, 1)
+  assert.equal(calcPlanProgress(fractional).progressPercent, 6)
+  assert.equal(calcPlanProgress(fractional).donePoints, 2)
 
+  assert.equal(calcStageProgress(fractional.stages[1]), 10)
+  assert.equal(computeKeyPointProgress({studyTurns: 3, quizTotal: 1, quizCorrect: 1}), 60)
+  assert.equal(computeKeyPointProgress({quizTotal: 3, quizCorrect: 3}), 100)
+  const checked = toggleStageKeyPoint(root, legacy.id, 'stage-2', 'point-3', true)!
+  assert.equal(calcPlanProgress(checked).progressPercent, 0)
+  assert.equal(checked.stages[1].keyPoints[1].mastery, 0.25)
+  toggleStageKeyPoint(root, legacy.id, 'stage-2', 'point-3', false)
   const ref = activeStudyPlanRef(root)
   assert(ref)
   let finish!: (body: string) => void
@@ -74,11 +113,23 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.deepEqual(updated.stages[0], legacy.stages[0])
   assert.equal(updated.stages[1].keyPoints[0].quizTotal, 1)
   assert.equal(updated.stages[1].keyPoints[0].done, true)
-  assert.equal(updated.stages[1].keyPoints[0].mastery, 0.8)
+  assert.equal(updated.stages[1].keyPoints[0].mastery, 1 / 3)
   assert.equal(updated.stages[1].progressReport?.pointEvaluations[0].quizTotal, 1)
   assert.equal(updated.stages[1].summary, undefined)
   assert.equal(updated.stages[1].status, 'active')
   assert.equal(updated.activeStageIndex, 1)
+  const point = updated.stages[1].keyPoints[0]
+  assert(point.firstCorrectAt && !point.delayedCheck)
+  point.firstCorrectAt = new Date(Date.now() - 25 * 3600000).toISOString()
+  writeFileSync(join(planDir, 'plan.json'), JSON.stringify(updated))
+  const retest = trackStudyPlanProgress(root, { ...ref, kind: 'quiz', explicitPointId: point.id, correct: false })
+  assert.equal(retest?.stages[1].keyPoints[0].delayedCheck, 'missed')
+  assert.equal(retest?.stages[1].keyPoints[0].quizTotal, 2)
+  writeFileSync(join(planDir, 'plan.json'), JSON.stringify(updated))
+  const passed = trackStudyPlanProgress(root, { ...ref, kind: 'quiz', explicitPointId: point.id, correct: true })
+  assert.equal(passed?.stages[1].keyPoints[0].delayedCheck, 'passed')
+  // Restore the earlier snapshot for the independent completion test.
+  writeFileSync(join(planDir, 'plan.json'), JSON.stringify(updated))
   const completion = await completeStageWithSummary({
     dataDir: root, ...ref, card: normalizeCard({}, ''), recentMessages: [], client: null,
   })

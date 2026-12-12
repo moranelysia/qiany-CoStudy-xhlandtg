@@ -449,7 +449,7 @@ async function fill(stage, signal) {
     if (goalEl) goalEl.textContent = activePlan.title + ' · ' + curSt.title
     if (note) note.textContent = curSt.goal || '在伴学页右侧可查看全部后续阶段与阶段总结。'
     if (prog) prog.style.width = pct + '%'
-    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 已掌握 ' + donePts + '/' + totalPts + ' 知识点'
+    if (progN) progN.innerHTML = '<b>' + pct + '%</b> 练习进度 · 已勾选 ' + donePts + '/' + totalPts + ' 知识点'
   } else {
     if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
     if (note) {

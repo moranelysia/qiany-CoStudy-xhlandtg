@@ -68,7 +68,7 @@ import { judgeAnswer, type JudgeResult } from './learn/evaluate'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
-import { matchesQuizSize, quizSetGuide, requestedQuizSize } from '../shared/quiz-set'
+import { matchesQuizSize, quizSetGuide, quizIntent } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
@@ -2014,13 +2014,16 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const card = (session.cardId ? cards.read(session.cardId) : null) ?? cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
-  const expectedQuestions = payload.practice || quizFollowup ? 0 : requestedQuizSize(text)
+  const previousTutor = allMessages.slice(0, -1).findLast(item => item.role === 'assistant')
+  const intent = quizIntent(text, Boolean(previousTutor?.quiz ||
+    (previousTutor?.generated?.status === 'ready' && previousTutor.generated.module.questionCount)))
+  const expectedQuestions = payload.practice || quizFollowup ? 0 : intent.count
   const repair = payload.repair === 'browser-api' ? payload.repair : undefined
   const incline = expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
-    progress?.('drawing')
+    if (!('clarification' in incline)) progress?.('drawing')
     try {
-      const reply = await drawInclineReply(config.dataDir, incline)
+      const reply = 'clarification' in incline ? incline.clarification : await drawInclineReply(config.dataDir, incline)
       const saved = appendMessage(config.dataDir, session.id, 'assistant', reply)
       return saved.ok ? { ok: true, sessionId: session.id, reply }
         : { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
@@ -2165,7 +2168,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     MATH_GUIDE,
     QUIZ_GUIDE,
     GENERATIVE_UI_GUIDE,
-    quizSetGuide(expectedQuestions),
+    intent.review ? '【本轮只讲解】尊重学生的要求，围绕已有问题讲解，禁止创建新测验或出题。' : quizSetGuide(expectedQuestions),
     !expectedQuestions && repair ? BROWSER_REPAIR_GUIDE : '',
     !expectedQuestions && payload.interactive ? '【本轮明确要求】使用 costudy-ui 协议生成实际可操作的模块。按学习者要求选择控件与布局，优先输出完整模块，省略冗长的开场。' : '',
     '【出题参考】当前科目：' + topic.course + '。当前学习目标：' + (state.goal || topic.goal) + '。如果学习者指定其他主题，以本轮明确要求为准。',
@@ -2255,7 +2258,12 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         return failedReply(err instanceof Error ? err.message : String(err))
       }
     }
-    if (!matchesQuizSize(generated, expectedQuestions)) {
+    if (intent.review && !payload.practice && !quizFollowup) {
+      quiz = undefined
+      if (generated?.status === 'ready' && (generated.module.questionCount || generated.module.assessment)) generated = undefined
+      if (!reply.trim() && !generated) reply = '这次先不出新题。把想讲解的题目或卡住的步骤发给我吧。'
+    }
+    if (!matchesQuizSize(generated, expectedQuestions) && (generated || quiz || !reply.trim())) {
       reply = ''
       quiz = undefined
       generated = { status: 'invalid', expectedQuestions }
