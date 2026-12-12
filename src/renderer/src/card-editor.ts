@@ -6,7 +6,7 @@
  * 切换页面或窗口关闭前立即落盘。
  */
 import { readStudioRolePatch } from './studio-role'
-import { syncCardsToRail, syncDimsFromCard, syncIdentityInputs, syncPreviewReplyName } from './cards-ui'
+import { syncCardsToRail, syncPreviewReplyName } from './cards-ui'
 
 export interface CardDetailLike {
   id: string
@@ -128,13 +128,8 @@ export async function mountCardEditor(): Promise<boolean> {
 
   ensureStyle()
 
-  let activeId = ''
-  const resolveActiveId = async (): Promise<string> => {
-    const list = await cards.list()
-    activeId = (list.find((c) => c.isActive) ?? list[0])?.id ?? ''
-    return activeId
-  }
-  await resolveActiveId()
+  const list = await cards.list()
+  const activeId = (list.find((c) => c.isActive) ?? list[0])?.id ?? ''
   const card = activeId ? await cards.get(activeId) : null
   if (!host.isConnected || host.querySelector('[data-ce-root]')) return false
 
@@ -145,11 +140,6 @@ export async function mountCardEditor(): Promise<boolean> {
     <div class="panel-head">
       <span class="panel-name">角色卡</span>
       <span class="ce-actions">
-        <button class="btn sm" data-ce-act="new">新建</button>
-        <button class="btn sm" data-ce-act="dup">复制</button>
-        <button class="btn sm" data-ce-act="del">删除</button>
-        <button class="btn sm" data-ce-act="import">导入</button>
-        <button class="btn sm" data-ce-act="export">导出</button>
         <button class="btn sm primary" data-ce-act="save">保存</button>
       </span>
     </div>
@@ -446,93 +436,6 @@ export async function mountCardEditor(): Promise<boolean> {
     void (async () => {
       const ok = await saveNow({ manual: true })
       if (ok) await syncPreviewReplyName()
-    })()
-  })
-
-  const refresh = async (): Promise<void> => {
-    await syncCardsToRail()
-    await syncIdentityInputs()
-    await syncDimsFromCard()
-    await syncPreviewReplyName()
-    window.dispatchEvent(new CustomEvent('costudy:card-changed'))
-  }
-
-  section.querySelector('[data-ce-act="new"]')?.addEventListener('click', () => {
-    void (async () => {
-      if (!(await flushSelf())) return
-      const created = await cards.create('新角色')
-      if (!created || !(await cards.setActive(created.id))) {
-        setStatus('新建角色失败', true)
-        return
-      }
-      setStatus('已新建')
-      await refresh()
-    })()
-  })
-
-  section.querySelector('[data-ce-act="dup"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      if (!(await flushSelf())) return
-      if (!(await cards.duplicate(id))) {
-        setStatus('复制角色失败', true)
-        return
-      }
-      setStatus('已复制')
-      await refresh()
-    })()
-  })
-
-  section.querySelector('[data-ce-act="del"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      const ok = window.confirm('删除这张角色卡？这个操作不能撤销。')
-      if (!ok) return
-      if (!(await flushSelf())) return
-      await cards.remove(id)
-      setStatus('已删除')
-      await refresh()
-    })()
-  })
-
-  section.querySelector('[data-ce-act="export"]')?.addEventListener('click', () => {
-    void (async () => {
-      const id = await resolveActiveId()
-      if (!id) return
-      if (!(await flushSelf())) return
-      const text = await cards.exportJson(id)
-      if (!text) return
-      try {
-        await navigator.clipboard.writeText(text)
-        setStatus('已复制到剪贴板（chara_card_v2）')
-      } catch {
-        window.prompt('导出内容（手动复制）：', text)
-      }
-    })()
-  })
-
-  section.querySelector('[data-ce-act="import"]')?.addEventListener('click', () => {
-    void (async () => {
-      let text = ''
-      try {
-        text = await navigator.clipboard.readText()
-      } catch {
-        text = window.prompt('粘贴角色卡 JSON：', '') ?? ''
-      }
-      if (!text.trim()) {
-        setStatus('剪贴板里没有内容')
-        return
-      }
-      if (!(await flushSelf())) return
-      const result = await cards.importJson(text)
-      if (result.ok) {
-        setStatus('已导入')
-        await refresh()
-      } else {
-        setStatus('导入失败：' + (result.error ?? '未知原因'), true)
-      }
     })()
   })
 

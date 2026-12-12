@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>统一桌面版与安装包版本。保留原有学习进度、知识点进度条、角色会话与学习报告，兼容旧版勾选记录。</p></details>` : ''}
+          <p>角色工坊统一从顶部新建角色。角色卡仅保留保存，删除请使用角色标签旁的 × 并再次确认。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

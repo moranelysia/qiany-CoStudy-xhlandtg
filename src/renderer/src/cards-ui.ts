@@ -93,7 +93,7 @@ function renderRail(rail: HTMLElement, list: CardSummary[]): void {
   if (list.length === 0) {
     // 卡被删光时给一句实话，而不是退回原型那批假角色（夹具会让人以为真有卡）
     rail.innerHTML =
-      '<p class="small muted" style="margin:6px;line-height:1.6">还没有角色<br />点上面「＋新建」造一个</p>'
+      '<p class="small muted" style="margin:6px;line-height:1.6">还没有角色<br />点击「＋ 新建角色」开始</p>'
     return
   }
   rail.innerHTML = list

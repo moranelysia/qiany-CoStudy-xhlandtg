@@ -797,12 +797,6 @@ body:has(#stage .v-studio.studio-editor) {
   align-items: center;
   gap: 10px;
 }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="new"] { order: 1; }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="dup"] { order: 2; }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="import"] { order: 3; }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="export"] { order: 4; }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="del"] { order: 5; }
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions [data-ce-act="save"] { order: 6; }
 :is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm {
   height: 32px;
   padding: 0 10px;
@@ -816,13 +810,6 @@ body:has(#stage .v-studio.studio-editor) {
 :is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm:hover {
   background: #f1f4f8;
   color: #0f172a;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm[data-ce-act="del"] {
-  color: #64748b;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm[data-ce-act="del"]:hover {
-  background: #fef2f2;
-  color: #dc2626;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .ce-actions .btn.sm.primary {
   height: 34px;

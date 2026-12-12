@@ -820,7 +820,6 @@ function renderEditor(root) {
     });
   }
   root.querySelector('[data-ai]')?.addEventListener('click', () => window.__toast?.('AI 写卡：给三个关键词就能生成整张卡'));
-  root.querySelector('[data-new]')?.addEventListener('click', () => window.__toast?.('新建角色卡'));
   root.querySelector('[data-discard]')?.addEventListener('click', () => window.__toast?.('已放弃本次修改'));
   root.querySelector('[data-golearn]').addEventListener('click', () => {
     state.view = 'learn';

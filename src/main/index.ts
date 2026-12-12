@@ -2487,7 +2487,7 @@ if (isCardViewTest) {
     })
   })
 } else if (isChatWorkTest) {
-  // 验证 footer 收敛：可见按钮只剩 保存/去学习/API/新建角色
+  // 验证底部操作与顶部唯一的新建入口
   app.whenReady().then(() => {
     const win = createWindow()
     win.webContents.once("did-finish-load", () => {
@@ -2503,7 +2503,7 @@ if (isCardViewTest) {
           return {
             visible: visible.map((b) => b.textContent.trim()),
             hiddenCount: all.length - visible.length,
-            hasEntry: !!f.querySelector(".mh-entry"),
+            hasEntry: document.querySelectorAll(".v-studio .mh-entry-top").length === 1,
           }
         })()`)
         console.log("[MODE] " + JSON.stringify(r, null, 1))

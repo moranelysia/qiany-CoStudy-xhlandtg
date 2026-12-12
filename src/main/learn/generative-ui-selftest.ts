@@ -660,10 +660,16 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await host('window.__costudySetActive(0)')
     await wait('original studio layout and role hydration', () => host(`Boolean(
       document.querySelector('.v-studio [data-templates]') &&
-      document.querySelector('.v-studio [data-ce-act="import"]') &&
-      document.querySelector('.v-studio [data-ce-act="export"]') &&
+      document.querySelectorAll('.v-studio [data-ce-act]').length === 1 &&
+      document.querySelector('.v-studio [data-ce-act="save"]') &&
+      document.querySelector('.v-studio [data-card-del]') &&
+      document.querySelector('.v-studio .rail .mh-entry-top')?.getBoundingClientRect().width > 0 &&
+      [...document.querySelectorAll('.v-studio button')].filter(b => b.textContent.includes('新建角色')).length === 1 &&
       document.querySelector('.v-studio [data-in="name"]')?.value === '回归测试甲'
     )`))
+    await host('document.querySelector(".v-studio .mh-entry-top").click()')
+    await wait('role creation choices', () => host('document.querySelectorAll(".mh-mask .mh-card").length === 2'))
+    await host('document.querySelector(".mh-mask [data-mh-close]").click()')
     await host(`(() => {
       const name = document.querySelector('.v-studio [data-in="name"]')
       name.value = '回归测试甲自动保存'

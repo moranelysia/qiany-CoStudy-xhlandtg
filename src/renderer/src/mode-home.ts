@@ -11,7 +11,7 @@ import { openM3Chat } from './m3-ui'
 const STYLE_ID = 'mode-home-style'
 
 const CSS = `
-/* footer 只留：保存 / 去学习 / API Key / ＋新建角色 */
+/* 新建角色只在顶部角色栏显示。 */
 .v-studio .footer-bar .pf-entry,
 .v-studio .footer-bar .pol-entry,
 .v-studio .footer-bar [data-ai] { display: none !important; }
@@ -296,15 +296,6 @@ export function installModeHomeEntry(): void {
       topBtn.addEventListener('click', openModeHome)
       rail.appendChild(topBtn)
     }
-    const footer = document.querySelector<HTMLElement>('.v-studio .footer-bar')
-    if (!footer || footer.querySelector('.mh-entry')) return
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'mh-entry'
-    btn.textContent = '＋ 新建角色'
-    btn.title = '选择造角色方式：调参数 / 让 AI 写'
-    btn.addEventListener('click', openModeHome)
-    footer.prepend(btn)
   }
   window.setTimeout(() => {
     paint()
