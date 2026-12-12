@@ -43,7 +43,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const set = (title: string) => fence + 'costudy-quiz-set\n' + JSON.stringify({ title, questions:
         Array.from({length:5}, (_,i) => ({question: title + '第' + i + '题', options:['正确词义','错词一','错词二','错词三'],
           correctIndex:0, explanation:'正确答案是A。'})) }) + '\n' + fence
-      const output = fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
+      const output = guide.includes('【错题变式】') ? wrap(followUp) : fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
         : text === '再出五到吧' ? set('续题组')
         : text === '考我五个单词' ? set('第一组')
         : text === '再来五个吧' ? '五个词。\n【交互演示】第二组｜词汇。共 5 题，全部作答后查看自测结果和解析。'
@@ -75,7 +75,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
   process.env.COSTUDY_LLM_API_KEY = 'local-test-placeholder'
   try {
     const result = await win.webContents.executeJavaScript('(async () => {' + ANSWER_FLOW + '})()')
-    if (requests.length !== 7 || requests.filter((request) => request.followup).length !== 2 ||
+    if (requests.length !== 8 || requests.filter((request) => request.followup).length !== 2 ||
       !requests.every((request) => request.guide)) {
       throw new Error('首次提交应各接续一次，重试和恢复历史不得重复讲解，测试请求：' + JSON.stringify(requests))
     }
@@ -118,7 +118,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     }
     await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()')
     await widget('document.body.innerText.includes("自测得分 5 / 5")')
+    const beforeSet = await host('window.costudy.learnOverview().then(o=>o.practice.total)')
     await send('再出五到吧')
+    const afterSet = await host('window.costudy.learnOverview().then(o=>o.practice.total)')
+    if (afterSet < 7 || afterSet !== beforeSet) throw Error('Set missing or duplicated')
     if (!continuationSeen || (await latest()).generated?.module?.questionCount !== 5 || Number(repairs) !== 1)
       throw Error('Missing submission context or typo continuation')
     await send('再出五道选择题')
@@ -201,6 +204,28 @@ check(history.filter(item => item.quizAnswer?.quizId === firstId).length === 1, 
 await wait(() => q('.learn-thread').textContent.includes('接着讲解刚才的作答。'));
 check((await api.sessionMessages(session.id)).filter(item => item.role === 'user').length === 2, 'Automatic explanation added a duplicate user turn');
 
+const overview = await api.learnOverview();
+check(overview.practice.total === 1 && overview.practice.rows.length === 1 && overview.profile.counts.openMistakes === 1, 'Duplicate or missing mistake');
+q('[data-acc-trigger]').click();
+(await wait(() => q('[data-acc-act=profile]'))).click();
+(await wait(() => q('[data-ov-tab=mistakes]'))).click();
+const attempt = async (version, answer) => {
+  const form = await wait(() => q('.ov-practice form[data-version="' + version + '"]'));
+  form.closest('details').open = true;
+  byText(form, answer).click();
+  form.querySelector('button').click();
+  await wait(() => !form.isConnected);
+};
+await attempt(1,'3 和 4');
+check(!q('.ov-practice').textContent.includes('回代'), 'Explanation shown during retest');
+await attempt(2,'2 和 6');
+await attempt(3,'3 和 4');
+q('[data-variant]').click();
+await attempt(-4,'4 和 5');
+const reviewed = await api.learnOverview();
+check(reviewed.practice.rows[0].stage === 'passed' && reviewed.practice.rows[0].history.length === 5 &&
+  reviewed.practice.rows[0].history.at(-1).variant.includes('x^2-9x') && reviewed.practice.firstCorrect === 0 && reviewed.profile.counts.openMistakes === 0, 'Review loop failed');
+q('[data-ov-close]').click();
 await switchTo(3);
 await switchTo(2);
 const restored = await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));

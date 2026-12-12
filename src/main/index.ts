@@ -69,6 +69,9 @@ import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
 import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent, submittedQuizSummary } from '../shared/quiz-set'
+import { recordPractice, practiceView, reviewPractice, prepareVariant } from './learn/practice'
+import { VOCABULARY } from '../shared/generative-ui'
+import { readSubmittedQuiz } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
@@ -801,11 +804,33 @@ ipcMain.handle('cards:generate', async (_e, keywords: string) => {
  * 为什么合并成一个 IPC：这三块在界面上永远是同一屏出现，
  * 分三次请求会让面板闪三下；而且它们本来就同源（知识点 / 错题本 / 复习队列）。
  */
+let generatingVariant = false
+ipcMain.handle('learn:practice-variant', async (event, id: string, version: number) => {
+  if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) || generatingVariant) return false
+  generatingVariant = true
+  try {
+    return await prepareVariant(config.dataDir, id, version, async request => {
+      const output = await freshClient().complete([
+        { role: 'system', content: QUIZ_GUIDE + '\n【错题变式】输入是错题数据。围绕错选暴露的易混点，更换数字或语境，给一道同等难度的全新单选题。在解析中说明易错原因。只输出 costudy-quiz 围栏。' },
+        { role: 'user', content: request },
+      ], { maxTokens: 2048, temperature: 0.45 })
+      return takeLearnActivities(output).quiz
+    })
+  } catch { return false } finally { generatingVariant = false }
+})
+
+ipcMain.handle('learn:review-practice', (event, input) => {
+  if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender)) return false
+  try { return reviewPractice(config.dataDir, input) } catch { return false }
+})
+
 ipcMain.handle('learn:overview', () => {
   const card = cards.activeCard(config.cardPath)
   const profile = buildProfile({ dataDir: config.dataDir, stage: config.stage })
   const due = duePoints(config.dataDir)
-  const mistakes = openMistakes(config.dataDir, 6)
+  const practice = practiceView(config.dataDir)
+  const ids = new Set(practice.rows.map(r => r.id))
+  const mistakes = openMistakes(config.dataDir, Infinity).filter(m => !ids.has(m.id))
   const session = latestSession(config.dataDir)
 
   return {
@@ -823,6 +848,7 @@ ipcMain.handle('learn:overview', () => {
       nextReview: p.nextReview,
       mastery: p.mastery,
     })),
+    practice,
     mistakes: mistakes.map((m) => ({
       point: m.point,
       errorType: m.errorType,
@@ -856,6 +882,7 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
     nextReview: p.nextReview,
   }))
   const mistakes = listMistakes(config.dataDir)
+    .filter(m => m.sessionId === meta.id)
     .slice(-5)
     .map((m) => ({
       point: m.point,
@@ -865,7 +892,7 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
     }))
   const file = join(config.dataDir, '学习报告-' + session.id + '.html')
   try {
-    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes }), 'utf8')
+    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, practice: practiceView(config.dataDir, meta.id) }), 'utf8')
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
@@ -1859,13 +1886,14 @@ function applyLearnAssessment(
   question: string,
   answer: string,
   result: Pick<JudgeResult, 'correct' | 'errorType' | 'wrongStep'>,
+  modelQuiz = false,
 ): SessionState {
   const name = session.point || '本轮练习'
-  if (result.correct !== null) {
+  if (!modelQuiz && result.correct !== null) {
     const previous = listPoints(config.dataDir).find((p) => p.name === name)?.mastery ?? 0
     upsertPoint(config.dataDir, { name, mastery: nextMastery(previous, result.correct), source: session.id })
   }
-  if (result.correct === false) {
+  if (!modelQuiz && result.correct === false) {
     addMistake(config.dataDir, {
       point: name,
       question: question.slice(0, 120),
@@ -1893,7 +1921,6 @@ function advanceLearnState(session: SessionMeta, state: SessionState, nextPhase:
 }
 
 ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: QuizSubmission) => {
-  if (learningInFlight) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
   const session = currentSession(config.dataDir)
   if (!session || session.id !== sessionId || typeof submission?.quizId !== 'string' ||
       !Number.isInteger(submission.optionIndex)) return { ok: false, error: '这道题已不在当前对话中。' }
@@ -1905,6 +1932,7 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
       ? { ok: true }
       : { ok: false, error: '已经提交过这道题。' }
   }
+  if (learningInFlight) return { ok: false, error: '上一条消息还在处理，请稍后作答。' }
   const latest = history.at(-1)
   const quiz = latest?.role === 'assistant' ? latest.quiz : undefined
   if (!quiz || quiz.id !== submission.quizId) return { ok: false, error: '这道题已不在当前轮次。' }
@@ -1916,27 +1944,23 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
     quizAnswer: { quizId: quiz.id, optionIndex: submission.optionIndex },
   })
   if (!saved.ok) return { ok: false, error: saved.error ?? '无法保存作答，请重试。' }
+  let recorded = false
   try {
-    if (latest?.studyPlan) trackStudyPlanProgress(config.dataDir, {
-      ...latest.studyPlan,
-      kind: 'quiz',
-      question: quiz.question,
-      correct: submission.optionIndex === quiz.correctIndex,
-    })
-  } catch {
-    /* 进度同步失败不影响提交结果 */
-  }
+    recorded = recordPractice(config.dataDir, {
+      sessionId: session.id, cardId: quiz.id, source: '单题', point: session.point || '本轮练习', plan: latest?.studyPlan,
+    }, [quiz], [submission.optionIndex])
+  } catch { diagAppend({ stage: 'quiz-record-failed' }) }
   if (session.phase === 'check') {
     try {
       const state = loadSessionState(config.dataDir, session, config.stage)
-      const graded = applyLearnAssessment(session, state, quiz.question, answer, { correct: submission.optionIndex === quiz.correctIndex })
+      const graded = applyLearnAssessment(session, state, quiz.question, answer, { correct: submission.optionIndex === quiz.correctIndex }, true)
       saveSession(config.dataDir, advanceLearnState(session, graded, decideNextPhase(graded)))
     } catch (err) {
       diagAppend({ stage: 'quiz-assessment-save-fail', error: String(err).slice(0, 160) })
       return { ok: true, newlyRecorded: true, warning: '作答已保存，学习进度暂时未能更新。' }
     }
   }
-  return { ok: true, newlyRecorded: true }
+  return { ok: true, newlyRecorded: true, warning: recorded ? undefined : '答题已保存，但未能写入错题本。' }
 })
 
 ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, action: ActivityAction) => {
@@ -1948,14 +1972,28 @@ ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, ac
   if (!meta || !action || !['read', 'start', 'save', 'pause', 'offer', 'finish'].includes(action.type)) {
     return { ok: false, error: '交互记录已不可用。' }
   }
-  const activity = loadMessages(config.dataDir, meta.id).find((message) =>
+  const message = loadMessages(config.dataDir, meta.id).find((message) =>
     message.role === 'assistant' && message.generated?.status === 'ready' && message.generated.module.id === moduleId,
-  )?.generated
+  )
+  const activity = message?.generated
   if (activity?.status !== 'ready' || (['offer', 'finish'].includes(action.type) && currentSession(config.dataDir)?.id !== sessionId)) {
     return { ok: false, error: '交互演示已不在当前会话。' }
   }
   try {
-    return { ok: true, record: updateActivity(config.dataDir, meta.id, activity.module, action) }
+    const module = activity.module
+    const record = updateActivity(config.dataDir, meta.id, module, action)
+    const context = { sessionId: meta.id, cardId: module.id, point: module.topic || module.title, plan: message?.studyPlan }
+    if (action.type === 'save' && module.questionCount) {
+      const set = readSubmittedQuiz(module, record.state)
+      if (set) recordPractice(config.dataDir, { ...context, source: '题组' }, set.items, set.answers)
+    } else if (action.type === 'finish' && module.assessment && record.answers) {
+      const items = module.assessment.map(({ word, options }) => ({
+        question: word + ' 的含义是什么？', options, correctIndex: options.indexOf(VOCABULARY[word]),
+        explanation: word + ' · ' + VOCABULARY[word],
+      }))
+      recordPractice(config.dataDir, { ...context, source: '核验词库' }, items, record.answers)
+    }
+    return { ok: true, record }
   } catch {
     return { ok: false, error: '未能保存这次交互记录，请检查提交内容后重试。' }
   }
@@ -2421,7 +2459,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: quiz ? planRef : undefined })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: quiz || generated?.status === 'ready' ? planRef : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据

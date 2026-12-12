@@ -128,7 +128,8 @@ export function parseQuizSet(wire: string): GeneratedActivity {
             (state.answers[i] === j ? ' checked' : '') + (state.submitted ? ' disabled' : '') + '>' + escape(label) + '</label>').join('') + '</div>' +
           (state.submitted ? '<p>' + (state.answers[i] === item.correctIndex ? '回答正确' : '参考答案 ' + escape(item.options[item.correctIndex])) +
             '。' + escape(item.explanation) + '</p>' : '') + '</fieldset>').join('');
-        ui.render('<p role="status">' + (state.submitted ? '自测得分 ' + score : '已作答 ' + progress) + ' / ' + questions.length + '</p>' + items +
+        ui.render('<p role="status">' + (state.submitted ? '自测得分 ' + score : '已作答 ' + progress) + ' / ' + questions.length + '</p>' +
+          (state.submitted && score < questions.length ? '<p>首答错题可在「学习者画像 → 错题本」中订正、复测。</p>' : '') + items +
           (state.submitted ? '<button data-action="reset">再做一遍</button>' : '<button class="study-primary" data-action="submit"' +
             (progress < questions.length ? ' disabled' : '') + '>提交答案</button>'));
       }
@@ -164,23 +165,30 @@ export function matchesQuizSize(activity: GeneratedActivity | undefined, expecte
 }
 
 // Read only the data prefix of a saved native set. Never run the module or trust a reported score.
-export function submittedQuizSummary(module: GeneratedUi, state: string): string {
+export function readSubmittedQuiz(module: GeneratedUi, state: string): { items: QuizItem[]; answers: number[]; wrong: number[] } | undefined {
   const prefix = 'const questions = '
   try {
     const n = module.questionCount
-    if (!n || n < 2 || n > MAX_QUESTIONS || !module.js.startsWith(prefix) || state.length > UI_LIMITS.state) return ''
+    if (!n || n < 2 || n > MAX_QUESTIONS || !module.js.startsWith(prefix) || state.length > UI_LIMITS.state) return undefined
     const { answers, submitted } = JSON.parse(state)
     const items = JSON.parse(module.js.split(';\n', 1)[0].slice(prefix.length))
-    if (submitted !== true || !Array.isArray(answers) || answers.length !== n || !Array.isArray(items) || items.length !== n) return ''
+    if (submitted !== true || !Array.isArray(answers) || answers.length !== n || !Array.isArray(items) || items.length !== n) return undefined
     const wrong: number[] = []
     for (const [i, item] of items.entries()) {
       if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 6 ||
-          ![answers[i], item.correctIndex].every(k => Number.isInteger(k) && k >= 0 && k < item.options.length)) return ''
+          ![answers[i], item.correctIndex].every(k => Number.isInteger(k) && k >= 0 && k < item.options.length)) return undefined
       if (answers[i] !== item.correctIndex) wrong.push(i + 1)
     }
-    return '最近一组已提交，按本组参考答案自测 ' + (n - wrong.length) + '/' + n +
-      (wrong.length ? '，错题序号为 ' + wrong.join('、') : '') + '。不要再询问是否提交。'
+    return { items, answers, wrong }
   } catch {
-    return ''
+    return undefined
   }
+}
+
+export function submittedQuizSummary(module: GeneratedUi, state: string): string {
+  const result = readSubmittedQuiz(module, state)
+  if (!result) return ''
+  const { wrong, items: { length: n } } = result
+  return '最近一组已提交，按本组参考答案自测 ' + (n - wrong.length) + '/' + n +
+    (wrong.length ? '，错题序号为 ' + wrong.join('、') : '') + '。不要再询问是否提交。'
 }

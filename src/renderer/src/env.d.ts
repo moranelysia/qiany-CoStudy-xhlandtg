@@ -326,7 +326,9 @@ declare global {
   memoryLibrarySearch?: (q: string, k?: number) => Promise<Array<{ id: string; text: string; tags: string[]; evidence: string; hits: number; score: number; matched: string[] }>>
   memoryLibraryArchive?: (id: string) => Promise<boolean>
   memoryLibraryDelete?: (id: string) => Promise<boolean>
-  learnOverview: () => Promise<{
+      practiceVariant: (id: string, version: number) => Promise<boolean>
+      reviewPractice: (answer: import('../../shared/practice').PracticeAnswer) => Promise<boolean>
+      learnOverview: () => Promise<{
         card: { name: string; emoji: string; address: string }
         stage: string
         profile: {
@@ -336,6 +338,7 @@ declare global {
           counts: { points: number; dueToday: number; mistakes: number; openMistakes: number }
         }
         due: Array<{ name: string; subject: string; nextReview: string; mastery: number }>
+        practice: import('../../shared/practice').PracticeView
         mistakes: Array<{ point: string; errorType: string; wrongStep: string; recurrences: number }>
         session: { phase: string; goal: string; taught: number; total: number } | null
       }>

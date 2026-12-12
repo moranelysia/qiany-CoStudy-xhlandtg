@@ -16,6 +16,8 @@ interface OverviewDue {
   mastery: number
 }
 
+import { renderInlineMarkdown } from './math-ui'
+
 interface OverviewMistake {
   point: string
   errorType: string
@@ -33,6 +35,7 @@ export interface Overview {
     counts: { points: number; dueToday: number; mistakes: number; openMistakes: number }
   }
   due: OverviewDue[]
+  practice?: import('../../shared/practice').PracticeView
   mistakes: OverviewMistake[]
   session: { phase: string; goal: string; taught: number; total: number } | null
 }
@@ -60,6 +63,28 @@ function clampPct(value: number): number {
 
 function pct(value: number): string {
   return clampPct(value) + '%'
+}
+
+function practiceList({ rows, firstCorrect, total, verified }: import('../../shared/practice').PracticeView): string {
+  const passed = rows.filter(r => r.stage === 'passed').length
+  const waiting = rows.filter(r => r.stage === 'retest').length
+  return `<li class="ov-summary">按参考答案首答正确 ${firstCorrect} / ${total} · 待订正 ${rows.length - passed - waiting} · 待复测 ${waiting} · 已通过 ${passed}<br>本地核验 ${verified} 题 · 模型参考 ${total - verified} 题</li>` +
+    rows.map(r => {
+      const test = r.stage === 'retest'
+      const done = r.stage === 'passed'
+      const label = done ? '复测通过' : test ? '已订正 · 去复测' : '待订正'
+      const history = r.history.map(a => `<div>${esc(new Date(a.at).toLocaleDateString())} · ${a.kind} · ${a.variant ? renderInlineMarkdown(a.variant) + " · " : ""}${renderInlineMarkdown(a.answer)}（${a.correct ? '正确' : '错误'}）${a.explanation ? ' · ' + renderInlineMarkdown(a.explanation) : ''}</div>`).join('')
+      return `<li class="ov-practice"><details data-practice="${esc(r.id)}">
+        <summary><span class="ov-tag">${label}</span> ${renderInlineMarkdown(r.variant || r.question)}</summary>
+        <div class="ov-row-sub">${r.variant ? "同类新题 · 模型参考" : r.source === "核验词库" ? "本地核验" : esc(r.source) + " · 模型参考"} · ${esc(r.point)}</div>
+        ${test ? (r.variant ? '<p>请独立完成这道同类新题。</p>' : '<p>可直接复测原题，也可以换一道同类题。</p><button type="button" data-variant>换一道同类题</button>') : `<div class="ov-history">${history}</div><p>参考答案 · ${renderInlineMarkdown(r.reference)}<br>${renderInlineMarkdown(r.explanation)}</p>`}
+        ${done ? '' : `<form data-version="${r.version}">
+          ${r.options.map((o,i) => `<label><input type="radio" name="choice" value="${i}" required> ${renderInlineMarkdown(o)}</label>`).join('')}
+          <button type="submit">${test ? '提交复测' : '提交订正'}</button>
+        </form>`}
+        <div role="status" tabindex="-1"></div>
+      </details></li>`
+    }).join('')
 }
 
 function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string {
@@ -104,11 +129,9 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
       .join('')
   }
 
-  if (!data.mistakes.length) {
-    return '<li class="ov-empty">没有未纠正的错题</li>'
-  }
-  return data.mistakes
-    .slice(0, 8)
+  const practice = data.practice?.total ? practiceList(data.practice) : ''
+  if (!data.mistakes.length) return practice || '<li class="ov-empty">没有未纠正的错题</li>'
+  return practice + data.mistakes
     .map((m) => {
       const sub = [m.wrongStep, m.recurrences > 0 ? `复发 ${m.recurrences} 次` : ''].filter(Boolean).join(' · ')
       return `<li class="ov-row">
@@ -141,7 +164,7 @@ function render(data: Overview): string {
   const openMistakes = data.profile.counts?.openMistakes ?? data.profile.counts?.mistakes ?? 0
   const weakCount = data.profile.weakPoints?.length ?? 0
   const dueCount = data.due?.length ?? 0
-  const mistakeCount = data.mistakes?.length ?? 0
+  const mistakeCount = data.mistakes.length + (data.practice?.rows.length ?? 0)
 
   const phaseText = data.session ? PHASE_CN[data.session.phase] || data.session.phase : ''
   const sessionText = data.session
@@ -177,8 +200,8 @@ function render(data: Overview): string {
       </div>
       <div class="ov-stat">
         <div class="ov-stat-k">错题本</div>
-        <div class="ov-stat-v">${openMistakes}</div>
-        <div class="ov-stat-note">${openMistakes === 0 ? '全部已掌握' : `还有 ${openMistakes} 道待纠正`}</div>
+        <div class="ov-stat-v" data-open-count>${openMistakes}</div>
+        <div class="ov-stat-note" data-open-note>${openMistakes === 0 ? '暂无待处理错题' : `还有 ${openMistakes} 道待处理`}</div>
       </div>
     </div>
 
@@ -288,6 +311,16 @@ const STYLE = `
   box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
 }
 
+.ov-summary { color: #365146; font-size: 13px; padding: 10px 0; }
+.ov-practice { border-top: 1px solid #e8e5df; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.ov-practice .katex-display { overflow-x: auto; overflow-y: hidden; }
+.ov-practice summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+.ov-practice .ov-history { margin-top: 10px; color: #625e57; }
+.ov-practice label { display: block; padding: 9px 12px; margin: 6px 0; border: 1px solid #e8e5df; border-radius: 12px; cursor: pointer; }
+.ov-practice label:has(:checked) { border-color: #365146; background: #f2f7f4; }
+.ov-practice input { accent-color: #365146; }
+.ov-practice button { color: white; background: #365146; border-radius: 18px; padding: 8px 18px; margin: 6px 0; cursor: pointer; }
+.ov-practice [role=status]:not(:empty) { color: #365146; padding: 8px 0; }
 .ov-list {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column;
@@ -405,6 +438,64 @@ export async function openOverview(): Promise<void> {
   document.addEventListener('keydown', onKey)
 
   const listEl = box.querySelector<HTMLUListElement>('[data-ov-list]')
+  listEl?.addEventListener('click', async event => {
+    const button = event.target
+    if (!(button instanceof HTMLButtonElement) || !button.hasAttribute('data-variant') || button.disabled) return
+    const details = button.closest('details')
+    const id = details?.dataset.practice
+    const form = details?.querySelector('form')
+    if (!id || !form || !details) return
+    button.disabled = true
+    button.textContent = '正在准备新题…'
+    form.hidden = true
+    try {
+      if (!await api.practiceVariant(id, Number(form.dataset.version))) throw Error()
+      Object.assign(data, await api.learnOverview())
+      if (!details.isConnected) return
+      listEl.innerHTML = renderTabBody(data, 'mistakes')
+      const next = Array.from(listEl.querySelectorAll('details')).find(d => d.dataset.practice === id)
+      if (next) {
+        next.open = true
+        next.querySelector('input')?.focus()
+      }
+    } catch {
+      button.disabled = false
+      button.textContent = '重试同类题'
+      form.hidden = false
+      details.querySelector('[role=status]')!.textContent = '暂未生成同类题，仍可复测原题。'
+    }
+  })
+  listEl?.addEventListener('submit', async event => {
+    event.preventDefault()
+    const form = event.target
+    if (!(form instanceof HTMLFormElement)) return
+    const id = form.closest('details')?.dataset.practice
+    const choice = new FormData(form).get('choice')
+    const button = form.querySelector('button')
+    if (!id || choice === null || !button || button.disabled) return
+    button.disabled = true
+    try {
+      const saved = await api.reviewPractice({ id, version: Number(form.dataset.version), option: Number(choice) })
+      Object.assign(data, await api.learnOverview())
+      if (!form.isConnected) return
+      listEl.innerHTML = renderTabBody(data, 'mistakes')
+      const count = data.profile.counts.openMistakes
+      box.querySelector('[data-open-count]')!.textContent = String(count)
+      box.querySelector('[data-open-note]')!.textContent = count ? '还有 ' + count + ' 道待处理' : '暂无待处理错题'
+      const row = data.practice.rows.find(r => r.id === id)
+      const details = Array.from(listEl.querySelectorAll('details')).find(d => d.dataset.practice === id)
+      if (row && details) {
+        details.open = true
+        const status = details.querySelector<HTMLElement>('[role=status]')!
+        status.textContent = !saved ? '未重复提交，已刷新记录。' : row.stage === 'passed' ? '复测通过，已保留首答记录。'
+          : row.stage === 'retest' ? '订正正确。可以稍后回来复测。' : '还没答对，请看解析后再试。'
+        status.focus()
+      }
+    } catch {
+      button.disabled = false
+      window.__toast?.('未能确认结果，请重新打开错题本查看。')
+    }
+  })
   const tabs = Array.from(box.querySelectorAll<HTMLButtonElement>('[data-ov-tab]'))
   tabs.forEach((btn) => {
     btn.addEventListener('click', () => {

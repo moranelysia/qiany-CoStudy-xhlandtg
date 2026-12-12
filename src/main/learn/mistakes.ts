@@ -17,6 +17,7 @@
  *   条目量级几百，单文件够用；用户可以直接打开看、直接编辑、直接备份。
  *   一个知识点下的历史错误聚在一起，也更好读。
  */
+import { practiceMistakes } from './practice'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -136,7 +137,7 @@ export function addMistake(dataDir: string, input: NewMistake): MistakeRecord {
 }
 
 export function listMistakes(dataDir: string): MistakeRecord[] {
-  return readStore(dataDir).records
+  return [...readStore(dataDir).records, ...practiceMistakes(dataDir)].sort((a,b) => a.createdAt.localeCompare(b.createdAt))
 }
 
 /** 标记已纠正（复发计数保留 —— 那个数字本身就是画像的一部分） */

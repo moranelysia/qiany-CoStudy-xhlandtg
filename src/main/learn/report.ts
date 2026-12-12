@@ -18,6 +18,7 @@ export interface ReportInput {
   due?: Array<{ name: string; mastery: number; nextReview: string }>
   /** 错题（取最近的几条） */
   mistakes?: Array<{ point: string; errorType: string; wrongStep?: string; recurrences?: number }>
+  practice?: import('../../shared/practice').PracticeView
   generatedAt?: string
 }
 
@@ -262,6 +263,10 @@ export function buildSessionReportHtml(input: ReportInput): string {
   </section>
 
   <section>
+    ${input.practice?.total ? '<h2>本节测验</h2><p>按参考答案首答正确 ' + input.practice.firstCorrect + ' / ' + input.practice.total +
+      ' · 待订正 ' + input.practice.rows.filter(r => r.stage === 'correcting').length +
+      ' · 待复测 ' + input.practice.rows.filter(r => r.stage === 'retest').length +
+      ' · 复测通过 ' + input.practice.rows.filter(r => r.stage === 'passed').length + ' · 本地核验 ' + input.practice.verified + ' 题，其余为模型参考答案</p>' : ''}
     <h2>错题</h2>
     ${mistakeList(input.mistakes)}
   </section>

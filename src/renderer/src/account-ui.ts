@@ -147,7 +147,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-ico acc-ico-blue"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13c1-2.1 2.7-3 5-3s4 .9 5 3"/></svg></span>
           <span class="acc-item-body">
             <span class="acc-item-title">学习者画像</span>
-            <span class="acc-item-desc">查看学习进度、薄弱点与档案</span>
+            <span class="acc-item-desc">查看学习进度、薄弱点与错题本</span>
           </span>
           <span class="acc-item-arr">→</span>
         </button>
@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>连续出题时，角色可以看到上一组的提交情况和自测结果。修复口语续题时卡片缺失的问题。</p></details>` : ''}
+          <p>单题和题组统一记录首答。在学习者画像的错题本里订正、复测，保留每次作答。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

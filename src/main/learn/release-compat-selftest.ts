@@ -1,3 +1,7 @@
+import { listPoints } from './points'
+import { buildSessionReportHtml } from './report'
+import { createSession as newLesson } from './session'
+import { practiceView, recordPractice, reviewPractice } from './practice'
 import { quizIntent } from '../../shared/quiz-set'
 import { inclineDrawing, drawInclineReply } from './incline-diagram'
 import { strict as assert } from 'node:assert'
@@ -142,6 +146,33 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(completion.completedStage?.keyPoints[0].quizTotal, 1)
   assert.equal(completion.completedStage?.progressReport?.pointEvaluations[0].quizTotal, 1)
 
+  const previousPoints = listPoints(root)
+  const ctx = { sessionId: 'local', cardId: 'one', source: '题组' as const, point: '词汇' }
+  const q = { question: 'eager', options: ['安静', '渴望'], correctIndex: 1, explanation: '渴望' }
+  assert.equal(recordPractice(root, ctx, [q,q], [1,9]), false)
+  assert.equal(practiceView(root).total, 0)
+  assert(recordPractice(root, ctx, [q,q], [1,0]))
+  assert(!recordPractice(root, ctx, [q,q], [1,1]))
+  const row = practiceView(root).rows[0]
+  assert(!reviewPractice(root, { id: row.id, version: 1, option: -1 }))
+  assert(reviewPractice(root, { id: row.id, version: 1, option: 1 }))
+  assert(!reviewPractice(root, { id: row.id, version: 1, option: 1 }))
+  assert.equal(practiceView(root).rows[0].stage, 'retest')
+  assert(reviewPractice(root, { id: row.id, version: 2, option: 0 }))
+  assert.equal(practiceView(root).rows[0].stage, 'passed')
+  assert.equal(practiceView(root).firstCorrect, 1)
+  assert.equal(practiceView(root, 'other').total, 0)
+  assert.deepEqual(listPoints(root), previousPoints)
+  const vocab = { ...ctx, source: '核验词库' as const, cardId: 'two' }
+  const verified = { ...q, options: ['安静的', '渴望的'] }
+  assert(!recordPractice(root, vocab, [{ ...verified, correctIndex: 0 }], [0]))
+  assert(recordPractice(root, vocab, [verified], [1]))
+  assert(!recordPractice(root, vocab, [verified], [0]))
+  assert.equal(listPoints(root).find(p => p.name === 'eager')?.mastery, 0.35)
+  const htmlReport = buildSessionReportHtml({ session: newLesson('初中'), practice: practiceView(root, 'local') })
+  assert(htmlReport.includes('首答正确 2 / 3') && htmlReport.includes('复测通过 1') && htmlReport.includes('本地核验 1 题'))
+  console.log('[QUIZTEST] PASS verified mastery and session report')
+  console.log('[QUIZTEST] PASS first attempts, replay and session isolation')
   const unbound = createSession(root)
   assert(appendMessage(root, unbound.id, 'user', '这是一段未标记角色的旧会话。').ok)
   assert(appendMessage(root, unbound.id, 'assistant', '这是旧版答复。').ok)
