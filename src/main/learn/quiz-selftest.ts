@@ -23,6 +23,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
   const moves: string[] = []
+  const styles: string[] = []
   let continuationSeen = false, repairs = 0, statusSeen = false
   const requests: Array<{ text: string; guide: boolean; followup: boolean }> = []
   const server = createServer((req, res) => {
@@ -36,6 +37,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const followup = messages[0].content.includes('【测验讲解】')
       requests.push({ text, followup, guide: messages[0].content.includes('costudy-quiz') })
       const guide = messages[0].content
+      if (followup) styles.push(guide)
       if (followup) moves.push(/【本轮教学决策】([^。]+)/.exec(guide)?.[1] ?? 'none')
       const fixing = guide.includes('【测验补全】')
       if (fixing) repairs++
@@ -141,9 +143,15 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
     if (moves[0] !== '分步提示') throw Error('Missing first hint ' + moves)
     const visual = await host(`(async () => {
-      const api = window.costudy, sessionId = (await api.sessionEnsure()).id
+      const api = window.costudy
+      const id = (await api.cards.create('教学策略测试', {exercise:'中'}))?.id
+      const sessionId = (await api.sessionEnsure()).id
+      if (!id) throw Error('Missing test role')
       let visual = false
       for (let i=0; i<3; i++) {
+        const patch = i === 0 ? { explain: 10, errorMode: '引导自检', exercise:'少', dims:{abstract:10} }
+          : { explain: 90, errorMode: '让他先试完', exercise:'多', dims:{abstract:90,patience:90} }
+        if (!(await api.cards.save(id, patch)).ok) throw Error('Role save failed')
         const { quiz } = await api.learnReply({ sessionId, text:'分解训练' + i })
         const saved = await api.learnQuizAnswer(sessionId, {quizId:quiz.id, optionIndex:(quiz.correctIndex+1)%4})
         if (!saved.newlyRecorded) return false
@@ -153,6 +161,13 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       return visual
     })()`)
     if (!visual || moves.slice(-3).join('/') !== '分步提示/换种方式看/补前置知识') throw Error('Unexpected teaching sequence: '+moves)
+    const [hint, demo, basics] = styles.slice(-3)
+    if (!hint.includes('本次带练方式：先让学生用代入') || !hint.includes('平时不主动加题') ||
+        !hint.includes('先问一个关键问题') || !demo.includes('先完整示范') || !demo.includes('先听完思路') ||
+        !demo.includes('每个要点后邀请') || demo.includes('平时不主动加题') ||
+        !demo.includes('本次带练方式：让学生预测变量关系') || !basics.includes('本次带练方式：先讲原理，再用例子验证，每次拆一小步'))
+      throw Error('Role-specific tutoring instructions missing or stale')
+    console.log('[QUIZTEST] PASS role changes, practice frequency, correction and role-specific adaptive methods')
     console.log('[QUIZTEST] PASS adaptive hint, interactive visualization, prerequisites and next action')
     console.log('[QUIZTEST] PASS consecutive sets, balanced keys, 5/5, one repair, failure feedback and recovery')
     const screenshotDir = process.env.COSTUDY_UI_SHOT_DIR
@@ -160,6 +175,28 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const image = await win.webContents.capturePage()
       writeFileSync(join(screenshotDir, 'quiz-review.png'), image.toPNG())
     }
+    const workshop = await host(`(async () => {
+      document.querySelector('.proto-picker-item')?.click()
+      const wait = () => new Promise(r => setTimeout(r, 50))
+      const read = s => document.querySelector('#stage .v-studio ' + s)
+      const note = () => read('[data-teaching-style]')
+      for (let i=0; i<60 && !note()?.textContent.includes('先完整示范'); i++) await wait()
+      if (!note()?.offsetWidth || !note().textContent.includes('先完整示范')) return note()?.textContent || 'missing'
+      read('[data-errormode] [data-value="引导自检"]').click()
+      read('[data-exercise] [data-value="少"]').click()
+      const slider = read('[data-dim="explain"] [data-slider]')
+      slider.value='15'
+      slider.dispatchEvent(new Event('input',{bubbles:true}))
+      for (let i=0; i<60; i++) {
+        await wait()
+        const card = await window.costudy.cards.get((await window.costudy.sessionEnsure()).cardId)
+        if (card?.explain===15 && card.exercise==='少' && card.errorMode==='引导自检' &&
+            note().textContent.includes('先问一个关键问题') && note().textContent.includes('自行检查')) return 'ok'
+      }
+      return note().textContent
+    })()`)
+    if (workshop !== 'ok') throw Error('Workshop strategy sync: ' + workshop)
+    console.log('[QUIZTEST] PASS live workshop preview and persisted teaching preferences')
     console.log('[QUIZTEST] ' + JSON.stringify(result))
   } finally {
     server.close()

@@ -11,6 +11,7 @@ import { LEGACY_NAMES, ensureDirs, loadConfig } from './config'
 import type { CostudyConfig } from './config'
 import { CardStore } from './cards'
 import { AGE_RATINGS, DIM_KEYS, type AgeRating, type CharacterCard } from './character'
+import { teachingStyle } from '../shared/teaching-style'
 import { buildSystemPrompt } from './prompt'
 import {
   runCardSelfTest,
@@ -2188,7 +2189,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     selectDecision(decisions, text, group, lastTutor?.adaptivePoint)
   const explicitQuiz = Boolean(expectedQuestions || payload.practice || /再来一[道题]|换一道同类题|再练一次|出一道|考我/.test(text))
   const guide = decision && !repair && !payload.interactive && !standaloneDiagram
-    ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup) : ''
+    ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, teachingStyle(card.cosplay, card.dims)) : ''
   const availableTools = standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const system = [
     buildSystemPrompt({

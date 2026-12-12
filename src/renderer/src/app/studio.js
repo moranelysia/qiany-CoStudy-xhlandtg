@@ -8,6 +8,7 @@
    ========================================================== */
 import { esc, sliderRow, toggleRow, segmented, avatar, bindSlider, syncSlider } from './ui.js';
 import { DIMS, TEACHING, TEMPLATES, PRESETS, PREVIEW_PROMPTS, REPLIES, LESSON, STAGE_OPTIONS, EXERCISE_OPTIONS, ERROR_OPTIONS } from './data.js';
+import { teachingStyle } from '../../../shared/teaching-style';
 import { readStudioRolePatch } from '../studio-role';
 import { openSettings } from '../settings-ui';
 
@@ -485,6 +486,7 @@ function renderEditor(root) {
           </div>
           <!-- 三个教法开关已移到「插件」页（教法插件），这里不再重复 -->
         </div>
+        ${web ? '' : '<div class="small muted" data-teaching-style style="margin-top:12px;line-height:1.65"></div>'}
       </section>
     </main>
 
@@ -530,6 +532,12 @@ function renderEditor(root) {
   let previewFrame = 0;
   let previewRevision = 0;
   const refreshCompiled = () => {
+    const note = studio.querySelector('[data-teaching-style]');
+    if (note) {
+      const p = readStudioRolePatch(studio);
+      const summary = teachingStyle({ ...p, explain: p.dims.explain }, p.dims).summary;
+      if (note.textContent !== summary) note.textContent = summary;
+    }
     const api = window.costudy;
     const prompt = api?.rolePromptPreview
       ? api.rolePromptPreview(readStudioRolePatch(studio))

@@ -19,6 +19,7 @@
  * 去角色化：这里没有硬编码角色名，全部来自角色卡；
  * 人称统一中性 —— 对学习者用「你」，不出现「他/她」。
  */
+import { teachingStyle } from '../../shared/teaching-style'
 import type { CharacterCard } from '../character'
 
 
@@ -69,7 +70,7 @@ export function buildDimHints(dims: Record<string, number>): string {
     if (value >= 70) lines.push(`· ${hint.high}`)
     else if (value <= 30) lines.push(`· ${hint.low}`)
   }
-  return lines.length ? ['【你的说话方式（由性格维度决定）】', ...lines, ''].join('\\n') : ''
+  return lines.length ? ['【你的说话方式（由性格维度决定）】', ...lines, ''].join('\n') : ''
 }
 
 /** 第一层：你是谁。真正决定"像不像那个角色"的一层。 */
@@ -97,6 +98,7 @@ export function buildIdentity(card: CharacterCard): string {
   // 性格维度：决定"怎么讲"，比"是谁"更影响实际体验
   const dims = buildDimHints(card.dims)
   if (dims) lines.push(dims)
+  lines.push(teachingStyle(card.cosplay, card.dims).guide, '')
 
   // 称呼：角色卡里定的，默认「同学」
   lines.push(
