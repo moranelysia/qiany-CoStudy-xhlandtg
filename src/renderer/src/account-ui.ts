@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>画像默认只看当前会话和学习阶段，可切换全部学科。首答、订正、复测分别记录，未测评不再显示默认分数。</p></details>` : ''}
+          <p>伴学会根据作答给出分步提示、换一种演示方式或补讲基础。提交题组后可按建议继续，也可以在学习者画像查看下一步。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

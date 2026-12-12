@@ -15,7 +15,7 @@ import { PHASES, PHASE_LABEL, type Phase, type SessionState } from './session'
 export interface ReportInput {
   session: SessionState
   /** 今天/该复习的点 */
-  due?: Array<{ name: string; mastery: number; nextReview: string }>
+  due?: Array<{ name: string; subject?: string; mastery: number; nextReview: string }>
   /** 错题（取最近的几条） */
   mistakes?: Array<{ point: string; errorType: string; wrongStep?: string; recurrences?: number }>
   evidence?: import('../../shared/practice').TopicEvidence[]
@@ -97,7 +97,7 @@ function dueList(due: ReportInput['due']): string {
   return `<ul class="plain">${due
     .map(
       (d) =>
-        `<li><span class="li-name">${esc(d.name)}</span><span class="muted">核验首答正确率 ${pct(
+        `<li><span class="li-name">${esc(d.name)}</span><span class="muted">${esc(d.subject || '核验首答')}正确率 ${pct(
           d.mastery,
         )} · 建议 ${esc(d.nextReview)} 复习</span></li>`,
     )

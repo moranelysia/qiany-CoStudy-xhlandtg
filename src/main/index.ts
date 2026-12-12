@@ -69,7 +69,8 @@ import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
 import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent, submittedQuizSummary } from '../shared/quiz-set'
-import { recordPractice, practiceView, reviewPractice, prepareVariant } from './learn/practice'
+import { forGroup, selectDecision, teachingGuide, type Decision } from './learn/adaptive'
+import { groupId, inScope, recordPractice, practiceView, reviewPractice, prepareVariant } from './learn/practice'
 import { VOCABULARY } from '../shared/generative-ui'
 import { readSubmittedQuiz } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
@@ -1950,6 +1951,13 @@ ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, ac
       }))
       recordPractice(config.dataDir, { ...context, source: '核验词库' }, items, record.answers)
     }
+    if ((module.questionCount || module.assessment) &&
+        (action.type === 'read' || action.type === 'finish' || (action.type === 'save' && module.questionCount && readSubmittedQuiz(module, record.state))) &&
+        inScope(message?.studyPlan, activeStudyPlanRef(config.dataDir) ?? null)) {
+      const choices: Decision[] = []
+      lessonEvidence(config.dataDir, meta.id, message?.studyPlan ?? null, choices)
+      return { ok: true, record, move: forGroup(choices, groupId(meta.id, module.id))?.move }
+    }
     return { ok: true, record }
   } catch {
     return { ok: false, error: '未能保存这次交互记录，请检查提交内容后重试。' }
@@ -2172,7 +2180,16 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     .filter((name) => name !== 'get_current_time' || clockRequested)
   const previous = allMessages.slice(0, -1).filter((message) => message.role === 'user').slice(-3).map((message) => message.text)
   const standaloneDiagram = !clockRequested && useStandaloneDiagram(text, previous, enabledTools)
-  const availableTools = standaloneDiagram || quizFollowup ? [] : enabledTools
+  const decisions: Decision[] = []
+  const lesson = lessonEvidence(config.dataDir, session.id, planRef ?? null, decisions)
+  const lastCard = lastTutor?.quiz?.id ?? (lastTutor?.generated?.status === 'ready' ? lastTutor.generated.module.id : '')
+  const group = groupId(session.id, quizFollowup || lastCard)
+  const decision = quizFollowup ? forGroup(decisions, group) :
+    selectDecision(decisions, text, group, lastTutor?.adaptivePoint)
+  const explicitQuiz = Boolean(expectedQuestions || payload.practice || /再来一[道题]|换一道同类题|再练一次|出一道|考我/.test(text))
+  const guide = decision && !repair && !payload.interactive && !standaloneDiagram
+    ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup) : ''
+  const availableTools = standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const system = [
     buildSystemPrompt({
       card,
@@ -2181,7 +2198,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       dataDir: config.dataDir,
       declared: formatDeclaredForPrompt(readDeclaredProfile(config.dataDir)),
       // 程序统计的画像：探测/拆解两步据此决定"从哪开始讲"
-      lessonSummary: lessonEvidence(config.dataDir, session.id, planRef ?? null).evidence
+      lessonSummary: lesson.evidence
         .filter(p => p.pending || p.passed || p.corrected).slice(-6)
         .map(p => p.name + '：待订正 ' + p.pending + '，已订正 ' + p.corrected + '，复测通过 ' + p.passed).join('\n'),
       session: state as never,
@@ -2225,6 +2242,10 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     // 图片：视觉模型会真的看到图，不需要这段；纯文本模型必须知道自己看不到
     !vision && imgMetas.length ? imagePromptNote(imgMetas) : '',
     webBlock,
+    guide,
+    !guide && !expectedQuestions && !quizFollowup && !intent.review && !decision && !payload.interactive && !repair &&
+      /教我|想学|从零|零基础|怎么学/.test(text)
+      ? '【先看起点】先用一个简单例子开讲，再检查一个关键前置概念；若学生已说明基础，直接按其程度讲解。' : '',
   ].filter(Boolean).join('\n')
 
   // 先把这一轮要注入的记忆记一次访问（必须在拼提示词之前，保证是同一批）
@@ -2290,6 +2311,14 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         return failedReply(err instanceof Error ? err.message : String(err))
       }
     }
+    // A submitted single question gets exactly one explanation. Do not start an unrequested quiz loop.
+    if (quizFollowup) {
+      quiz = undefined
+      if (generated?.status === 'ready' && (generated.module.assessment || generated.module.questionCount)) generated = undefined
+      if (!reply.trim() && !generated) reply = lastTutor?.quiz?.explanation || '作答已记录。'
+    } else if (quiz && decision && guide && !quiz.point) {
+      quiz.point = decision.move.point
+    }
     if (intent.review && !recover && !payload.practice && !quizFollowup) {
       quiz = undefined
       if (generated?.status === 'ready' && (generated.module.questionCount || generated.module.assessment)) generated = undefined
@@ -2297,7 +2326,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     }
     // A text-only announcement is not a quiz. Repair once without another chat turn,
     // tool calls or partial output. Keep only a validated set from this attempt.
-    const count = expectedQuestions || (!intent.review && !generated && !quiz ? missingQuizSize(reply) : 0)
+    const count = expectedQuestions || (!quizFollowup && !intent.review && !generated && !quiz ? missingQuizSize(reply) : 0)
     if (count && !matchesQuizSize(generated, count)) {
       quiz = undefined
       generated = { status: 'invalid', expectedQuestions: count }
@@ -2419,7 +2448,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据

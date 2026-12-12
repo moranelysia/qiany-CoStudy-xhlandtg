@@ -188,7 +188,7 @@ const api = {
   }> => ipcRenderer.invoke('learn:reply', payload),
   learnQuizAnswer: (sessionId: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string; newlyRecorded?: boolean }> =>
     ipcRenderer.invoke('learn:quiz-answer', sessionId, answer),
-  learnActivity: (sessionId: string, moduleId: string, action: ActivityAction): Promise<{ ok: boolean; record?: ActivityRecord; error?: string }> =>
+  learnActivity: (sessionId: string, moduleId: string, action: ActivityAction): Promise<{ ok: boolean; record?: ActivityRecord; move?: import('../shared/practice').TeachingMove; error?: string }> =>
     ipcRenderer.invoke('learn:activity', sessionId, moduleId, action),
 
   /** 抓网页正文（M3 的资料补充） */

@@ -22,6 +22,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     options: ['4 和 5', '2 和 10', '−4 和 −5', '1 和 20'],
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
+  const moves: string[] = []
   let continuationSeen = false, repairs = 0, statusSeen = false
   const requests: Array<{ text: string; guide: boolean; followup: boolean }> = []
   const server = createServer((req, res) => {
@@ -35,6 +36,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const followup = messages[0].content.includes('【测验讲解】')
       requests.push({ text, followup, guide: messages[0].content.includes('costudy-quiz') })
       const guide = messages[0].content
+      if (followup) moves.push(/【本轮教学决策】([^。]+)/.exec(guide)?.[1] ?? 'none')
       const fixing = guide.includes('【测验补全】')
       if (fixing) repairs++
       if (text === '再出五到吧') continuationSeen = guide.includes('最近一组已提交') &&
@@ -43,7 +45,12 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const set = (title: string) => fence + 'costudy-quiz-set\n' + JSON.stringify({ title, questions:
         Array.from({length:5}, (_,i) => ({question: title + '第' + i + '题', options:['正确词义','错词一','错词二','错词三'],
           correctIndex:0, explanation:'正确答案是A。'})) }) + '\n' + fence
-      const output = guide.includes('【错题变式】') ? wrap(followUp) : fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
+      const output = text.startsWith('分解训练') ? wrap({ ...quiz, point: '分解专题', question: text + quiz.question }) :
+        followup && guide.includes('【本轮教学决策】换种方式看') ? fence + 'costudy-ui\n' + JSON.stringify({
+          version: 1, title: '观察因式', topic: '分解专题', instruction: '点开观察乘积', css: '',
+          html: '<button data-action="open">展开</button>', js: 'ui.on(()=>ui.render("<p>(x-3)(x-4)</p>"))',
+        }) + '\n' + fence :
+        guide.includes('【错题变式】') ? wrap(followUp) : fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
         : text === '再出五到吧' ? set('续题组')
         : text === '考我五个单词' ? set('第一组')
         : text === '再来五个吧' ? '五个词。\n【交互演示】第二组｜词汇。共 5 题，全部作答后查看自测结果和解析。'
@@ -118,6 +125,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     }
     await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()')
     await widget('document.body.innerText.includes("自测得分 5 / 5")')
+    for (let i=0; i<60 && !await host('!!document.querySelector(".generated-next button")'); i++)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    if (!await host('document.querySelector(".generated-next button")?.textContent.includes("变式提升")'))
+      throw Error('Missing targeted next action')
     const beforeSet = await host('window.costudy.learnOverview().then(o=>o.practice.total)')
     await send('再出五到吧')
     const afterSet = await host('window.costudy.learnOverview().then(o=>o.practice.total)')
@@ -128,6 +139,21 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     if ((await latest()).generated?.status !== 'invalid' || Number(repairs) !== 2) throw Error('Missing repair limit')
     await send('为什么没有')
     if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
+    if (moves[0] !== '分步提示') throw Error('Missing first hint ' + moves)
+    const visual = await host(`(async () => {
+      const api = window.costudy, sessionId = (await api.sessionEnsure()).id
+      let visual = false
+      for (let i=0; i<3; i++) {
+        const { quiz } = await api.learnReply({ sessionId, text:'分解训练' + i })
+        const saved = await api.learnQuizAnswer(sessionId, {quizId:quiz.id, optionIndex:(quiz.correctIndex+1)%4})
+        if (!saved.newlyRecorded) return false
+        const result = await api.learnReply({sessionId,text:'请讲解刚提交的答案。',quizFollowupId:quiz.id})
+        if (i===1) visual = result.generated?.status === 'ready' && result.generated.module.title === '观察因式'
+      }
+      return visual
+    })()`)
+    if (!visual || moves.slice(-3).join('/') !== '分步提示/换种方式看/补前置知识') throw Error('Unexpected teaching sequence: '+moves)
+    console.log('[QUIZTEST] PASS adaptive hint, interactive visualization, prerequisites and next action')
     console.log('[QUIZTEST] PASS consecutive sets, balanced keys, 5/5, one repair, failure feedback and recovery')
     const screenshotDir = process.env.COSTUDY_UI_SHOT_DIR
     if (screenshotDir) {

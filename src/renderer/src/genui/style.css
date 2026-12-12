@@ -39,6 +39,12 @@
   max-height: clamp(210px, 55dvh, 460px);
   margin-inline: auto;
 }
+.learn-generated .generated-next:not(:empty) {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px; padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--study-line);
+  font-size: 14px; line-height: 1.6;
+}
+.learn-generated .generated-next .btn { color: var(--study-accent); border: 1px solid var(--study-line); border-radius: 99px; }
 .learn-generated h2 { color: inherit; background: none; -webkit-text-fill-color: currentColor; font-size: clamp(18px, 2.6vw, 24px); margin: 0; }
 .learn-generated p { margin: 7px 0 12px; line-height: 1.55; }
 .learn-generated .generated-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }

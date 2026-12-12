@@ -53,6 +53,7 @@ export interface Message {
   quiz?: LearnQuiz
   quizAnswer?: QuizSubmission
   studyPlan?: StudyPlanRef
+  adaptivePoint?: string
   observed?: { seen: string[]; taught: string[] }
   generated?: GeneratedActivity
 }
@@ -219,7 +220,7 @@ export function appendMessage(
   role: Message['role'],
   text: string,
   tools?: string[],
-  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'studyPlan' | 'observed'>,
+  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'studyPlan' | 'observed' | 'adaptivePoint'>,
 ): { ok: boolean; meta?: SessionMeta; error?: string } {
   const trimmed = text.trim()
   if (!trimmed && !interactive?.quiz && !interactive?.generated) return { ok: false, error: '空消息' }

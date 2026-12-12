@@ -546,7 +546,9 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
       if (generated.origin !== sessionId || !wrap.isConnected) return
       const forceInteractive = !redraw || !isDesktop() || generated.activity.status === 'ready'
       if (generated.request) void send(generated.request, undefined, forceInteractive, repair)
-    }, generated.autoOpen))
+    }, generated.autoOpen, request => {
+      if (generated.origin === sessionId && wrap.isConnected) void send(request)
+    }))
   }
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
   const copyable = role === 'assistant' ? cleanText : ''

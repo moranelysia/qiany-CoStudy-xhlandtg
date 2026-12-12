@@ -132,7 +132,7 @@ declare global {
         searchError?: string
       }>
       learnQuizAnswer?: (sessionId: string, answer: QuizSubmission) => Promise<{ ok: boolean; error?: string; warning?: string; newlyRecorded?: boolean }>
-      learnActivity?: (sessionId: string, moduleId: string, action: ActivityAction) => Promise<{ ok: boolean; record?: ActivityRecord; error?: string }>
+      learnActivity?: (sessionId: string, moduleId: string, action: ActivityAction) => Promise<{ ok: boolean; record?: ActivityRecord; move?: import('../../shared/practice').TeachingMove; error?: string }>
       registerGeneratedUi?: (adapter: {
         guide: string
         repairGuide: string

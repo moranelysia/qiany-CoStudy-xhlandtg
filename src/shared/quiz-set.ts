@@ -53,13 +53,14 @@ export function requestedQuizSize(text: string): number {
 export function quizSetGuide(count: number): string {
   return count ? '【本轮测验】一次提供完整的 ' + count +
     ' 道题。必用一个 costudy-quiz-set 围栏，questions 数组必须恰好有 ' + count +
-    ' 项。结构为 {"title":"标题","questions":[{"question":"题干","options":["选项内容","选项内容"],"correctIndex":0,"explanation":"解析"}]}。correctIndex 按实际答案从 0 开始，选项会被打乱，解析请引用内容，不写字母或序号。禁止以文字摘要代替题组。本轮不要用 costudy-quiz 或 costudy-ui，也不要在正文声称已经出完。' : ''
+    ' 项。结构为 {"title":"标题","questions":[{"point":"具体知识点，同类题沿用相同名称","question":"题干","options":["选项内容","选项内容"],"correctIndex":0,"explanation":"解析"}]}。correctIndex 按实际答案从 0 开始，选项会被打乱，解析请引用内容，不写字母或序号。禁止以文字摘要代替题组。本轮不要用 costudy-quiz 或 costudy-ui，也不要在正文声称已经出完。' : ''
 }
 
 const text = (value: unknown, length: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= length
 
 interface QuizItem {
+  point?: string
   question: string
   options: string[]
   correctIndex: number
@@ -112,7 +113,7 @@ export function parseQuizSet(wire: string): GeneratedActivity {
       const options = item.options.map((option: string) => option.trim())
       const question = item.question.trim()
       if (new Set(options.map((value: string) => value.replace(/\s+/g, '').toLowerCase())).size !== options.length || questions.some((known) => known.question === question)) return { status: 'invalid' }
-      questions.push({ question, options, correctIndex: item.correctIndex, explanation: item.explanation.trim() })
+      questions.push({ point: text(item.point, 48) ? item.point.trim() : undefined, question, options, correctIndex: item.correctIndex, explanation: item.explanation.trim() })
     }
     arrangeChoices(questions)
     const js = 'const questions = ' + JSON.stringify(questions) + ';\n' + String.raw`

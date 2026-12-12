@@ -17,6 +17,7 @@ export function renderGeneratedActivity(
   session: string,
   regenerate: (repair?: UiRepair) => void,
   autoOpen = false,
+  continueLesson?: (text: string) => void,
 ): HTMLElement {
   const card = document.createElement('section')
   card.className = 'learn-generated'
@@ -57,6 +58,10 @@ export function renderGeneratedActivity(
   output.setAttribute('aria-live', 'polite')
   actions.append(launch, restart, close, finish, retry)
   card.append(title, instruction, preview, status, actions, review, output)
+  const next = document.createElement('div')
+  next.className = 'generated-next'
+  next.setAttribute('aria-live', 'polite')
+  card.append(next)
   const api = window.costudy?.learnActivity
   let record: ActivityRecord | undefined
   let worker: Worker | undefined
@@ -86,6 +91,15 @@ export function renderGeneratedActivity(
         if (card.isConnected) status.textContent = result?.error ?? '暂时无法保存交互记录。'
         return undefined
       }
+      const move = result.move
+      if (move && continueLesson) {
+        const why = document.createElement('span')
+        why.textContent = move.reason
+        const go = button(move.label)
+        go.title = move.request
+        go.addEventListener('click', () => continueLesson(move.request))
+        next.replaceChildren(why, go)
+      } else if (action.type === 'start' && action.restart) next.replaceChildren()
       record = result.record
       paintRecord()
       return record

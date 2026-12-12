@@ -10,7 +10,7 @@ import { getActivePlan, trackStudyPlanProgress } from '../study-plan/store'
 import type { MistakeRecord } from './mistakes'
 
 type Item = Omit<LearnQuiz, 'id'>
-interface Entry extends Omit<PracticeRow, 'options' | 'history' | 'version' | 'variant' | 'reference'> {
+export interface Entry extends Omit<PracticeRow, 'options' | 'history' | 'version' | 'variant' | 'reference'> {
   sessionId: string
   plan?: StudyPlanRef
   options: string[]
@@ -32,13 +32,17 @@ function save(dir: string, entries: Entry[]): void {
   renameSync(file(dir) + '.tmp', file(dir))
 }
 
+export function groupId(sessionId: string, cardId: string): string {
+  return createHash('sha256').update(JSON.stringify([sessionId, cardId])).digest('hex')
+}
+
 // Record one immutable first attempt per session, card and question. Resets are visual practice.
 export function recordPractice(dir: string, context: {
   sessionId: string; cardId: string; source: Entry['source']; point: string; plan?: StudyPlanRef
 }, items: Item[], answers: number[]): boolean {
   if (!items.length || items.length > 20 || answers.length !== items.length) return false
   const entries = read(dir)
-  const group = createHash('sha256').update(JSON.stringify([context.sessionId, context.cardId])).digest('hex')
+  const group = groupId(context.sessionId, context.cardId)
   if (entries.some(e => e.id === group + '-0')) return false
   const plan = context.plan && getActivePlan(dir)
   const stage = plan && plan.id === context.plan?.planId ? plan.stages.find(s => s.id === context.plan?.stageId) : undefined
@@ -54,7 +58,7 @@ export function recordPractice(dir: string, context: {
     }
     const points = stage?.keyPoints.filter(p => p.name && q.question.includes(p.name)) ?? []
     const point = points.length === 1 ? points[0].name :
-      context.source === '核验词库' ? q.question.split(' ')[0] : context.point
+      context.source === '核验词库' ? q.question.split(' ')[0] : q.point || context.point
     entries.push({
       id: group + '-' + i, sessionId: context.sessionId, point, plan: context.plan,
       source: context.source, question: q.question, options: q.options, correctIndex: q.correctIndex,

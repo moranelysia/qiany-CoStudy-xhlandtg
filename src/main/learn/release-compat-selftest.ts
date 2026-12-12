@@ -1,5 +1,6 @@
 import { dailyCounts } from './daily-stats'
 import { writeAgentState } from './profile-auto'
+import { selectDecision, type Decision } from './adaptive'
 import { lessonEvidence } from './evidence'
 import { listPoints } from './points'
 import { buildSessionReportHtml } from './report'
@@ -181,6 +182,7 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   const unassessed = lessonEvidence(root, roleA.id, scope)
   assert.equal(unassessed.evidence[0].attempts.length, 0)
   assert.equal(unassessed.evidence[0].taught, true)
+  assert.equal(unassessed.evidence[0].move?.step, 'probe')
   assert.equal(unassessed.due.length + unassessed.profile.weakPoints.length, 0)
   assert(recordPractice(root, { ...ctx, sessionId: roleA.id, plan: scope }, [q], [0]))
   assert.equal(lessonEvidence(root, roleA.id, scope).profile.weakPoints.length, 1)
@@ -189,8 +191,22 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(lessonEvidence(root, roleA.id, null).practice.total, 0)
   assert.equal(lessonEvidence(root, '').practice.total, 0)
   assert.equal(lessonEvidence(root).practice.total, 4)
+  assert(recordPractice(root, { ...ctx, sessionId: roleB.id, plan: scope }, [q], [1]))
+  assert.equal(lessonEvidence(root, roleB.id, scope).evidence[0].move?.step, 'retest')
+  assert.equal(lessonEvidence(root, roleA.id, scope).evidence.find(e => e.name === '词汇')?.move?.step, 'hint')
   assert.equal(lessonEvidence(root, 'local').evidence.find(p => p.name === 'eager')?.mastery, 0.35)
   assert.equal(lessonEvidence(root, roleA.id, scope).evidence[0].mastery, undefined)
+  const decisions: Decision[] = []
+  const later = new Date(Date.now() + 25 * 3600000)
+  const tomorrow = lessonEvidence(root, 'local', undefined, decisions, later)
+  assert.equal(tomorrow.evidence.find(e => e.name === '词汇')?.move?.step, 'review')
+  assert(tomorrow.due.some(d => d.name === '词汇'))
+  assert.equal(selectDecision(decisions, '今天复习什么')?.move.step, 'review')
+  assert.equal(selectDecision(decisions, '改成讲一下斜面受力'), undefined)
+  assert.equal(selectDecision(decisions, '词汇只讲解不出题'), undefined)
+  assert.equal(selectDecision(decisions, '还是不懂', '', '词汇')?.move.step, 'visual')
+  assert.equal(lessonEvidence(root, 'local').evidence.find(e => e.name === '词汇')?.move?.step, 'retest')
+  console.log('[QUIZTEST] PASS next-day review, topic change, correction and explicit preferences')
   assert(dailyCounts(root).total > 0)
   writeAgentState(root, { enabled: true, lastAt: '', lastCount: 0, resetAt: new Date().toISOString() })
   assert.equal(dailyCounts(root).total, 0)

@@ -1,5 +1,14 @@
+export type TeachingStep = 'probe' | 'hint' | 'visual' | 'foundation' | 'retest' | 'challenge' | 'review'
+export interface TeachingMove {
+  step: TeachingStep
+  point: string
+  label: string
+  reason: string
+  request: string
+}
 export interface TopicEvidence {
   name: string
+  move?: TeachingMove
   mastery?: number
   seen: boolean
   taught: boolean
