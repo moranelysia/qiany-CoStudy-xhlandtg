@@ -1,3 +1,4 @@
+import { hideActivityNotes } from './quiz-set'
 import { splitActivityFences } from './genui-protocol'
 import { stripLearnToolTraces } from './learn-response'
 
@@ -33,7 +34,7 @@ export function createLearnStreamPreview(publish: (text: string) => void) {
       updated = now
       // Publish ordinary Markdown as it arrives. Cards and tools are handled when their protocol is complete.
       const { text } = splitActivityFences(raw, ['costudy-ui', 'costudy-quiz', 'costudy-quiz-set'])
-      const visible = stripLearnToolTraces(text
+      const visible = stripLearnToolTraces(hideActivityNotes(text)
         .replace(/\[(?:记住|经历|知识点|目标|薄弱点|讲完|画图|读|chart|图片)\s*[:：][^\]]*(?:\]|$)/gi, '')
         .replace(/(?:^|\n) {0,3}(?:\x60{1,}|~{1,})[ \t]*(?:costudy(?:-[a-z]*)*|costud|costu|cost|cos|co|c)?$/i, '')
       )

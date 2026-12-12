@@ -2,7 +2,7 @@ import type { WebAttachment } from '../../shared/web-attachment'
 import { readChatStream } from '../../shared/chat-stream'
 import { transitionActivity, type GeneratedActivity, type UiRepair } from '../../shared/generative-ui'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE, parseWebGeneratedReply } from '../../shared/genui-protocol'
-import { quizSetGuide, requestedQuizSize } from '../../shared/quiz-set'
+import { hideActivityNotes, missingQuizSize, quizSetGuide, requestedQuizSize } from '../../shared/quiz-set'
 import { quizQuestionText, type LearnQuiz, type QuizSubmission } from '../../shared/learn-quiz'
 import { createLearnStreamPreview, type LearnPhaseStatus, type LearnProgressStage, type QueuedLearnMessage } from '../../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE, isVisualRedraw, showMissingPicture, stripLearnToolTraces } from '../../shared/learn-response'
@@ -689,10 +689,13 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
         const activity = isDesktop() && message.role === 'assistant' && message.quiz
           ? { quiz: message.quiz, origin: meta.id, open: index === messages.length - 1, saved: answers.get(message.quiz.id) }
           : undefined
-        const generated = api.learnActivity && message.role === 'assistant' && message.generated
-          ? { activity: message.generated, origin: meta.id, request: previousRequest, autoOpen: openLatestGenerated && index === messages.length - 1 }
+        const assistant = message.role === 'assistant'
+        const missing = assistant && !message.generated ? missingQuizSize(message.text) : 0
+        const card = message.generated ?? (missing ? { status: 'invalid' as const, expectedQuestions: missing } : undefined)
+        const generated = api.learnActivity && assistant && card
+          ? { activity: card, origin: meta.id, request: previousRequest, autoOpen: openLatestGenerated && index === messages.length - 1 }
           : undefined
-        const element = bubble(message.role, message.text, message.attachments, activity, generated)
+        const element = bubble(message.role, assistant ? hideActivityNotes(message.text) : message.text, message.attachments, activity, generated)
         const retry = retryIds.get(index)
         if (retry) attachMessageRetry(element, retry, t)
         content.appendChild(element)

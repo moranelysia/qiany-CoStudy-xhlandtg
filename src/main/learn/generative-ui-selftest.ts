@@ -551,7 +551,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await widget('five actual questions and no leaked answers',
       'document.querySelectorAll("fieldset").length === 5 && !document.querySelector("fieldset p") && document.querySelector("[data-action=submit]").disabled')
     for (let i = 0; i < 5; i++) {
-      await inFrame('document.querySelector(\'input[name="q' + i + '"][value="0"]\').click()')
+      await inFrame(`[...document.querySelectorAll('input[name=q${i}]')].find(el => !el.closest('label').textContent.includes('旅程')).click()`)
       await widget('answer ' + (i + 1) + ' saved',
         'document.querySelector("[role=status]").textContent.includes("已作答 ' + (i + 1) + ' / 5")')
     }

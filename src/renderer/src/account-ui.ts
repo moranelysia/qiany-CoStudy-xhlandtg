@@ -185,7 +185,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>斜面绘图支持质量换算与参数检查。改进测验意图识别，分开展示任务勾选、练习进度和隔日复测。</p></details>` : ''}
+          <p>新题随机排列选项。连续测验缺少卡片时自动补全一次，失败后可以直接追问或重试。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

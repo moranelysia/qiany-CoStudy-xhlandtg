@@ -22,8 +22,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     options: ['4 和 5', '2 和 10', '−4 和 −5', '1 和 20'],
     explanation: '拆成 $(x-4)(x-5)$。两个因式中至少有一个等于零。',
   }
+  let repairs = 0, statusSeen = false
   const requests: Array<{ text: string; guide: boolean; followup: boolean }> = []
   const server = createServer((req, res) => {
+    if (req.method !== 'POST') { res.writeHead(404).end(); return }
     let body = ''
     req.setEncoding('utf8')
     req.on('data', (part: string) => { body += part })
@@ -32,7 +34,19 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const text = messages.at(-1)?.content ?? ''
       const followup = messages[0].content.includes('【测验讲解】')
       requests.push({ text, followup, guide: messages[0].content.includes('costudy-quiz') })
-      const output = followup ? '接着讲解刚才的作答。' : text.includes('坏格式')
+      const guide = messages[0].content
+      const fixing = guide.includes('【测验补全】')
+      if (fixing) repairs++
+      if (text === '为什么没有') statusSeen = guide.includes('未生成有效卡片') && guide.includes('questions 数组必须恰好有 5 项')
+      const set = (title: string) => fence + 'costudy-quiz-set\n' + JSON.stringify({ title, questions:
+        Array.from({length:5}, (_,i) => ({question: title + '第' + i + '题', options:['正确词义','错词一','错词二','错词三'],
+          correctIndex:0, explanation:'正确答案是A。'})) }) + '\n' + fence
+      const output = fixing ? (repairs === 1 ? set('第二组') : '仍然只有文字')
+        : text === '考我五个单词' ? set('第一组')
+        : text === '再来五个吧' ? '五个词。\n【交互演示】第二组｜词汇。共 5 题，全部作答后查看自测结果和解析。'
+        : text === '再出五道选择题' ? '题目都在这里了。'
+        : text === '为什么没有' ? set('补发组')
+        : followup ? '接着讲解刚才的作答。' : text.includes('坏格式')
         ? wrap({ answer: 1 })
         : text.includes('普通代码')
           ? fence + 'js\nconst n = 1;\n' + fence + '\n' + fence + '`md\n' + wrap({ ...quiz, ignored: '' }) + '\n' + fence + '`'
@@ -62,6 +76,50 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       !requests.every((request) => request.guide)) {
       throw new Error('首次提交应各接续一次，重试和恢复历史不得重复讲解，测试请求：' + JSON.stringify(requests))
     }
+    const host = (js: string) => win.webContents.executeJavaScript(js)
+    const send = async (text: string) => {
+      const before = await host('document.querySelectorAll(".learn-generated").length')
+      await host(`(() => {const el=document.querySelector('.dock input.input'); el.value=${JSON.stringify(text)};
+        el.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.dock .send').click()})()`)
+      for (let i = 0; i < 140; i++) {
+        if (await host('document.querySelectorAll(".learn-generated").length > ' + before)) return
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw Error('No card: ' + text + ' ' + JSON.stringify(requests.slice(-3)))
+    }
+    await send('考我五个单词')
+    await send('再来五个吧')
+    const latest = async () => host('(async()=>{const a=window.costudy;return (await a.sessionMessages((await a.sessionEnsure()).id)).at(-1)})()')
+    const second = await latest()
+    if (second.generated?.module?.questionCount !== 5 || repairs !== 1 ||
+        await host('document.querySelector(".learn-thread").innerText.includes("【交互演示】")')) throw Error('Quiz repair failed')
+    const options = JSON.parse(second.generated.module.js.split(';\n')[0].slice('const questions = '.length))
+    if (options.some((q: {correctIndex:number; explanation:string}) =>
+      q.explanation !== '正确答案是' + String.fromCharCode(65 + q.correctIndex) + '。')) throw Error('Stale option letter')
+    const slots = options.map((q: {correctIndex:number}) => q.correctIndex)
+    if (new Set(slots).size !== 4 || slots.some((v: number, i: number) => v === slots[i-1])) throw Error('Unbalanced quiz')
+    const widget = async (js: string) => {
+      for (let i = 0; i < 120; i++) {
+        for (const frame of win.webContents.mainFrame.frames.filter(f => !f.detached && f.url === 'about:srcdoc')) {
+          if (await frame.executeJavaScript('document.body.innerText.includes("第二组") && (' + js + ')')) return
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw Error('Repaired quiz interaction failed: ' + js)
+    }
+    for (let i = 0; i < slots.length; i++) {
+      await widget(`(() => {const el=document.querySelector('input[name=q${i}][value="${slots[i]}"]');
+        if (!el || !el.closest('label').textContent.includes('正确词义')) return false;
+        el.click(); return true})()`)
+      await widget(`document.body.innerText.includes('已作答 ${i+1} / 5')`)
+    }
+    await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()')
+    await widget('document.body.innerText.includes("自测得分 5 / 5")')
+    await send('再出五道选择题')
+    if ((await latest()).generated?.status !== 'invalid' || Number(repairs) !== 2) throw Error('Missing repair limit')
+    await send('为什么没有')
+    if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
+    console.log('[QUIZTEST] PASS consecutive sets, balanced keys, 5/5, one repair, failure feedback and recovery')
     const screenshotDir = process.env.COSTUDY_UI_SHOT_DIR
     if (screenshotDir) {
       const image = await win.webContents.capturePage()
@@ -120,15 +178,18 @@ check(!q('.learn-thread').innerText.includes('correctIndex'), 'JSON leaked into 
 const firstId = first.dataset.quizId;
 check(!(await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: 8 })).ok, 'Invalid option accepted');
 check(!(await api.learnQuizAnswer('wrong-session', { quizId: firstId, optionIndex: 2 })).ok, 'Wrong session accepted');
-first.querySelector('input[value="2"]').click();
+const byText = (form, label) => [...form.querySelectorAll('label')].find(row => row.textContent.includes(label)).querySelector('input');
+const wrong = Number(byText(first,'2 和 6').value);
+const right = Number(byText(first,'3 和 4').value);
+byText(first,'2 和 6').click();
 first.querySelector('button').click();
 await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));
-check(first.querySelector('[data-result=correct] input').value === '0', 'Incorrect answer key revealed');
+check(first.querySelector('[data-result=correct] input').value === String(right), 'Incorrect answer key revealed');
 check(!first.querySelector('.quiz-explanation').hidden, 'Missing explanation');
 check(input.value === '保持草稿', 'Quiz changed composer draft');
 check((await api.sessionEnsure()).phase === 'teach', 'Wrong response did not return to teaching');
-check((await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: 2 })).ok, 'Retry was not idempotent');
-check(!(await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: 0 })).ok, 'Answer can be overwritten');
+check((await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: wrong })).ok, 'Retry was not idempotent');
+check(!(await api.learnQuizAnswer(session.id, { quizId: firstId, optionIndex: right })).ok, 'Answer can be overwritten');
 const history = await api.sessionMessages(session.id);
 check(history.filter(item => item.quizAnswer?.quizId === firstId).length === 1, 'Duplicate answers persisted');
 await wait(() => q('.learn-thread').textContent.includes('接着讲解刚才的作答。'));
@@ -137,13 +198,13 @@ check((await api.sessionMessages(session.id)).filter(item => item.role === 'user
 await switchTo(3);
 await switchTo(2);
 const restored = await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));
-check(restored.querySelector('input[value="2"]').checked && restored.querySelector('fieldset').disabled, 'History did not restore answer');
+check(byText(restored,'2 和 6').checked && restored.querySelector('fieldset').disabled, 'History did not restore answer');
 check((await api.sessionAdvance(session.id,'check')).ok, 'Failed to re-enter check phase');
 window.dispatchEvent(new Event('costudy:session-updated'));
 await send('换一道同类题。');
 const next = await wait(() => q('.learn-quiz[data-quiz-pending]'));
 check(next.textContent.includes('4 和 5'), 'Next turn did not receive the previous question as context');
-next.querySelector('input[value="0"]').click();
+byText(next,'4 和 5').click();
 next.querySelector('button').click();
 await wait(() => q('.learn-quiz[data-quiz-state=correct]'));
 await wait(() => q('.learn-thread').textContent.split('接着讲解刚才的作答。').length === 3);

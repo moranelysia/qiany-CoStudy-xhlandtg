@@ -3,6 +3,16 @@ import { UI_LIMITS, type GeneratedActivity } from './generative-ui'
 const MAX_QUESTIONS = 20
 const digits = '零一二三四五六七八九'
 
+// Older assistant turns may contain only the text used to describe a card to the model.
+export function missingQuizSize(text: string): number {
+  const count = Number(/【交互演示】[^\n]*?共\s*(\d{1,2})\s*题/.exec(text)?.[1])
+  return count >= 2 && count <= MAX_QUESTIONS ? count : 0
+}
+
+export function hideActivityNotes(text: string): string {
+  return text.replace(/【(?:交互演示|卡片状态)】[^\n]*/g, '').replace(/【(?:交(?:互(?:演示?)?)?|卡(?:片(?:状态?)?)?)?$/, '').trimEnd()
+}
+
 // Only explicit requests impose a count. Ambiguous turns stay with the tutor.
 export function quizIntent(text: string, previousExercise = false): { count: number; review: boolean } {
   const none = { count: 0, review: false }
@@ -40,7 +50,7 @@ export function requestedQuizSize(text: string): number {
 export function quizSetGuide(count: number): string {
   return count ? '【本轮测验】一次提供完整的 ' + count +
     ' 道题。必用一个 costudy-quiz-set 围栏，questions 数组必须恰好有 ' + count +
-    ' 项。由应用渲染、收集作答并给出解析。本轮不要用 costudy-quiz 或 costudy-ui，也不要在正文声称已经出完。' : ''
+    ' 项。结构为 {"title":"标题","questions":[{"question":"题干","options":["选项内容","选项内容"],"correctIndex":0,"explanation":"解析"}]}。correctIndex 按实际答案从 0 开始，选项会被打乱，解析请引用内容，不写字母或序号。禁止以文字摘要代替题组。本轮不要用 costudy-quiz 或 costudy-ui，也不要在正文声称已经出完。' : ''
 }
 
 const text = (value: unknown, length: number): value is string =>
@@ -51,6 +61,37 @@ interface QuizItem {
   options: string[]
   correctIndex: number
   explanation: string
+}
+
+// Shuffle once before persistence. Never re-order an existing attempt on reload.
+export function arrangeChoices(items: QuizItem[]): void {
+  const counts = new Map<number, number[]>()
+  let previous = -1
+  for (const item of items) {
+    const n = item.options.length
+    const used = counts.get(n) ?? Array<number>(n).fill(0)
+    counts.set(n, used)
+    const candidates = item.options.map((_, i) => i).filter(i => i !== previous)
+    const min = Math.min(...candidates.map(i => used[i]))
+    const least = candidates.filter(i => used[i] === min)
+    const slot = least[Math.floor(Math.random() * least.length)]
+    const order = item.options.map((_, i) => i).filter(i => i !== item.correctIndex)
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[order[i], order[j]] = [order[j], order[i]]
+    }
+    order.splice(slot, 0, item.correctIndex)
+    // Keep explicit references such as "选项 A" aligned without rewriting English words.
+    item.explanation = item.explanation.replace(/(选项\s*|答案(?:是|为|选|[:：])?\s*|应选\s*|故选\s*)([A-F])(?![a-zA-Z])|(?<![A-Za-z])([A-F])(?=项)/g,
+      (full, prefix, letter, before) => {
+        const at = order.indexOf((letter || before).charCodeAt(0) - 65)
+        return at < 0 ? full : (prefix || '') + String.fromCharCode(65 + at)
+      })
+    item.options = order.map(i => item.options[i])
+    item.correctIndex = slot
+    used[slot]++
+    previous = slot
+  }
 }
 
 // The model supplies question data. This renderer owns the controls and can count them before display.
@@ -67,9 +108,10 @@ export function parseQuizSet(wire: string): GeneratedActivity {
           !Number.isInteger(item.correctIndex) || item.correctIndex < 0 || item.correctIndex >= item.options.length) return { status: 'invalid' }
       const options = item.options.map((option: string) => option.trim())
       const question = item.question.trim()
-      if (new Set(options).size !== options.length || questions.some((known) => known.question === question)) return { status: 'invalid' }
+      if (new Set(options.map((value: string) => value.replace(/\s+/g, '').toLowerCase())).size !== options.length || questions.some((known) => known.question === question)) return { status: 'invalid' }
       questions.push({ question, options, correctIndex: item.correctIndex, explanation: item.explanation.trim() })
     }
+    arrangeChoices(questions)
     const js = 'const questions = ' + JSON.stringify(questions) + ';\n' + String.raw`
       const escape = (value) => value.replace(/[&<>"]/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[ch]);
       const fresh = () => ({answers: questions.map(() => -1), submitted: false});

@@ -68,7 +68,7 @@ import { judgeAnswer, type JudgeResult } from './learn/evaluate'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
-import { matchesQuizSize, quizSetGuide, quizIntent } from '../shared/quiz-set'
+import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent } from '../shared/quiz-set'
 import { updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
@@ -1842,12 +1842,15 @@ function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgre
 }
 let learningInFlight = false
 
-function learnMessageText(message: { text: string; quiz?: LearnQuiz; generated?: GeneratedActivity }): string {
+function learnMessageText(message: { role?: string; text: string; quiz?: LearnQuiz; generated?: GeneratedActivity }): string {
+  if (message.role === 'user') return message.text
+  const visible = hideActivityNotes(message.text)
   if (message.generated?.status === 'ready') {
-    const { title, instruction, topic } = message.generated.module
-    return [message.text, '【交互演示】' + title + '｜' + topic + '。' + instruction].filter(Boolean).join('\n\n')
+    const { title, questionCount } = message.generated.module
+    return [visible, (questionCount ? '本轮练习：' : '本轮演示：') + title].filter(Boolean).join('\n')
   }
-  return message.quiz ? [message.text, quizQuestionText(message.quiz)].filter(Boolean).join('\n\n') : message.text
+  if (message.generated?.status === 'invalid' || missingQuizSize(message.text)) return '这次交互内容没能生成。'
+  return message.quiz ? [visible, quizQuestionText(message.quiz)].filter(Boolean).join('\n\n') : visible
 }
 
 function applyLearnAssessment(
@@ -2014,10 +2017,24 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
   const card = (session.cardId ? cards.read(session.cardId) : null) ?? cards.activeCard(config.cardPath)
   // 上下文压缩：超出窗口的旧消息压成摘要（不然 slice(-12) 一硬切，开场的目标和结论就丢了）
   const allMessages = retryMessages ?? loadMessages(config.dataDir, session.id)
-  const previousTutor = allMessages.slice(0, -1).findLast(item => item.role === 'assistant')
-  const intent = quizIntent(text, Boolean(previousTutor?.quiz ||
-    (previousTutor?.generated?.status === 'ready' && previousTutor.generated.module.questionCount)))
-  const expectedQuestions = payload.practice || quizFollowup ? 0 : intent.count
+  // A legacy missing-card complaint may already have received a clarification
+  // instead of a card. Retain that exercise across this one intervening exchange.
+  const recent = allMessages.slice(-4, -1)
+  const complaint = /^(?:为什么没有|怎么没有|没显示|没出来|看不到|怎么没出|没有题|没有卡片|没有界面)/
+  const lastTutor = recent.findLast(item => item.role === 'assistant')
+  const previousTutor = !lastTutor?.generated && !lastTutor?.quiz && recent[0]?.role === 'assistant' &&
+    recent[1]?.role === 'user' && complaint.test(recent[1].text.trim()) &&
+    (recent[0].generated?.status === 'invalid' || missingQuizSize(recent[0].text)) ? recent[0] : lastTutor
+  const missingCount = previousTutor?.generated?.status === 'invalid'
+    ? previousTutor.generated.expectedQuestions ?? 0
+    : previousTutor && !previousTutor.generated ? missingQuizSize(previousTutor.text) : 0
+  const previousSet = previousTutor?.generated?.status === 'ready' ? previousTutor.generated.module.questionCount : 0
+  const intent = quizIntent(text, Boolean(previousTutor?.quiz || previousSet || missingCount))
+  const recover = missingCount > 0 && !intent.count && (complaint.test(text.trim()) ||
+    /^(?:重试|重新生成|补上|再试|再来一次|补发|重新出题)[吧啊。！!？?]*$/.test(text.trim()))
+  const expectedQuestions = payload.practice || quizFollowup ? 0 : recover ? missingCount : intent.count
+  const cardStatus = missingCount ? '上一轮的 ' + missingCount + ' 道测验未生成有效卡片，学生没有收到可作答的题组。'
+    : previousSet ? '上一轮已生成 ' + previousSet + ' 道测验，是否显示和作答须以实际反馈为准。' : ''
   const repair = payload.repair === 'browser-api' ? payload.repair : undefined
   const incline = expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
@@ -2168,7 +2185,9 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     MATH_GUIDE,
     QUIZ_GUIDE,
     GENERATIVE_UI_GUIDE,
-    intent.review ? '【本轮只讲解】尊重学生的要求，围绕已有问题讲解，禁止创建新测验或出题。' : quizSetGuide(expectedQuestions),
+    cardStatus ? '应用状态（不要复述）：' + cardStatus : '',
+    recover ? '学生询问缺失的题组，请按原要求立即补出，不能声称学生已经看到了。' : '',
+    intent.review && !recover ? '【本轮只讲解】尊重学生的要求，围绕已有问题讲解，禁止创建新测验或出题。' : quizSetGuide(expectedQuestions),
     !expectedQuestions && repair ? BROWSER_REPAIR_GUIDE : '',
     !expectedQuestions && payload.interactive ? '【本轮明确要求】使用 costudy-ui 协议生成实际可操作的模块。按学习者要求选择控件与布局，优先输出完整模块，省略冗长的开场。' : '',
     '【出题参考】当前科目：' + topic.course + '。当前学习目标：' + (state.goal || topic.goal) + '。如果学习者指定其他主题，以本轮明确要求为准。',
@@ -2203,7 +2222,7 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
     const learnModel = thinking ? { ...llmCfg, timeoutMs: Math.max(llmCfg.timeoutMs, 45000) } : llmCfg
     const completion = { maxTokens: thinking || payload.interactive || expectedQuestions ? 8192 : 4096, temperature: 0.6, thinking }
     const client = createClient(learnModel)
-    const stream = progress ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
+    const stream = progress && !expectedQuestions ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
     const failedReply = (reason: string) => {
       if (quizFollowup) return { ok: false, sessionId: session.id, error: '作答已保存，自动讲解暂时失败。' }
       const interrupted = Boolean(stream?.hasText)
@@ -2258,16 +2277,33 @@ async function completeLearnReply(payload: LearnRequest, retryMessages?: ReturnT
         return failedReply(err instanceof Error ? err.message : String(err))
       }
     }
-    if (intent.review && !payload.practice && !quizFollowup) {
+    if (intent.review && !recover && !payload.practice && !quizFollowup) {
       quiz = undefined
       if (generated?.status === 'ready' && (generated.module.questionCount || generated.module.assessment)) generated = undefined
       if (!reply.trim() && !generated) reply = '这次先不出新题。把想讲解的题目或卡住的步骤发给我吧。'
     }
-    if (!matchesQuizSize(generated, expectedQuestions) && (generated || quiz || !reply.trim())) {
-      reply = ''
+    // A text-only announcement is not a quiz. Repair once without another chat turn,
+    // tool calls or partial output. Keep only a validated set from this attempt.
+    const count = expectedQuestions || (!intent.review && !generated && !quiz ? missingQuizSize(reply) : 0)
+    if (count && !matchesQuizSize(generated, count)) {
       quiz = undefined
-      generated = { status: 'invalid', expectedQuestions }
+      generated = { status: 'invalid', expectedQuestions: count }
+      progress?.('checking')
+      try {
+        const fixed = await client.complete([
+          { role: 'system', content: '【测验补全】只返回完整的 JSON 围栏，不要调用工具或重复摘要。' + quizSetGuide(count) },
+          ...plainHistory.slice(-6),
+          { role: 'assistant', content: hideActivityNotes(reply).slice(0, 800) || '上次未能生成可作答题组。' },
+          { role: 'user', content: '按本轮要求补齐整套 ' + count + ' 题，保留本轮指定的词汇或主题。' },
+        ], { ...completion, maxTokens: 8192, temperature: 0.25 })
+        const repaired = takeLearnActivities(fixed).generated
+        if (matchesQuizSize(repaired, count)) generated = repaired
+      } catch {
+        diagAppend({ stage: 'quiz-set-repair-failed' })
+      }
+      reply = generated?.status === 'ready' ? '这组共 ' + count + ' 题，选好后一起提交。' : ''
     }
+    reply = hideActivityNotes(reply)
     // 有的模型把工具调用写成正文文本（<tool_call>…</tool_call>）：
     // 这一层再剥一遍，保证落盘的消息和用户看到的都不带协议尾巴。
     // 先把模型写成正文的 [画图:{...}] 救成真图（救不回来就删掉，不让协议文本露出来）
