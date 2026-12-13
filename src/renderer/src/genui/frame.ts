@@ -18,6 +18,49 @@ function frameBootstrap(id: string, token: string, maxHtml: number, maxCss: numb
     port?.postMessage({ id, token, ...message })
   }
 
+  // Removing a native range (even briefly) ends Chromium's thumb drag.
+  // Keep its ancestor chain connected and refresh only the surrounding content.
+  let drag: { slider: HTMLInputElement; pointer: number; pending?: string } | undefined
+  root.addEventListener('pointerdown', event => {
+    const slider = event.target
+    if (!drag && event.isPrimary && event.button === 0 && slider instanceof HTMLInputElement && slider.type === 'range')
+      drag = { slider, pointer: event.pointerId }
+  })
+  function release(event?: PointerEvent): void {
+    if (!drag || (event && event.pointerId !== drag.pointer)) return
+    const pending = drag.pending
+    drag = undefined
+    if (pending !== undefined) render(pending)
+  }
+  window.addEventListener('pointerup', release)
+  window.addEventListener('pointercancel', release)
+  window.addEventListener('pointermove', event => { if (drag && !event.buttons) release(event) })
+  window.addEventListener('blur', () => release())
+
+  function refreshAround(slider: HTMLInputElement, parts: DocumentFragment): void {
+    const matches = (el: HTMLInputElement) => el.dataset.action === slider.dataset.action && el.id === slider.id
+    const index = Array.from(root.querySelectorAll<HTMLInputElement>('input[type=range]')).filter(matches).indexOf(slider)
+    let fresh: Node | undefined = Array.from(parts.querySelectorAll<HTMLInputElement>('input[type=range]')).filter(matches)[index]
+    if (!fresh) return
+    // Only reconcile compatible layouts. Defer structural changes until release.
+    const path: [Node, Node][] = []
+    let live: Node = slider
+    while (live !== root && fresh !== parts) {
+      if (live.nodeName !== fresh.nodeName) return
+      path.push([live, fresh])
+      live = live.parentNode!
+      fresh = fresh.parentNode!
+    }
+    if (live !== root || fresh !== parts) return
+    for (const [current, next] of path) {
+      const parent = current.parentNode!
+      while (current.previousSibling) parent.removeChild(current.previousSibling)
+      while (current.nextSibling) parent.removeChild(current.nextSibling)
+      while (next.previousSibling) parent.insertBefore(next.previousSibling, parent.firstChild)
+      while (next.nextSibling) parent.appendChild(next.nextSibling)
+    }
+  }
+
   function render(html: string): void {
     const template = document.createElement('template')
     template.innerHTML = html
@@ -58,10 +101,15 @@ function frameBootstrap(id: string, token: string, maxHtml: number, maxCss: numb
       if (safe) parts.appendChild(safe)
       if (count > 1000) break
     }
+    if (drag) {
+      drag.pending = html
+      refreshAround(drag.slider, parts)
+      return
+    }
     root.replaceChildren(parts)
     const replacement = (focusId && document.getElementById(focusId)) ||
       (focusAction && Array.from(root.querySelectorAll('[data-action]')).find((node) =>
-        node.getAttribute('data-action') === focusAction && node.getAttribute('value') === focusValue))
+        node.getAttribute('data-action') === focusAction && (node.getAttribute('value') === focusValue || (node instanceof HTMLInputElement && node.type === 'range'))))
     if (replacement instanceof HTMLElement && root.contains(replacement)) replacement.focus({ preventScroll: true })
   }
 

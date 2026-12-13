@@ -7,6 +7,52 @@ import type { BrowserWindow } from 'electron'
 const fence = '\x60\x60\x60'
 const wrap = (card: object): string => fence + 'costudy-quiz\n' + JSON.stringify(card) + '\n' + fence
 
+// Real Chromium input through the frame + Worker render loop, not a synthetic input event.
+async function verifyRangeDrag(win: BrowserWindow) {
+  const wc = win.webContents
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  for (let i=0; i<60; i++) {
+    await wait(50)
+    const frame = wc.mainFrame.frames.find(f => f.url === 'about:srcdoc')
+    if (!frame || !(await frame.executeJavaScript('!!document.getElementById("reading")'))) continue
+    await wait(700)
+    const box = await wc.executeJavaScript(`(() => {
+      const f=document.querySelector('.learn-generated iframe')
+      if (f.getBoundingClientRect().top < 0) f.scrollIntoView({block:'center',behavior:'instant'})
+      const r=f.getBoundingClientRect()
+      return {x:r.x+f.clientLeft,y:r.y+f.clientTop}
+    })()`)
+    await wait(150)
+    const rect = await frame.executeJavaScript(`(() => {
+      const r=document.querySelector('input[type=range]').getBoundingClientRect()
+      return {x:r.x,y:r.y+r.height/2,w:r.width}
+    })()`) as {x:number;y:number;w:number}
+    const at = (portion: number) => ({ x:Math.round(box.x+rect.x+portion*rect.w),y:Math.round(box.y+rect.y) })
+    const read = () => frame.executeJavaScript('Number(document.getElementById("reading").textContent)')
+    const values: number[] = []
+    wc.debugger.attach()
+    const mouse = (type:string, pos:number) => wc.debugger.sendCommand('Input.dispatchMouseEvent',
+      { type, button:'left', buttons:type==='mouseReleased'?0:1, clickCount:1, ...at(pos) })
+    try {
+      await mouse('mousePressed', .5)
+      await wait(60)
+      for (const fraction of [.64,.82,.32,.15]) {
+        await mouse('mouseMoved', fraction)
+        await wait(110)
+        values.push(Number(await read()))
+      }
+    } finally {
+      try { await mouse('mouseReleased', .15) } finally { wc.debugger.detach() }
+    }
+    await wait(120)
+    if (!(values[0] > 52 && values[1] > values[0] && values[2] < 45 && values[3] < values[2] && await read() === values[3]))
+      throw Error('Slider drag interrupted: ' + values)
+    console.log('[QUIZTEST] PASS continuous slider drag and live redraw', values)
+    return
+  }
+  throw Error('Missing slider frame')
+}
+
 export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
   await verifyReleaseCompatibility()
   const quiz = {
@@ -57,6 +103,14 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         fence + 'costudy-ui\n' + JSON.stringify({version:1,title:'二次函数',topic:'函数',instruction:'改变参数',css:'',data:{a:2},html,js}) + '\n' + fence
       const working = demo('let a=ui.load().a;ui.on(()=>{ui.save({a});ui.render("<p>完成</p>")})')
       const output = trialFault ? (text.includes('故障') ? demo('throw Error()') : working) :
+        text === '滑块连续拖动测试' ? demo(`
+          function draw(v) {
+            ui.save({a:v})
+            ui.render('<div><label>a<input type="range" data-action="a" min="0" max="100" value="'+v+'"></label><span id="reading">'+v+'</span></div>')
+          }
+          ui.on(e=>draw(Number(e.value)))
+          draw(50)
+        `) :
         text === '空按钮' ? demo('ui.on(()=>{})') :
         text === '无监听' ? demo('let a=1') :
         text === '空图演示' ? demo('ui.on(()=>{})','<svg></svg>') :
@@ -158,6 +212,8 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     await send('为什么没有')
     if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
     if (moves[0] !== '分步提示') throw Error('Missing first hint ' + moves)
+    await send('滑块连续拖动测试')
+    await verifyRangeDrag(win)
     const visual = await host(`(async () => {
       const api = window.costudy
       const id = (await api.cards.create('教学策略测试', {exercise:'中'}))?.id
