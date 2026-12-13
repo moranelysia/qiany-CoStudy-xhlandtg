@@ -73,7 +73,10 @@ export function recordPractice(dir: string, context: {
       const correct = row.attempts[0].option === row.correctIndex
       const prev = listPoints(dir).find(p => p.name === row.point)?.mastery ?? 0
       upsertPoint(dir, { name: row.point, source: context.sessionId, mastery: nextMastery(prev, correct) })
-      if (row.plan) trackStudyPlanProgress(dir, { ...row.plan, kind: 'quiz', question: row.question, correct })
+      if (row.plan) {
+        try { trackStudyPlanProgress(dir, { ...row.plan, eventId: row.id, kind: 'quiz', question: row.question, correct }) }
+        catch { console.warn('[PLAN] Quiz recorded but progress sync unavailable') }
+      }
     }
   }
   return true

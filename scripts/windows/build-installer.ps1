@@ -54,11 +54,9 @@ try {
 
     if ($verified) {
         if ($env:ELECTRON_RUN_AS_NODE) { throw "Disable ELECTRON_RUN_AS_NODE before release tests" }
-        $modes = @('--quiztest')
-        if ($ReleaseTag) { $modes += '--genuitest' }
-        foreach ($mode in $modes) {
-            $run = Start-Process -FilePath (Join-Path $ElectronDir 'electron.exe') -ArgumentList @((('"'+$repoRoot+'"')), $mode) -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $versionDir "$mode.out") -RedirectStandardError (Join-Path $versionDir "$mode.err")
-            if ($run.ExitCode -ne 0) { throw "Failed $mode (exit $($run.ExitCode))" }
+        . "$PSScriptRoot/../invoke-selftest.ps1"
+        foreach ($mode in @('--quiztest','--genuitest')) {
+            Invoke-CoStudySelfTest $ElectronDir $repoRoot $mode $versionDir
         }
         $dirty = git status --porcelain
         if ($LASTEXITCODE -ne 0 -or $dirty -or (git rev-parse HEAD) -ne $revision) { throw 'Sources changed during build' }

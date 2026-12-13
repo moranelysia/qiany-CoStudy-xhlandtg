@@ -192,9 +192,45 @@ export function ensureSession(dataDir: string): SessionMeta {
   return currentSession(dataDir) ?? createSession(dataDir)
 }
 
+// Only cache bounded logs. Callers own the array, while parsed records are immutable.
+const logs = new Map<string, { stamp: string; bytes: number; messages: Message[] }>()
+function stamp(s: fs.BigIntStats): string {
+  return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':')
+}
+function freezeRecord<T>(value: T): T {
+  const stack: unknown[] = [value]
+  while (stack.length) {
+    const item = stack.pop()
+    if (!item || typeof item !== 'object' || Object.isFrozen(item)) continue
+    Object.freeze(item)
+    for (const child of Object.values(item)) stack.push(child)
+  }
+  return value
+}
+function remember(file: string, stat: fs.BigIntStats, messages: Message[]) {
+  logs.delete(file)
+  const bytes = Number(stat.size)
+  if (bytes > 8 * 1024 * 1024 || messages.length > 20000) return
+  logs.set(file, {stamp:stamp(stat), bytes, messages})
+  let size = Array.from(logs.values()).reduce((sum, log) => sum + log.bytes, 0)
+  for (const [key, log] of logs) {
+    if (logs.size <= 12 && size <= 12 * 1024 * 1024) break
+    size -= log.bytes
+    logs.delete(key)
+  }
+}
+
 export function loadMessages(dataDir: string, id: string): Message[] {
+  const file = logFile(dataDir, id)
   try {
-    const raw = fs.readFileSync(logFile(dataDir, id), 'utf8')
+    const stat = fs.statSync(file, {bigint:true})
+    const cached = logs.get(file)
+    if (cached?.stamp === stamp(stat)) {
+      logs.delete(file)
+      logs.set(file, cached)
+      return cached.messages.slice()
+    }
+    const raw = fs.readFileSync(file, 'utf8')
     const messages = raw
       .split('\n')
       .filter((line) => line.trim())
@@ -219,8 +255,13 @@ export function loadMessages(dataDir: string, id: string): Message[] {
         item.text ||= '演示已更新，见下方。'
       } else live.add(module.id)
     }
+    if (raw.endsWith('\n') && stat.size <= 8388608n && messages.length <= 20000) {
+      messages.forEach(freezeRecord)
+      remember(file, stat, messages.slice())
+    }
     return messages
   } catch {
+    logs.delete(file)
     return []
   }
 }
@@ -248,7 +289,20 @@ export function appendMessage(
     const file = logFile(dataDir, id)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const line = JSON.stringify({ role, text: trimmed, at: nowIso(), ...(tools?.length ? { tools } : {}), ...interactive })
+    const cached = logs.get(file)
+    const reusable = cached && !interactive?.generated && fs.statSync(file, {bigint:true, throwIfNoEntry:false})
     fs.appendFileSync(file, line + '\n', 'utf8')
+    logs.delete(file)
+    // Only our own append can reuse a parsed prefix. Re-read edits and card revisions.
+    if (cached && reusable && cached.stamp === stamp(reusable)) {
+      try {
+        const after = fs.statSync(file, {bigint:true})
+        if (after.ino === reusable.ino && Number(after.size) === cached.bytes + Buffer.byteLength(line) + 1) {
+          cached.messages.push(freezeRecord(JSON.parse(line)))
+          remember(file, after, cached.messages)
+        }
+      } catch { /* The durable append succeeded. A cache miss is safe. */ }
+    }
 
     const firstUser = role === 'user' && meta.count === 0
     meta.count += 1
@@ -326,6 +380,7 @@ export function clearMessages(
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       backup = path.join(dir, meta.id + '-' + stamp + '-' + Math.random().toString(36).slice(2, 5) + '.jsonl')
       fs.renameSync(file, backup)
+      logs.delete(file)
     }
     meta.count = 0
     meta.title = '新会话'
@@ -350,6 +405,7 @@ export function removeSession(dataDir: string, id: string): boolean {
     writeIndex(dataDir, index)
     const file = logFile(dataDir, id)
     if (fs.existsSync(file)) fs.unlinkSync(file)
+    logs.delete(file)
     return true
   } catch {
     return false

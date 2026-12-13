@@ -2516,10 +2516,11 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     saveSession(config.dataDir, { ...state, updatedAt: new Date().toISOString() })
     try {
       if (planRef && !retryMessages && !quizFollowup) {
-        trackStudyPlanProgress(config.dataDir, { ...planRef, kind: 'chat', userText: text })
+        trackStudyPlanProgress(config.dataDir, { ...planRef, eventId: session.id + ':' + saved.meta?.count + ':' + saved.meta?.updatedAt,
+          kind: 'chat', userText: text })
       }
     } catch {
-      /* 进度同步失败不影响正常回复 */
+      diagAppend({ stage: 'plan-sync-failed' })
     }
     diagAppend({ stage: 'reply-ok' })
     // 顺手看看能不能更新画像（不阻塞回复）

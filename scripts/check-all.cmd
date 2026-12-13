@@ -10,5 +10,5 @@ rem code page, and non-ASCII text here can be split into bogus commands.
 setlocal
 set "PS=%ProgramFiles%\PowerShell\7\pwsh.exe"
 if not exist "%PS%" set "PS=powershell"
-"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-all.ps1"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-all.ps1" %*
 exit /b %ERRORLEVEL%

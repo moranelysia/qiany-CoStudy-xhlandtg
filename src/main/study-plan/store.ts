@@ -7,6 +7,8 @@
  *   <dataDir>/学习方案/<planId>/sources.json —— 只读原文分块，供伴学检索与原文预览
  */
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readJson, saveJson, replaceJson } from './persistence'
 import path from 'node:path'
 import { calcPlanProgress, practiceProgress } from '../../shared/study-plan'
 import type {
@@ -48,8 +50,11 @@ function planDir(dataDir: string, planId: string): string {
 
 function readIndex(dataDir: string): PlanIndex {
   try {
-    const raw = fs.readFileSync(indexFile(dataDir), 'utf8').replace(/^\uFEFF/, '')
-    const parsed = JSON.parse(raw) as Partial<PlanIndex>
+    const parsed = readJson(indexFile(dataDir), raw => {
+      const idx = raw as PlanIndex
+      if (!Array.isArray(idx?.ids) || idx.ids.some(id => !isPlanId(id))) throw Error('无效索引')
+      return idx
+    })
     return {
       version: 1,
       activePlanId: isPlanId(parsed.activePlanId) ? parsed.activePlanId : null,
@@ -62,18 +67,19 @@ function readIndex(dataDir: string): PlanIndex {
 
 function writeIndex(dataDir: string, idx: PlanIndex): void {
   fs.mkdirSync(planRootDir(dataDir), { recursive: true })
-  fs.writeFileSync(indexFile(dataDir), JSON.stringify(idx, null, 2) + '\n', 'utf8')
+  saveJson(indexFile(dataDir), idx)
 }
 
 export function readPlanById(dataDir: string, planId: string): StudyPlan | null {
   try {
     const file = path.join(planDir(dataDir, planId), 'plan.json')
-    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
-    const parsed = JSON.parse(raw) as StudyPlan
-    if (!parsed || !Array.isArray(parsed.stages)) return null
-    const norm = normalizePlan(parsed)
-    if (parsed.updatedAt) norm.updatedAt = parsed.updatedAt
-    return norm
+    return readJson(file, raw => {
+      const parsed = raw as StudyPlan
+      if (parsed?.id !== planId || !Array.isArray(parsed.stages)) throw Error('无效方案')
+      const norm = normalizePlan(parsed)
+      if (parsed.updatedAt) norm.updatedAt = parsed.updatedAt
+      return norm
+    })
   } catch {
     return null
   }
@@ -82,9 +88,10 @@ export function readPlanById(dataDir: string, planId: string): StudyPlan | null 
 export function readPlanSources(dataDir: string, planId: string): MaterialChunk[] {
   try {
     const file = path.join(planDir(dataDir, planId), 'sources.json')
-    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
-    const parsed = JSON.parse(raw) as MaterialChunk[]
-    return Array.isArray(parsed) ? parsed : []
+    return readJson(file, raw => {
+      if (!Array.isArray(raw) || raw.some(c => typeof c?.text !== 'string')) throw Error('无效教材')
+      return raw as MaterialChunk[]
+    })
   } catch {
     return []
   }
@@ -176,14 +183,14 @@ export function savePlan(
   const plan = normalizePlan(planInput)
   const dir = planDir(dataDir, plan.id)
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan, null, 2) + '\n', 'utf8')
-  if (Array.isArray(chunks)) {
-    fs.writeFileSync(path.join(dir, 'sources.json'), JSON.stringify(chunks, null, 2) + '\n', 'utf8')
-  }
+  if (Array.isArray(chunks)) saveJson(path.join(dir, 'sources.json'), chunks)
+  saveJson(path.join(dir, 'plan.json'), plan)
   const idx = readIndex(dataDir)
-  if (!idx.ids.includes(plan.id)) idx.ids.unshift(plan.id)
-  if (makeActive || !idx.activePlanId) idx.activePlanId = plan.id
-  writeIndex(dataDir, idx)
+  if (!idx.ids.includes(plan.id) || !idx.activePlanId || (makeActive && idx.activePlanId !== plan.id)) {
+    if (!idx.ids.includes(plan.id)) idx.ids.unshift(plan.id)
+    if (makeActive || !idx.activePlanId) idx.activePlanId = plan.id
+    writeIndex(dataDir, idx)
+  }
   return plan
 }
 
@@ -191,13 +198,13 @@ export function getActivePlan(dataDir: string): StudyPlan | null {
   const idx = readIndex(dataDir)
   if (!idx.activePlanId) return null
   const plan = readPlanById(dataDir, idx.activePlanId)
-  if (plan) return plan
+  if (plan) return replayProgress(dataDir, plan)
   for (const id of idx.ids) {
     const hit = readPlanById(dataDir, id)
     if (hit) {
       idx.activePlanId = id
       writeIndex(dataDir, idx)
-      return hit
+      return replayProgress(dataDir, hit)
     }
   }
   return null
@@ -308,6 +315,7 @@ function scoreKeyPointMatch(kpName: string, text: string): number {
 }
 
 export interface StudyPlanProgressEvent extends StudyPlanRef {
+  eventId?: string
   kind: 'chat' | 'quiz'
   userText?: string
   question?: string
@@ -331,8 +339,6 @@ export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgress
   const combinedText = [event.userText, event.question]
     .filter(Boolean)
     .join('\n')
-  const now = new Date().toISOString()
-
   let targets: StageKeyPoint[] = []
   if (event?.explicitPointId) {
     const hit = activeStage.keyPoints.find((k) => k.id === event.explicitPointId)
@@ -350,29 +356,66 @@ export function trackStudyPlanProgress(dataDir: string, event: StudyPlanProgress
   }
   if (!targets.length) return null
 
-  for (const kp of targets) {
-    if (event.kind === 'quiz') {
-      if (typeof event.correct !== 'boolean') return null
-      if (kp.firstCorrectAt && Date.parse(now) - Date.parse(kp.firstCorrectAt) >= 86400000) {
-        kp.delayedCheck = event.correct ? 'passed' : 'missed'
-      }
-      if (event.correct) kp.firstCorrectAt ??= now
-      else delete kp.firstCorrectAt
-      kp.quizTotal = (kp.quizTotal ?? 0) + 1
-      if (event.correct) {
-        kp.quizCorrect = (kp.quizCorrect ?? 0) + 1
-      }
-    } else {
-      const text = (event.userText ?? '').trim()
-      if (text.length < 4 || /^(你好|嗨|hi|hello|在吗|谢谢|好的|ok|嗯)[。！!]?$/i.test(text)) return null
-      kp.studyTurns = (kp.studyTurns ?? 0) + 1
-    }
-    kp.lastStudiedAt = now
-    kp.progress = Math.max(practiceProgress(kp), computeKeyPointProgress(kp))
-    kp.done = kp.done || kp.progress === 100
-    // One answer is weak evidence. Keep task completion and chat volume out of mastery.
-    if (event.kind === 'quiz') kp.mastery = (kp.quizCorrect ?? 0) / Math.max(3, kp.quizTotal ?? 0)
+  if (event.kind === 'quiz' && typeof event.correct !== 'boolean') return null
+  if (event.kind === 'chat') {
+    const text = (event.userText ?? '').trim()
+    if (text.length < 4 || /^(你好|嗨|hi|hello|在吗|谢谢|好的|ok|嗯)[。！!]?$/i.test(text)) return null
   }
+  const receipt = event.eventId && createHash('sha256').update(JSON.stringify([
+    plan.id, activeStage.id, event.kind, event.eventId,
+  ])).digest('hex')
+  if (receipt && plan.progressReceipts?.includes(receipt)) return plan
+  const pending: Pending = { stage: activeStage.id, point: targets[0].id, kind: event.kind,
+    correct: event.correct, receipt, at: new Date().toISOString() }
+  if (!receipt) return commitProgress(dataDir, plan, pending)
+  const file = path.join(planDir(dataDir, plan.id), 'progress.pending')
+  if (fs.existsSync(file)) throw Error('上次进度仍待保存')
+  // Persist only the matched point, never the student's message.
+  replaceJson(file, pending)
+  return replayProgress(dataDir, plan)
+}
+
+interface Pending {
+  stage: string; point: string; kind: 'chat' | 'quiz'; correct?: boolean; receipt?: string; at: string
+}
+
+function replayProgress(dataDir: string, plan: StudyPlan) {
+  const file = path.join(planDir(dataDir, plan.id), 'progress.pending')
+  if (!fs.existsSync(file)) return plan
+  try {
+    if (!fs.lstatSync(file).isFile()) throw Error()
+    const p = JSON.parse(fs.readFileSync(file, 'utf8')) as Pending
+    if (!p.receipt || !/^[a-f0-9]{64}$/.test(p.receipt) || !Number.isFinite(Date.parse(p.at)) ||
+        !(p.kind === 'chat' || (p.kind === 'quiz' && typeof p.correct === 'boolean'))) throw Error()
+    if (!plan.progressReceipts?.includes(p.receipt)) plan = commitProgress(dataDir, structuredClone(plan), p)
+    fs.unlinkSync(file)
+  } catch { console.warn('[PLAN] Pending progress retained for retry') }
+  return plan
+}
+
+function commitProgress(dataDir: string, plan: StudyPlan, event: Pending) {
+  const kp = plan.stages.find(s => s.id === event.stage)?.keyPoints.find(p => p.id === event.point)
+  if (!kp) throw Error('学习阶段已变更')
+  const now = event.at
+  if (event.receipt) plan.progressReceipts = [...(plan.progressReceipts ?? []), event.receipt]
+  if (event.kind === 'quiz') {
+    if (kp.firstCorrectAt && Date.parse(now) - Date.parse(kp.firstCorrectAt) >= 86400000) {
+      kp.delayedCheck = event.correct ? 'passed' : 'missed'
+    }
+    if (event.correct) kp.firstCorrectAt ??= now
+    else delete kp.firstCorrectAt
+    kp.quizTotal = (kp.quizTotal ?? 0) + 1
+    if (event.correct) {
+      kp.quizCorrect = (kp.quizCorrect ?? 0) + 1
+    }
+  } else {
+    kp.studyTurns = (kp.studyTurns ?? 0) + 1
+  }
+  kp.lastStudiedAt = now
+  kp.progress = Math.max(practiceProgress(kp), computeKeyPointProgress(kp))
+  kp.done = kp.done || kp.progress === 100
+  // One answer is weak evidence. Keep task completion and chat volume out of mastery.
+  if (event.kind === 'quiz') kp.mastery = (kp.quizCorrect ?? 0) / Math.max(3, kp.quizTotal ?? 0)
   return savePlan(dataDir, plan, undefined, false)
 }
 

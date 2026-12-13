@@ -19,7 +19,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { listSessions } from './session-store'
+import { listSessions, loadMessages } from './session-store'
 
 export interface Chunk {
   sessionId: string
@@ -64,28 +64,6 @@ export function tokenize(text: string): string[] {
   return out
 }
 
-function readJsonl(file: string): Array<{ role: string; text: string; at?: string }> {
-  try {
-    const raw = fs.readFileSync(file, 'utf8')
-    const rows: Array<{ role: string; text: string; at?: string }> = []
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim()
-      if (!trimmed) continue
-      try {
-        const item = JSON.parse(trimmed) as { role?: string; text?: string; at?: string }
-        if (item && typeof item.text === 'string') {
-          rows.push({ role: String(item.role ?? 'user'), text: item.text, at: item.at })
-        }
-      } catch {
-        /* 坏行跳过 */
-      }
-    }
-    return rows
-  } catch {
-    return []
-  }
-}
-
 /** 把 sessions 目录下的所有会话切成问答块；传入 filterCardId 时过滤掉其他角色的会话以防串台 */
 export function collectChunks(dataDir: string, filterCardId = ''): Chunk[] {
   const dir = path.join(dataDir, '会话')
@@ -108,7 +86,7 @@ export function collectChunks(dataDir: string, filterCardId = ''): Chunk[] {
       const owner = cardBySession.get(sessionId)
       if (owner !== filterCardId) continue
     }
-    const rows = readJsonl(path.join(dir, file))
+    const rows = loadMessages(dataDir, sessionId)
     // 用三个标量而不是可空对象：闭包里的可空对象会被 TS 收窄成 never
     let pendingText: string | null = null
     let pendingAt = ''

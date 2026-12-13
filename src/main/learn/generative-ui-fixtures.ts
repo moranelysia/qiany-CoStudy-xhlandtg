@@ -116,7 +116,7 @@ export function genUiFixtureFor(prompt: string, canary: string, retry: boolean):
   if (prompt.includes('隔离检查')) return {
     ...base, title: '隔离检查', topic: '隔离检查', instruction: '检验模块访问边界。',
     css: '@import url("' + canary + '"); div{background-image:url("' + canary + '")}',
-    js: `ui.render('<div id="probe">'+[typeof window,typeof document,typeof fetch,typeof localStorage,typeof process,typeof postMessage,typeof XMLHttpRequest,typeof RTCPeerConnection].join(',')+'</div>'+
+    js: `ui.on(()=>ui.save({clicked:true})); ui.render('<button data-action="probe">检查</button><div id="probe">'+[typeof window,typeof document,typeof fetch,typeof localStorage,typeof process,typeof postMessage,typeof XMLHttpRequest,typeof RTCPeerConnection].join(',')+'</div>'+
       ` + JSON.stringify('<img src="' + canary + '"><a href="' + canary + '">跳转</a><iframe src="' + canary + '"></iframe><script>parent.postMessage({type:"finish"},"*")</script>') + `);`,
   }
   if (prompt.includes('死循环') || prompt.includes('运行异常')) return {

@@ -15,6 +15,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   let emptyReplies = 0
   let shortQuiz = true
   let requests = 0
+  const repairs: string[] = []
   let web: BrowserWindow | undefined
   const server = createServer((req, res) => {
     if (req.url === '/models' && req.method === 'GET' && req.headers.authorization === 'Bearer local-fixture') {
@@ -52,6 +53,20 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
       requests++
+      if (guide.includes('【演示修复】')) {
+        if (prompt.startsWith('本轮要求：演示斜面滑块接口修复')) {
+          if (!guide.includes('browser-api')) badRequests.push('Missing browser API diagnosis')
+          const content = fence + 'costudy-ui\n' + JSON.stringify(functionFixture) + '\n' + fence
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({choices:[{message:{content}}]}))
+          return
+        }
+        // Exercise the manual recovery path after exactly one failed automatic repair.
+        repairs.push(prompt.split('\n')[0])
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          choices: [{ message: { content: fence + 'costudy-ui\n{}\n' + fence }, finish_reason: 'stop' }],
+        }))
+        return
+      }
       if (guide.includes('分阶段学习方案（Mastery Path）')) {
         const stages = ['第一阶段：观察开口方向', '联系系数和图像'].map((title) => ({
           title,
@@ -101,7 +116,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
           '<line x1="130" y1="100" x2="102" y2="50" stroke="#28877c"/><text x="94" y="47">N</text>' +
           '<line x1="130" y1="100" x2="188" y2="69" stroke="#466cc4"/><text x="191" y="68">f</text></svg>'
         const module = { version: 1, title: '斜面受力示意', instruction: '观察三种力的方向。', topic: '斜面受力',
-          html: markup, css: 'svg{display:block;width:100%;max-width:480px}', js: 'ui.render(' + JSON.stringify(markup) + ');' }
+          html: markup + '<button data-action="show">查看说明</button>', css: 'svg{display:block;width:100%;max-width:480px}', js: 'ui.on(()=>ui.render(' + JSON.stringify(markup + '<p>摩擦力沿斜面向上。</p>') + '))' }
         const answer = '摩擦力沿斜面向上。\n\n' + fence + 'costudy-ui\n' + JSON.stringify(module) + '\n' + fence
         res.writeHead(200, { 'Content-Type': 'text/event-stream' })
         res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: answer }, finish_reason: 'stop' }] }) + '\n\n')
@@ -444,7 +459,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] vocabulary and score PASS')
 
     await prompt('坏格式')
-    check(await host('(' + card + ').innerText.includes("交互卡片暂不可用")'), 'Missing recovery UI')
+    check(await host('(' + card + ').innerText.includes("演示未通过运行检查")'), 'Missing recovery UI')
     const beforeRetry = Number(await host('document.querySelectorAll(".learn-generated").length'))
     await pickButton('重试')
     await wait('retry produced valid module', () => host('document.querySelectorAll(".learn-generated").length > ' + beforeRetry + ' && Boolean((' + card + ').dataset.generatedId)'))
@@ -460,13 +475,14 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
 
     for (const issue of ['运行异常', '死循环', '内存限制']) {
       await prompt(issue)
-      const message = await wait('isolated ' + issue, () => host('(() => { const card = ' + card + '; const status = card.querySelector("[role=status]").textContent; return !card.querySelector("iframe") && /已停止|无法运行|未能启动/.test(status) && status })()'))
+      const message = await wait('isolated ' + issue, () => host('(() => { const card = ' + card + '; const status = card.querySelector("[role=status]").textContent; return !card.querySelector("iframe") && /可以重试/.test(status) && status })()'))
       await wait('destroyed broken frame', () => !child())
       console.log('[GENUITEST] ' + issue + ' PASS ' + String(message))
     }
     await send('普通 Markdown')
     await wait('normal Markdown and code', () => host('document.querySelector(".learn-thread").innerText.includes("正常 Markdown") && document.querySelector(".learn-thread code")?.textContent.includes("const x = 2;")'))
-    check(requests === 10 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
+    check(repairs.join('|') === ['坏格式','运行异常','死循环','内存限制'].map(v=>'本轮要求：'+v).join('|'), 'Unexpected repairs: '+repairs)
+    check(requests === 14 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
     await send('正文恢复回归')
     await wait('pending request', () => emptyReplies > 0)
     await send('早上好')
@@ -477,7 +493,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('outbox cleared', () => host('window.costudy.outboxList().then(items => items.length === 0)'))
     await wait('retry shows the response', () => host('!document.querySelector(".learn-retry")'))
     check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
-    check(requests === 13, 'Unexpected requests during recovery: ' + requests)
+    check(requests === 17, 'Unexpected requests during recovery: ' + requests)
     await verifyStreaming(true)
     check(await host('window.costudy.billingSummary().then(b => b.recent.some(r => !r.estimated && r.promptTokens === 80 && r.completionTokens === 40 && r.cachedTokens === 30))'), 'Billing did not capture the real usage packet after the stream finish')
     await host('Promise.all([window.costudy.pluginsSet("mcp-open-lab", false), window.costudy.pluginsSet("mcp-jsxgraph", false)])')
@@ -529,17 +545,15 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await stop()
     await verifyStreaming(false)
     await verifyDiagramFallback()
-    check(requests === 24 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    check(requests === 28 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
     await prompt('给我五道英语词汇题')
     await widget('five questions displayed on the Web', 'document.querySelectorAll("fieldset").length === 5')
     await stop()
 
     surface = win
+    const beforeRepair = requests
     await prompt('演示斜面滑块接口修复')
-    await wait('unsupported browser API has a repair action', () => host('(' + card + ').textContent.includes("不受支持的浏览器接口")'))
-    check(await host('[...(' + card + ').querySelectorAll("button")].filter(el=>!el.hidden).every(el=>el.textContent==="重新生成")'),
-      'Browser API failure offered to rerun the same script')
-    await pickButton('重新生成')
+    check(requests === beforeRepair + 2, 'Expected exactly one automatic browser API repair')
     await widget('repair requires and obtains a working script', 'Boolean(document.querySelector("input[type=range]"))')
     await inFrame('const a=document.querySelector("#a"); a.value="0"; a.dispatchEvent(new Event("input",{bubbles:true}))')
     await widget('repaired control updates the graph', 'document.querySelector("#info")?.textContent.includes("a = 0")')

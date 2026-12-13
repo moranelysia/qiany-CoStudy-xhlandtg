@@ -97,6 +97,8 @@ export interface StudyPlanRef {
 }
 
 export interface StudyPlan {
+  /** Receipts are hashes, never question or conversation text. */
+  progressReceipts?: string[]
   id: string
   title: string
   course: string

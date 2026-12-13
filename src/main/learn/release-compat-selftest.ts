@@ -1,4 +1,4 @@
-import { buildStudyPlanPromptBlock, savePlan } from '../study-plan/store'
+import { getActivePlan, readPlanSources, buildStudyPlanPromptBlock, savePlan } from '../study-plan/store'
 import { resumeLesson } from './resume'
 import { learningTrail } from '../../shared/practice'
 import { dailyCounts } from './daily-stats'
@@ -12,7 +12,7 @@ import { practiceView, recordPractice, reviewPractice } from './practice'
 import { quizIntent } from '../../shared/quiz-set'
 import { inclineDrawing, drawInclineReply } from './incline-diagram'
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { StudyPlan } from '../../shared/study-plan'
@@ -20,7 +20,7 @@ import { normalizeCard } from '../character'
 import { completeStageWithSummary } from '../study-plan/summary'
 import { calcStageProgress, computeKeyPointProgress, toggleStageKeyPoint, activeStudyPlanRef, calcPlanProgress, readPlanById, selectActivePlan, trackStudyPlanProgress } from '../study-plan/store'
 import { collectChunks } from './retrieval'
-import { appendMessage, bindSessionCard, createSession, ensureSessionForCard, loadMessages } from './session-store'
+import { clearMessages, logFile, appendMessage, bindSessionCard, createSession, ensureSessionForCard, loadMessages } from './session-store'
 
 export async function verifyReleaseCompatibility(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'costudy-release-compat-'))
@@ -92,6 +92,45 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert(selectActivePlan(root, legacy.id))
   const initial = readPlanById(root, legacy.id)
   assert(initial)
+  const isolated = join(root, 'recovery')
+  savePlan(isolated, structuredClone(initial), [{id:'m', fileName:'m', sectionTitle:'s', text:'test'}])
+  const folder = join(isolated, '学习方案', legacy.id)
+  for (const file of ['plan.json', 'sources.json', '../index.json']) writeFileSync(join(folder, file), '{')
+  assert.equal(getActivePlan(isolated)?.id, legacy.id)
+  assert.equal(readPlanSources(isolated, legacy.id)[0]?.text, 'test')
+  const event = {planId:legacy.id, stageId:'stage-2', explicitPointId:'point-2', kind:'quiz' as const, eventId:'test', correct:true}
+  for (let i = 0; i < 2; i++) {
+    assert.equal(trackStudyPlanProgress(isolated, event)?.stages[1].keyPoints[0].quizTotal, 1)
+  }
+  const pending = {stage:'stage-2', point:'point-2', kind:'quiz', correct:false, receipt:'a'.repeat(64), at:now}
+  for (let i = 0; i < 2; i++) {
+    writeFileSync(join(folder, 'progress.pending'), JSON.stringify(pending))
+    const point = getActivePlan(isolated)?.stages[1].keyPoints[0]
+    assert.equal(point?.quizTotal, 2)
+    assert.equal(point?.quizCorrect, 1)
+  }
+  console.log('[RECOVERY] PASS plan, index, sources and interrupted progress replay')
+
+  const session = createSession(isolated)
+  const file = logFile(isolated, session.id)
+  mkdirSync(join(file, '..'), {recursive:true})
+  writeFileSync(file, Array.from({length:3000}, (_,i) =>
+    JSON.stringify({role:'user', text:'学习记录'.repeat(40) + i, at:now})).join('\n') + '\n')
+  const measure = (read: () => unknown[]) => {
+    const start = performance.now()
+    for (let i = 0; i < 10; i++) assert.equal(read().length, 3000)
+    return ((performance.now() - start) / 10).toFixed(3)
+  }
+  const full = measure(() => readFileSync(file,'utf8').trim().split('\n').map(line => JSON.parse(line)))
+  loadMessages(isolated, session.id).pop()
+  const cached = measure(() => loadMessages(isolated, session.id))
+  console.log('[PERF] 3000 messages, mean ms/read, parse=' + full + ' warm=' + cached)
+  assert(appendMessage(isolated, session.id, 'assistant', 'new').ok)
+  assert.equal(loadMessages(isolated, session.id)[3000].text, 'new')
+  writeFileSync(file, 'bad\n{"text":"replacement"}\n')
+  assert.deepEqual(loadMessages(isolated, session.id).map(m => m.text), ['replacement'])
+  assert(clearMessages(isolated, session.id).ok)
+  assert.equal(loadMessages(isolated, session.id).length, 0)
   assert.deepEqual(initial.stages, legacy.stages)
   assert.deepEqual(calcPlanProgress(initial), {
     completedStages: 1, totalStages: 2, donePoints: 2, totalPoints: 3, progressPercent: 0,
