@@ -51,6 +51,8 @@ export interface Message {
   /** 这条回复用到了哪些工具（界面据此显示标记）；老消息没有这个字段 */
   tools?: string[]
   quiz?: LearnQuiz
+  material?: import('../../shared/practice').MaterialExcerpt[]
+  explains?: string
   quizAnswer?: QuizSubmission
   studyPlan?: StudyPlanRef
   adaptivePoint?: string
@@ -233,7 +235,7 @@ export function appendMessage(
   role: Message['role'],
   text: string,
   tools?: string[],
-  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'studyPlan' | 'observed' | 'adaptivePoint'>,
+  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'material' | 'explains' | 'studyPlan' | 'observed' | 'adaptivePoint'>,
 ): { ok: boolean; meta?: SessionMeta; error?: string } {
   const trimmed = text.trim()
   if (!trimmed && !interactive?.quiz && !interactive?.generated) return { ok: false, error: '空消息' }

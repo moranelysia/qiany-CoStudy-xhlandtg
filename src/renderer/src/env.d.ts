@@ -128,6 +128,7 @@ declare global {
         client?: string
         error?: string
         /** 开了联网搜索时，这轮回答引用到的网页 */
+        material?: import('../../shared/practice').MaterialExcerpt[]
         sources?: Array<{ title: string; url: string }>
         /** 开了搜索但没搜成功的原因（回答仍会返回） */
         searchError?: string

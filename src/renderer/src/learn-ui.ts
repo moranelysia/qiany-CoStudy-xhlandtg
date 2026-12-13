@@ -33,7 +33,43 @@ interface SessionMeta {
   progress?: LearnPhaseStatus
 }
 
+type Excerpt = import('../../shared/practice').MaterialExcerpt
+
+function addMaterial(parent: HTMLElement, excerpts?: Excerpt[]) {
+  if (!excerpts?.length) return
+  const group = document.createElement('details')
+  group.className = 'lesson-excerpts'
+  const summary = document.createElement('summary')
+  summary.textContent = '本轮参考教材 · ' + excerpts.length + ' 段'
+  group.append(summary)
+  const note = document.createElement('p')
+  note.textContent = '以下是本轮检索到的教材原文。上方讲解由 AI 生成，可能包含补充内容。'
+  group.append(note)
+  for (const item of excerpts) {
+    const section = document.createElement('details')
+    const label = document.createElement('summary')
+    label.textContent = item.location
+    const quote = document.createElement('blockquote')
+    quote.textContent = item.text
+    const ask = document.createElement('button')
+    ask.type = 'button'
+    ask.textContent = '针对这段提问'
+    ask.onclick = () => {
+      const box = parent.closest('.v-comp')?.querySelector<HTMLInputElement>('.dock input.input')
+      if (!box) return
+      const prefix = '关于《' + item.location + '》中的「' + item.text + '」，'
+      if (!box.value.startsWith(prefix)) writeComposer(box, prefix + box.value)
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
+    }
+    section.append(label, quote, ask)
+    group.append(section)
+  }
+  parent.append(group)
+}
+
 interface Msg {
+  material?: Excerpt[]
   role: 'user' | 'assistant'
   text: string
   at: string
@@ -616,6 +652,11 @@ window.__costudyResetCompanionView = () => {
   sessionId = ''
 }
 
+let resumeModule: { id: string; session: string } | undefined
+window.addEventListener('costudy:resume-module', event => {
+  resumeModule = (event as CustomEvent).detail
+})
+
 async function renderHistory(openLatestGenerated = false): Promise<void> {
   const api = window.costudy
   const t = thread()
@@ -659,6 +700,8 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
     lastMsgCount = messages.length
     if (sig === lastSig && t === renderedEl) return
 
+    const resumeId = resumeModule?.session === meta.id ? resumeModule.id : undefined
+    resumeModule = undefined
     const content = document.createDocumentFragment()
     if (meta.handoffBrief) {
       ensureRoleSwitchStyle()
@@ -697,9 +740,10 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
         const missing = assistant && !message.generated ? missingQuizSize(message.text) : 0
         const card = message.generated ?? (missing ? { status: 'invalid' as const, expectedQuestions: missing } : undefined)
         const generated = api.learnActivity && assistant && card
-          ? { activity: card, origin: meta.id, request: previousRequest, autoOpen: openLatestGenerated && index === messages.length - 1 }
+          ? { activity: card, origin: meta.id, request: previousRequest, autoOpen: (openLatestGenerated && index === messages.length - 1) || (card.status === 'ready' && card.module.id === resumeId) }
           : undefined
         const element = bubble(message.role, assistant ? hideActivityNotes(message.text) : message.text, message.attachments, activity, generated)
+        if (assistant) addMaterial(element, message.material)
         const retry = retryIds.get(index)
         if (retry) attachMessageRetry(element, retry, t)
         content.appendChild(element)
@@ -710,6 +754,8 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
     renderedEl = t
     t.replaceChildren(content)
     t.scrollTop = t.scrollHeight
+    if (resumeId) Array.from(t.querySelectorAll<HTMLElement>('[data-generated-id]'))
+      .find(el => el.dataset.generatedId === resumeId)?.scrollIntoView({ block: 'center' })
   } finally {
     rendering = false
     if (renderAgain || thread() !== t) {
@@ -1018,6 +1064,7 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     const generated = api.learnActivity && result.generated ? { activity: result.generated, origin, request: text, autoOpen: true } : undefined
     const reply = bubble('assistant', result.reply ?? '', undefined,
       quiz ? { quiz, origin, open: true } : undefined, generated, pending.finish())
+    addMaterial(reply, result.material)
     // 联网了就把来源挂在气泡下面，用户能点回去核对
     if (result.sources?.length) {
       const shown = result.sources.slice(0, 5)

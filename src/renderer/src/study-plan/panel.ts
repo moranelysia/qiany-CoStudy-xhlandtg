@@ -939,6 +939,10 @@ export function installStudyPlanUi(): void {
     paintAll()
   })
 
+  window.addEventListener('costudy:resume-plan', () => {
+    railCollapsed = false
+    paintAll()
+  })
   window.addEventListener('costudy:open-study-plan-dialog', () => {
     openStudyPlanDialog()
   })

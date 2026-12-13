@@ -23,6 +23,8 @@ export interface ReportInput {
   generatedAt?: string
 }
 
+import { learningTrail } from '../../shared/practice'
+
 function esc(s: unknown): string {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -54,8 +56,38 @@ function timeline(session: SessionState): string {
   }).join('')
 }
 
-/** 知识点：讲过/没讲 + 掌握度条 */
+function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
+  const rows = points.map(p => {
+    const t = learningTrail(p)
+    const lesson = p.lesson ? '<article><b>最近讲解摘录</b><p>' + esc(p.lesson.text) + '</p>' +
+      (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
+        '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('') + '</article>' : ''
+    const proof = lesson + p.attempts.map(a => {
+      const steps = (a.history ?? []).map(h => '<li>' + esc(h.kind) +
+        (h.variant ? ' · 变式 ' + esc(h.variant) : '') + ' · ' + esc(h.answer) +
+        (h.correct ? ' ✓' : ' ✗') + '</li>').join('')
+      const sources = (a.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
+        '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('')
+      return '<article><b>' + esc(a.question) + '</b><p>' + esc(new Date(a.at).toLocaleString('zh-CN')) +
+        ' · ' + (a.verified ? '词库核验' : '模型参考') + ' · 首答 ' + esc(a.answer) + (a.correct ? ' ✓' : ' ✗') +
+        '</p>' + (a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : '') +
+        (a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : '') +
+        (steps ? '<ol>' + steps + '</ol>' : '') + sources + '</article>'
+    }).join('')
+    return '<tr><td>' + (proof ? '<details><summary>' + esc(p.name) + '</summary>' + proof + '</details>' : esc(p.name)) +
+      '</td><td>' + t.first + '</td><td>' + t.correction + '</td><td>' + t.retest + '</td><td>' + t.status + '</td></tr>'
+  }).join('')
+  return '<p>展开知识点查看依据。各列为答对题数 / 参与题数，同一题各环节取最后一次。模型参考结果仅供自测。</p>' +
+    '<table class="pts trail"><thead><tr><th>知识点</th><th>首答</th><th>订正</th><th>独立复测</th><th>当前状态</th></tr></thead><tbody>' + rows + '</tbody></table>'
+}
+
 function pointsTable(session: SessionState, evidence: ReportInput['evidence'] = []): string {
+  if (evidence.length) {
+    const rest = session.points.filter(p => !evidence.some(e => e.name === p.name)).map(p => ({
+      name: p.name, seen: true, taught: p.taught, attempts: [], pending: 0, passed: 0, corrected: 0
+    }))
+    return evidenceTable([...evidence, ...rest])
+  }
   if (!session.points.length) {
     return '<p class="empty">这一节还没有拆出知识点。</p>'
   }
@@ -217,6 +249,11 @@ export function buildSessionReportHtml(input: ReportInput): string {
     section{break-inside:avoid;border-color:#e5e5ea}
     .kpi{background:#f7f7f9}
   }
+.trail td { vertical-align: top; overflow-wrap: anywhere; }
+.trail td:first-child { width: 45%; }
+.trail summary { color: #365146; cursor: pointer; font-weight: 600; }
+.trail article { margin: 12px 0; padding: 12px; background: #f5f7f5; border-radius: 12px; white-space: pre-wrap; }
+.trail blockquote { margin: 8px 0; }
 </style>
 </head>
 <body>

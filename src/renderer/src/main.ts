@@ -426,7 +426,7 @@ function boot(): void {
   installToast()
   installAppHeader(stage)
 
-  ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = () => void openOverview()
+  ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = (ids?: string[]) => void openOverview('current', ids)
   installSettingsEntry()
   installAccountEntry()
   installPolishEntry()

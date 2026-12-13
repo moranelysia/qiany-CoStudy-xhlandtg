@@ -81,6 +81,7 @@ import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
 import { asksForCurrentTime, buildToolRouterGuide, useStandaloneDiagram } from './prompt/tool-router'
 import { addMistake, listMistakes } from './learn/mistakes'
 import { lessonEvidence } from './learn/evidence'
+import { resumeLesson } from './learn/resume'
 import { buildSessionReportHtml } from './learn/report'
 import { listPoints } from './learn/points'
 import { formatDeclaredForPrompt, readDeclaredProfile, saveDeclaredProfile } from './learn/profile-form'
@@ -835,6 +836,8 @@ ipcMain.handle('learn:overview', (_event, scope?: string) => {
     card: { name: card.name, emoji: card.emoji, address: card.cosplay.address },
     stage: config.stage,
     ...stats,
+    resume: !all && scope === 'home' && current?.count
+      ? resumeLesson(config.dataDir, current.id, activeStudyPlanRef(config.dataDir) ?? null, stats.practice) : undefined,
     session: !all && session
       ? {
           phase: PHASE_LABEL[session.phase] ?? String(session.phase ?? ""),
@@ -2208,6 +2211,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const guide = decision && !revise && !repair && !payload.interactive && !standaloneDiagram
     ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, teachingStyle(card.cosplay, card.dims)) : ''
   const availableTools = revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
+  const material: import('../shared/practice').MaterialExcerpt[] = []
   const system = [
     buildSystemPrompt({
       card,
@@ -2250,7 +2254,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
         session.handoffBrief
       : '',
     // 教材学习方案：注入当前阶段目标、知识点清单与 BM25 精选教材原文
-    buildStudyPlanPromptBlock(config.dataDir, text),
+    buildStudyPlanPromptBlock(config.dataDir, text, material),
     teachingPluginHints(config.dataDir),
   recallBlock,
     payload.practice
@@ -2505,7 +2509,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, material: material.length ? material : undefined, explains: quizFollowup || undefined, adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据
@@ -2527,6 +2531,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       reply: clean,
       quiz,
       generated,
+      material,
       recalled,
       judged,
       memorized: items.length,

@@ -3,7 +3,7 @@ import type { StudyPlanRef } from '../../shared/study-plan'
 import { listSessions, loadMessages } from './session-store'
 import { writtenMistakes } from './mistakes'
 import { decide, type Decision } from './adaptive'
-import { inScope, practiceView, type Entry } from './practice'
+import { groupId, inScope, practiceView, type Entry } from './practice'
 import { dayKey, INTERVALS_DAYS, nextMastery, nextStep } from './points'
 
 // Undefined scope deliberately means "all subjects". Empty session means no active lesson.
@@ -14,11 +14,22 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
     return topics.get(name)!
   }
   const sessions = sessionId === undefined ? listSessions(dir).map(s => s.id) : sessionId ? [sessionId] : []
+  const sources = new Map<string, import('../../shared/practice').MaterialExcerpt[]>()
+  const explanations = new Map<string, string>()
   for (const id of sessions) {
     for (const message of loadMessages(dir, id)) {
-      if (!message.observed || !inScope(message.studyPlan, plan)) continue
+      if (!inScope(message.studyPlan, plan)) continue
+      const card = message.quiz?.id ?? (message.generated?.status === 'ready' ? message.generated.module.id : undefined)
+      if (card && message.material?.length) sources.set(groupId(id, card), message.material)
+      if (message.explains && message.role === 'assistant') explanations.set(groupId(id, message.explains), message.text)
+      if (!message.observed) continue
       for (const name of message.observed.seen) get(name).seen = true
-      for (const name of message.observed.taught) get(name).taught = true
+      for (const name of message.observed.taught) {
+        const topic = get(name)
+        topic.taught = true
+        if (message.role === 'assistant' && message.text && !card && !message.explains)
+          topic.lesson = { text: message.text.slice(0, 1500), material: message.material }
+      }
     }
   }
   const byTopic = new Map<string, Entry[]>()
@@ -28,7 +39,11 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
     byTopic.set(entry.point, records)
     const p = get(entry.point)
     const first = entry.attempts[0]
-    p.attempts.push({ question: entry.question, answer: entry.options[first.option],
+    const group = entry.id.split('-')[0]
+    p.attempts.push({ material: sources.get(group), tutor: explanations.get(group), explanation: entry.explanation,
+      history: entry.attempts.slice(1).map(a => ({ kind: a.kind, variant: a.variant?.question, at: a.at,
+        answer: (a.variant ?? entry).options[a.option], correct: a.option === (a.variant ?? entry).correctIndex })),
+      question: entry.question, answer: entry.options[first.option],
       correct: first.option === entry.correctIndex, verified: entry.source === '核验词库', at: first.at })
     if (entry.stage === 'correcting') p.pending++
     if (entry.attempts.some(a => a.kind === '订正' && a.option === entry.correctIndex)) p.corrected++

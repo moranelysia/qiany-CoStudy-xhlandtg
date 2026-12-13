@@ -194,7 +194,13 @@ export function mount(stage) {
 
   const on = (sel, fn) => stage.querySelector(sel)?.addEventListener('click', fn)
   // 指标卡（今日对话/待复习/知识点/连续学习/今日学习）不接点击：它们是展示，不是入口
-  on('[data-hm-start]', openLearn)
+  on('[data-hm-start]', () => {
+    const start = stage.querySelector('[data-hm-start]')
+    if (start?.dataset.session) window.dispatchEvent(new Event('costudy:resume-plan'))
+    if (start?.dataset.module) window.dispatchEvent(new CustomEvent('costudy:resume-module',
+      {detail:{ id:start.dataset.module, session:start.dataset.session }}))
+    openLearn()
+  })
   on('[data-add-material]', () => window.dispatchEvent(new Event('costudy:open-study-plan-dialog')))
   on('[data-hm-role]', () => setActiveIndex(0))
   on('[data-hm-profile]', openOverview)
@@ -379,7 +385,7 @@ async function fill(stage, signal) {
   let stats = { byDay: {}, total: 0, days: 0, today: 0, lastAt: 0, sessions: [], streak: 0 }
   try {
     const r = await Promise.allSettled([
-      api.learnOverview ? api.learnOverview() : Promise.resolve(null),
+      api.learnOverview ? api.learnOverview(web ? undefined : 'home') : Promise.resolve(null),
       api.learnTopic ? api.learnTopic() : Promise.resolve(null),
       loadStats(),
       web && api.activeCard ? api.activeCard() : Promise.resolve(null),
@@ -475,6 +481,42 @@ async function fill(stage, signal) {
   /* ---------- 接下来要复习 ---------- */
   // 没有到期的条目时，退回到「最薄弱的知识点」—— 都是真实数据，
   // 比摆一句"还没有"有用得多（那张卡也不会空成一条）。
+  if (!web) {
+    const start = stage.querySelector('[data-hm-start]')
+    const resume = ov?.resume
+    if (start && !resume && start.dataset.session) {
+      start.innerHTML = '开始学习' + ICON.arrow
+      delete start.dataset.session
+      delete start.dataset.module
+    }
+    if (start && resume) {
+      start.innerHTML = '继续上次学习' + ICON.arrow
+      start.dataset.module = resume.moduleId
+      start.dataset.session = resume.sessionId
+      const summary = [ov.card?.name, resume.point, resume.pending || ov.session?.phase].filter(Boolean)
+      if (note && summary.length > 1) note.textContent = summary.join(' · ')
+    }
+    const planBody = stage.querySelector('.hm-plan-b')
+    planBody?.querySelector('.hm-resume')?.remove()
+    if (planBody && (activePlan || resume?.mistakes.length)) {
+      const actions = document.createElement('div')
+      actions.className = 'hm-resume'
+      const action = (label, run) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.textContent = label
+        btn.onclick = run
+        actions.append(btn)
+      }
+      if (resume?.mistakes.length) action('复习昨日错题 · ' + resume.mistakes.length,
+        () => window.__costudyOpenOverview?.(resume.mistakes))
+      if (activePlan) action('开始今日计划', () => {
+        window.dispatchEvent(new Event('costudy:resume-plan'))
+        openLearn()
+      })
+      planBody.append(actions)
+    }
+  }
   const dueHost = stage.querySelector('[data-hm-due-list]')
   if (dueHost) {
     const rows = due.length

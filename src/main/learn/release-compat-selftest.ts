@@ -1,3 +1,6 @@
+import { buildStudyPlanPromptBlock, savePlan } from '../study-plan/store'
+import { resumeLesson } from './resume'
+import { learningTrail } from '../../shared/practice'
 import { dailyCounts } from './daily-stats'
 import { writeAgentState } from './profile-auto'
 import { selectDecision, type Decision } from './adaptive'
@@ -175,9 +178,11 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(listPoints(root).find(p => p.name === 'eager')?.mastery, 0.35)
   const htmlReport = buildSessionReportHtml({ session: newLesson('初中'), practice: practiceView(root, 'local') })
   assert(htmlReport.includes('首答正确 2 / 3') && htmlReport.includes('复测通过 1') && htmlReport.includes('本地核验 1 题'))
+  const trail = learningTrail(lessonEvidence(root, 'local').evidence.find(e => e.name === '词汇')!)
+  assert.deepEqual(trail, {first:'1 / 2',correction:'1 / 1',retest:'1 / 1',status:'复测通过'})
   const roleA = createSession(root, '', { cardId: 'role-test-A' })
   const roleB = createSession(root, '', { cardId: 'role-test-B' })
-  const scope = { planId: 'algebra', stageId: 'intro' }
+  const scope = { planId: 'plan-algebra-test', stageId: 'intro' }
   appendMessage(root, roleA.id, 'assistant', '讲解', undefined, { studyPlan: scope, observed: { seen: ['概念'], taught: ['概念'] } })
   const unassessed = lessonEvidence(root, roleA.id, scope)
   assert.equal(unassessed.evidence[0].attempts.length, 0)
@@ -196,6 +201,27 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(lessonEvidence(root, roleA.id, scope).evidence.find(e => e.name === '词汇')?.move?.step, 'hint')
   assert.equal(lessonEvidence(root, 'local').evidence.find(p => p.name === 'eager')?.mastery, 0.35)
   assert.equal(lessonEvidence(root, roleA.id, scope).evidence[0].mastery, undefined)
+  const material: import('../../shared/practice').MaterialExcerpt[] = []
+  const stamp = new Date().toISOString()
+  savePlan(root, {id:scope.planId,title:'测试教材',course:'英语',stage:'高中',pace:'standard',sourceFiles:[],
+    createdAt:stamp,updatedAt:stamp,activeStageIndex:0,stages:[{id:'intro',index:0,title:'词汇',goal:'eager',
+      estimatedMinutes:20,sourceRefs:['第一章'],chunkIds:['c1'],keyPoints:[],status:'active'}]},
+    [{id:'c1',fileName:'测试教材.pdf',sectionTitle:'第一章',page:3,text:'eager 词汇原文 <script>测试</script>'}])
+  assert(buildStudyPlanPromptBlock(root, 'eager', material).includes('词汇原文'))
+  assert.equal(material[0].location, '测试教材.pdf p.3 · 第一章')
+  appendMessage(root, roleA.id, 'assistant', '测验', undefined, {studyPlan:scope,material,quiz:{id:'one',...q}})
+  const nextDay = new Date()
+  nextDay.setDate(nextDay.getDate()+1)
+  const resume = resumeLesson(root, roleA.id, scope, practiceView(root,roleA.id,scope), nextDay)
+  assert.equal(resume.mistakes.length, 1)
+  assert(resume.pending.includes('一道题'))
+  appendMessage(root, roleA.id, 'assistant', '角色讲解样例', undefined, {studyPlan:scope,explains:'one'})
+  const traced = lessonEvidence(root, roleA.id, scope)
+  const traceHtml = buildSessionReportHtml({session:newLesson('高中'),evidence:traced.evidence,practice:traced.practice})
+  assert(traceHtml.includes('角色讲解样例') && traceHtml.includes('测试教材.pdf p.3') &&
+    traceHtml.includes('词汇原文') && !traceHtml.includes('<script>测试'))
+  assert(!lessonEvidence(root,roleB.id,scope).evidence[0].attempts[0].material)
+  console.log('[QUIZTEST] PASS source snapshots, escaped report, role isolation, yesterday and retest counts')
   const decisions: Decision[] = []
   const later = new Date(Date.now() + 25 * 3600000)
   const tomorrow = lessonEvidence(root, 'local', undefined, decisions, later)

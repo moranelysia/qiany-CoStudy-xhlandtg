@@ -383,7 +383,7 @@ const api = {
   memoryLibraryDelete: (id: string): Promise<boolean> => ipcRenderer.invoke('memory:library:delete', id),
   practiceVariant: (id: string, version: number): Promise<boolean> => ipcRenderer.invoke('learn:practice-variant', id, version),
   reviewPractice: (answer: import('../shared/practice').PracticeAnswer): Promise<boolean> => ipcRenderer.invoke('learn:review-practice', answer),
-  learnOverview: (scope?: 'current' | 'all'): Promise<OverviewPayload> => ipcRenderer.invoke('learn:overview', scope),
+  learnOverview: (scope?: 'current' | 'all' | 'home'): Promise<OverviewPayload> => ipcRenderer.invoke('learn:overview', scope),
   /** 生成并打开本节课的学习报告（自包含 HTML） */
   learnReportOpen: (sessionId?: string): Promise<{ ok: boolean; path?: string; error?: string }> =>
     ipcRenderer.invoke('learn:report', sessionId),

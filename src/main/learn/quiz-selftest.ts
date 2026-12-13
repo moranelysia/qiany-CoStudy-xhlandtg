@@ -194,6 +194,16 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         if (!el || !el.closest('label').textContent.includes('正确词义')) return false;
         el.click(); return true})()`)
       await widget(`document.body.innerText.includes('已作答 ${i+1} / 5')`)
+      if (i === 1) {
+        await host('document.querySelector(".home-pill").click()')
+        for (let n=0; n<80 && !await host('document.querySelector("[data-hm-start]")?.dataset.module'); n++)
+          await new Promise(resolve => setTimeout(resolve,50))
+        if (await host('document.querySelector("[data-hm-start]")?.dataset.module') !== second.generated.module.id)
+          throw Error('Missing home resume target')
+        await host('document.querySelector("[data-hm-start]").click()')
+        await widget("document.body.innerText.includes('已作答 2 / 5')")
+        console.log('[QUIZTEST] PASS home resume returns to partially completed quiz')
+      }
     }
     await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()')
     await widget('document.body.innerText.includes("自测得分 5 / 5")')
@@ -212,8 +222,33 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     await send('为什么没有')
     if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
     if (moves[0] !== '分步提示') throw Error('Missing first hint ' + moves)
+    const planReady = await host(`(async () => {
+      const now = new Date().toISOString()
+      return (await window.costudy.studyPlan.save({plan:{ id:'plan-demo-trace',title:'测试讲义',course:'数学',stage:'高中',
+        pace:'standard',sourceFiles:[],createdAt:now,updatedAt:now,activeStageIndex:0,
+        stages:[{id:'st1',index:0,title:'二次函数',goal:'滑块连续拖动测试',estimatedMinutes:20,sourceRefs:['第一节'],
+          chunkIds:['c1'],keyPoints:[],status:'active'}]},
+        chunks:[{id:'c1',fileName:'数学讲义.pdf',sectionTitle:'第一节',page:6,text:'滑块连续拖动测试 · 二次函数原文'}]})).ok
+    })()`)
+    if (!planReady) throw Error('Missing study plan')
     await send('滑块连续拖动测试')
     await verifyRangeDrag(win)
+    const quoted = await host(`(() => {
+      const group = document.querySelector('.learn-thread .lesson-excerpts')
+      if (!group) return "missing"
+      group.querySelector('summary').click()
+      group.querySelector(':scope > details > summary').click()
+      const box = document.querySelector('.v-comp .dock input.input')
+      box.value='为什么？'
+      group.querySelector('button').click()
+      const valid = group.open && group.querySelector('details').open && box.value.includes('数学讲义.pdf p.6') &&
+        box.value.includes('二次函数原文') && box.value.endsWith('为什么？')
+      box.value=''
+      box.dispatchEvent(new Event('input',{bubbles:true}))
+      return valid
+    })()`)
+    if (quoted !== true) throw Error('Source expansion or draft insertion failed')
+    console.log('[QUIZTEST] PASS material retrieval, source expansion and question draft')
     const visual = await host(`(async () => {
       const api = window.costudy
       const id = (await api.cards.create('教学策略测试', {exercise:'中'}))?.id
