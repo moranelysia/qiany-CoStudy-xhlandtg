@@ -255,7 +255,7 @@ declare global {
       draftDrop: (id: string) => Promise<{ ok: boolean }>
 
       /** M3：一句话 -> 卡片草稿 + 伴学示例 */
-      cardChatDraft: (payload: { brief: string; context?: string; create?: boolean }) => Promise<{
+      cardChatDraft: (payload: { brief: string; context?: string; create?: boolean; stage?: string }) => Promise<{
         ok: boolean
         draft?: Record<string, unknown>
         draftId?: string
@@ -265,7 +265,7 @@ declare global {
         usedSearch?: boolean
         error?: string
       }>
-      cardChatApply: (payload: { draft: Record<string, unknown>; draftId?: string; create?: boolean; name?: string }) => Promise<{ ok: boolean; error?: string }>
+      cardChatApply: (payload: { draft: Record<string, unknown>; draftId?: string; create?: boolean; name?: string; stage?: string; address?: string }) => Promise<{ ok: boolean; error?: string }>
 
       /** M2：学情画像（用户自己填） */
       profileGet: () => Promise<{

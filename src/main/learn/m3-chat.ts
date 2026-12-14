@@ -24,6 +24,7 @@ export interface M3Request {
   context?: string
   /** 学段，影响示例里的题 */
   stage: string
+  previewQuestion?: string
 }
 
 export interface M3Result {
@@ -80,6 +81,7 @@ async function buildSample(
   client: LlmClient,
   draft: CardDraft,
   stage: string,
+  question = QUESTION,
 ): Promise<{ sample: string; question: string }> {
   const system = [
     '你现在要扮演下面这个伴学角色，给学习者讲一道题。',
@@ -96,7 +98,7 @@ async function buildSample(
     '守则：' + draft.rules,
   ].join('\n')
 
-  const user = '学段：' + stage + '\n学习者问：' + QUESTION + '\n\n请用这个角色的口吻回应。'
+  const user = '学段：' + stage + '\n学习者问：' + question + '\n\n请用这个角色的口吻回应。'
 
   try {
     const text = await client.complete(
@@ -106,9 +108,9 @@ async function buildSample(
       ],
       { maxTokens: 900, temperature: 0.7 },
     )
-    return { sample: text.trim(), question: QUESTION }
+    return { sample: text.trim(), question }
   } catch (err) {
-    return { sample: '', question: QUESTION }
+    return { sample: '', question }
   }
 }
 
@@ -132,7 +134,7 @@ export async function draftFromChat(
     return { ok: false, error: gen.error, ms: Date.now() - started }
   }
 
-  const { sample, question } = await buildSample(client, gen.draft, req.stage)
+  const { sample, question } = await buildSample(client, gen.draft, req.stage, req.previewQuestion)
 
   return {
     ok: true,

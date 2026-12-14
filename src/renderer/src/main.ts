@@ -440,7 +440,7 @@ function boot(): void {
   installWindowControls()
   // 网页访客可以先试学或编辑角色，在准备问答时再打开模型设置。
   if (document.documentElement.dataset.platform !== 'web') {
-    window.setTimeout(() => showOnboarding(), 400)
+    showOnboarding()
   }
   installInteractions()
   installScrollShade()

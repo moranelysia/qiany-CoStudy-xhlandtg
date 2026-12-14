@@ -24,9 +24,9 @@ export interface StudyTopic {
 const FILE_NAME = '学习主题.json'
 
 const DEFAULTS: Omit<StudyTopic, 'updatedAt'> = {
-  stage: '高中',
-  course: '数学 · 一元二次方程',
-  goal: '弄懂求根公式是怎么来的，能自己解出带分数根的题',
+  stage: '',
+  course: '',
+  goal: '',
 }
 
 function topicFile(dataDir: string): string {

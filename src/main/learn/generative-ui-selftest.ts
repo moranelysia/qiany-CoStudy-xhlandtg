@@ -57,6 +57,13 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         res.end(JSON.stringify({ choices: [{ message: { content: '连接正常' } }] }))
         return
       }
+      if (prompt.includes('每次只问一个问题') || prompt.includes('我有点跟不上了')) {
+        const content = prompt.includes('我有点跟不上了') ? '先停一下，刚才哪一步让你觉得突然跳过去了？' :
+          JSON.stringify({name:'予安',personality:'耐心，擅长分步讲解',address:'小林',style:'每次只问一个问题'})
+        res.writeHead(200, { 'Content-Type':'application/json' })
+        res.end(JSON.stringify({choices:[{message:{content}}]}))
+        return
+      }
       requests++
       if (guide.includes('【演示修复】')) {
         if (prompt.startsWith('本轮要求：演示斜面滑块接口修复')) {
@@ -387,7 +394,25 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   }
 
   try {
-    await wait('first launch', () => host('!!document.querySelector(".ob-mask .set-panel")'))
+    const startGuide = async (capture = false) => {
+      await wait('first launch', () => host('!!document.querySelector("[data-welcome-start]")'))
+      if (capture) {
+        await new Promise(resolve => setTimeout(resolve,850))
+        await screenshot('welcome.png')
+      }
+      await host('document.querySelector("[data-welcome-start]").click()')
+      await host('document.querySelector("[data-welcome-name]").value="小林";document.querySelectorAll(".welcome-stages button")[3].click()')
+      if (capture) {
+        await new Promise(resolve => setTimeout(resolve,550))
+        await screenshot('identity.png')
+      }
+      await host('document.querySelector(".welcome-step form").requestSubmit()')
+      await wait('model after profile', () => host('!!document.querySelector(".ob-mask .set-panel")'))
+    }
+    const [originalWidth, originalHeight] = win.getContentSize()
+    win.setContentSize(900, 640)
+    await startGuide(true)
+    check(await host('!document.querySelector("[data-acc-trigger]").offsetWidth && document.querySelector(".wincontrols").offsetWidth > 0'), 'Welcome titlebar layout')
     check(await host(`(() => {
       const q = s => document.querySelector('.ob-mask ' + s)
       return q('[data-set-key]').type === 'password' && !q('[data-set-key]').value &&
@@ -403,13 +428,28 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await host('document.querySelector("[data-acc-act=api]").click()')
     await wait('normal model settings', () => host('!!document.querySelector("[data-set-ws]")'))
     await host('document.querySelector("[data-set-replay]").click()')
-    await wait('replay shared settings', () => host('!!document.querySelector(".ob-mask [data-set-model]")'))
+    await startGuide()
     await host('document.querySelector("[data-set-base]").value=' + JSON.stringify(local) +
       ';document.querySelector("[data-set-model]").value="mock-genui";document.querySelector("[data-set-test]").click()')
     await wait('test local model', () => host('!!document.querySelector(".ob-mask [data-tone=ok]")'))
     await host('document.querySelector("[data-set-save]").click()')
-    await wait('role setup after save', () => host('!!document.querySelector("[data-mh-close]") && !document.querySelector(".ob-mask")'))
-    await host('document.querySelector("[data-mh-close]").click()')
+    await wait('role setup after save', () => host('!!document.querySelector("[data-welcome-brief]") && !document.querySelector(".ob-mask")'))
+    await host('document.querySelectorAll(".welcome-flow [data-back]")[0].click()')
+    await wait('return to settings', () => host('!!document.querySelector("[data-welcome-back]")'))
+    await host('document.querySelector("[data-welcome-back]").click()')
+    await host('document.querySelector(".welcome-step form").requestSubmit()')
+    await wait('return model', () => host('!!document.querySelector("[data-set-save]")'))
+    await host('document.querySelector("[data-set-save]").click()')
+    await wait('ready to describe', () => host('!!document.querySelector("[data-welcome-brief]")'))
+    await host('document.querySelector("[data-welcome-brief]").value="耐心的老师，每次只问一个问题"; document.querySelector("[data-welcome-brief]").dispatchEvent(new Event("input")); document.querySelector("[data-generate]").click()')
+    await wait('role preview', () => host('document.querySelector(".welcome-draft p")?.textContent.includes("先停一下")'))
+    await new Promise(resolve => setTimeout(resolve,550))
+    await screenshot('custom-role.png')
+    check(await host('document.querySelector("[data-generate]").getBoundingClientRect().bottom <= innerHeight - 48'), 'Preview overlaps footer')
+    win.setContentSize(originalWidth, originalHeight)
+    await host('document.querySelector("[data-generate]").click()')
+    await wait('new role activated', () => host('!document.querySelector(".welcome-flow") && document.querySelector("[data-hm-name]")?.textContent === "予安"'))
+    check(await host('(async()=>{const a=window.costudy;const t=await a.learnTopic();const c=await a.cards.get((await a.sessionEnsure()).cardId);return !t.goal && !t.course && t.stage==="大学" && c.address==="小林" && c.stage==="大学"})()'), 'Wrong role, stage or initial topic')
     console.log('[GENUITEST] PASS shared first-run settings, failure, skip, replay, test and save')
     await openChat()
     await host('window.costudy.profileSetEnabled(false)')

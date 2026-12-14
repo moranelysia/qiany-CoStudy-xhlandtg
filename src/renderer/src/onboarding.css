@@ -1,0 +1,61 @@
+body:has(.welcome-flow) .app-header {
+  z-index: 130; pointer-events:none; background:transparent;
+}
+body:has(.welcome-flow) .app-header :is(.app-navigation,.app-titlebar-status > :not(.wincontrols),#web-badge,.acc-trigger) {display:none!important}
+body:has(.welcome-flow) .app-header .wincontrols {visibility:visible;pointer-events:auto}
+body:has(.welcome-flow) .app-header .app-titlebar {background:none}
+.welcome-flow[hidden],.welcome-flow [hidden] {display:none!important}
+.welcome-flow,body:has(.welcome-flow) .set-mask.ob-mask {
+  position:fixed; inset:0; z-index:120; display:flex; flex-direction:column;
+  overflow:auto; background:#f6f5f1; color:#20231f; padding:82px 26px 54px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;
+  box-sizing:border-box; text-align:center;
+}
+.welcome-flow > div {width:min(100%,480px); margin:auto;flex:none}
+@media(max-height:720px){
+  .welcome-flow .welcome-draft p {max-height:14vh}
+  .welcome-flow [data-welcome-brief]{height:90px}
+  .welcome-flow [role=status]:empty{min-height:0;margin:18px 0}
+}
+.welcome-flow nav {position:absolute; inset:54px 4% auto;display:flex;justify-content:space-between}
+.welcome-flow button,.set-mask.ob-mask [data-welcome-back] {
+  background:transparent; border:0; font:inherit; color:#516459; cursor:pointer; border-radius:30px;
+  padding:10px 17px; font-size:15px; transition:background .2s,transform .2s;
+}
+.welcome-flow button:hover,.ob-mask [data-welcome-back]:hover {background:#e9e9e3}
+.welcome-flow button:active {transform:scale(.98)}
+.welcome-flow button:disabled {cursor:wait;opacity:.6}
+.welcome-flow [data-ob-skip] {margin-left:auto}
+.welcome-step {animation:welcome-enter .48s cubic-bezier(.22,.75,.25,1) both}
+.welcome-step h1 {font-size:clamp(30px,4vw,43px);letter-spacing:-.04em;font-weight:650;margin:0 0 32px;line-height:1.25}
+.welcome-step .welcome-wordmark {font-size:clamp(60px,9vw,108px);letter-spacing:-.066em;line-height:1.12;margin:0;color:#2d453c}
+.welcome-line {font-size:clamp(19px,2.3vw,25px);color:#676c64;letter-spacing:.11em;margin:18px 0 50px;animation:welcome-enter .7s .19s both}
+.welcome-flow .welcome-primary {background:#344e43;color:white;padding:14px 36px;font-weight:600;font-size:16px;min-width:152px;box-shadow:0 3px 8px #1b392511}
+.welcome-step .welcome-primary:hover {background:#263d33}
+.welcome-step [data-welcome-start]{animation:welcome-enter .55s .38s both}
+.welcome-flow :is(input,textarea) {display:block;width:100%;box-sizing:border-box;border:1px solid #dfdfd8;background:#fff;color:#20231f;line-height:1.65;font-size:17px;font-family:inherit;padding:14px 18px;border-radius:18px;resize:none}
+.welcome-flow [data-welcome-name] {text-align:center}
+.welcome-flow :focus-visible {outline:3px solid #9eb5a9;outline-offset:3px}
+.welcome-flow fieldset {border:0;margin:32px 0 36px;padding:0}
+.welcome-flow legend {margin:auto auto 16px;font-size:16px;color:#62685e}
+.welcome-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.welcome-stages button {background:#ebeae5;padding:12px 4px}
+.welcome-stages button[aria-pressed=true]{background:#dce9de;color:#233d31;box-shadow:inset 0 0 0 1px #638573;font-weight:600}
+.welcome-draft {margin-top:14px;padding:18px 22px;text-align:left;border:1px solid #e3e4dd;border-radius:20px;background:white;animation:welcome-enter .35s both}
+.welcome-draft input {border:0;padding:0;font-weight:650;font-size:21px;color:#324c40}
+.welcome-draft small {display:block;color:#777c73;margin:10px 0 4px}
+.welcome-draft p {margin:0;line-height:1.75;white-space:pre-wrap;max-height:22vh;overflow:auto;overflow-wrap:anywhere}
+.welcome-flow [role=status]{color:#725437;min-height:1.6em;margin:10px 0;font-size:14px}
+.welcome-buttons {display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.welcome-flow footer,.ob-mask footer {position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:9px;height:48px;background:#f6f5f1}
+.welcome-flow footer i,.ob-mask footer i {background:#d3d5ce;width:7px;height:7px;border-radius:20px}
+.welcome-flow footer i.current,.ob-mask footer i.current {background:#344e43;width:19px}
+body:has(.welcome-flow) .ob-mask .set-panel {background:transparent;box-shadow:none;border:0;text-align:left;margin:auto;padding:0;width:min(100%,480px);max-height:none;overflow:visible}
+body:has(.welcome-flow) .ob-mask .set-input {background:white}
+body:has(.welcome-flow) .ob-mask .set-title {font-size:32px;letter-spacing:-.04em}
+.ob-mask [data-welcome-back] {position:fixed;left:4%;top:54px}
+body:has(.welcome-flow) .ob-mask .set-panel {transform:none;transition:none}
+.ob-mask .set-close {display:none}
+@keyframes welcome-enter {from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.welcome-flow *{animation:none!important;transition:none!important}}
+@media(max-height:660px){.welcome-flow,body:has(.welcome-flow) .set-mask.ob-mask{padding-top:84px}.welcome-step h1{margin-bottom:18px}.welcome-flow fieldset{margin:17px 0}.welcome-flow nav,.ob-mask [data-welcome-back]{top:40px}}

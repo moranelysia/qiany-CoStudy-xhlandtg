@@ -216,6 +216,7 @@ export function mount(stage) {
   }
   syncGreeting()
   window.addEventListener('costudy:account-changed', syncGreeting, { signal: lifecycle.signal })
+  window.addEventListener('costudy:card-changed', () => void fill(stage, lifecycle.signal), { signal: lifecycle.signal })
   window.addEventListener('costudy:plan-changed', () => void fill(stage, lifecycle.signal), { signal: lifecycle.signal })
   void fill(stage, lifecycle.signal)
   return () => lifecycle.abort()
@@ -414,7 +415,7 @@ async function fill(stage, signal) {
   // 称呼与左上角昵称联动：未输入昵称（显示「设置」）时默认显示「同学」，输入昵称后实时显示对应昵称。
   const title = stage.querySelector('[data-hm-title]')
   const chip = stage.querySelector('[data-hm-chip]')
-  if (title) title.textContent = '欢迎回来，' + address + '，今天也一起进步'
+  if (title) title.textContent = stats.total || activePlan ? '欢迎回来，' + address + '，今天也一起进步' : address + '，今天想学点什么？'
   if (chip) chip.textContent = counts ? '今日待复习 ' + counts.dueToday + ' 条' : '今日待复习 —'
 
   /* ---------- 四张指标卡 ---------- */
@@ -578,6 +579,8 @@ async function fill(stage, signal) {
     else emojiEl.innerHTML = ICON.sakura
   }
   if (nameEl) nameEl.textContent = (card && card.name) || '还没有角色卡'
+  const chipName = document.querySelector('.proto-picker-status-title')
+  if (chipName && card?.name) chipName.textContent = card.name
   if (roleD) {
     const p = String((card && card.personality) || '').trim()
     roleD.textContent = p ? p.slice(0, 40) : '在角色工坊里设定性格、教法与称呼'

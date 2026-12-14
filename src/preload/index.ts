@@ -319,7 +319,7 @@ const api = {
   draftDrop: (id: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('draft:drop', id),
 
   /** M3：一句话 -> 卡片草稿 + 伴学示例（不写盘） */
-  cardChatDraft: (payload: { brief: string; context?: string; create?: boolean }): Promise<{
+  cardChatDraft: (payload: { brief: string; context?: string; create?: boolean; stage?: string }): Promise<{
     ok: boolean
     draft?: Record<string, unknown>
     draftId?: string
@@ -331,7 +331,7 @@ const api = {
   }> => ipcRenderer.invoke('card:chat-draft', payload),
 
   /** M3：采用草稿 */
-  cardChatApply: (payload: { draft: Record<string, unknown>; draftId?: string; create?: boolean; name?: string }): Promise<{ ok: boolean; error?: string }> =>
+  cardChatApply: (payload: { draft: Record<string, unknown>; draftId?: string; create?: boolean; name?: string; stage?: string; address?: string }): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('card:chat-apply', payload),
 
   /** M2：学情画像（用户自己填） */

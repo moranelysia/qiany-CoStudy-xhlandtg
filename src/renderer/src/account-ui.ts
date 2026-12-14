@@ -12,7 +12,7 @@ interface LocalAccount {
 
 const STORE_KEY = 'costudy.account.v1'
 
-function readUser(): LocalAccount | null {
+export function readUser(): LocalAccount | null {
   try {
     const raw = window.localStorage.getItem(STORE_KEY)
     if (!raw) return null
@@ -25,7 +25,7 @@ function readUser(): LocalAccount | null {
   }
 }
 
-function writeUser(user: LocalAccount | null): void {
+export function writeUser(user: LocalAccount | null): void {
   try {
     if (user) window.localStorage.setItem(STORE_KEY, JSON.stringify(user))
     else window.localStorage.removeItem(STORE_KEY)
@@ -242,6 +242,7 @@ export function installAccountEntry(): void {
     void syncKeyStatus()
   }
 
+  window.addEventListener('costudy:account-changed', renderTrigger)
   trigger.addEventListener('click', openMenu)
   renderTrigger()
   void syncKeyStatus()

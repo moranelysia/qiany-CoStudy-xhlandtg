@@ -269,7 +269,7 @@ export function closeSettings(): void {
   mask = null
 }
 
-export async function openSettings(onFinish?: (connected: boolean) => void): Promise<void> {
+export async function openSettings(onFinish?: (connected: boolean) => void, onBack?: () => void): Promise<void> {
   if (onFinish && mask?.isConnected) return
   closeSettings()
   ensureStyle()
@@ -301,7 +301,7 @@ export async function openSettings(onFinish?: (connected: boolean) => void): Pro
     <div class="set-panel" role="dialog" aria-modal="true" aria-labelledby="set-title">
       <div class="set-head">
         <div class="set-head-l">
-          ${onFinish ? '<div class="set-intro">欢迎使用 CoStudy</div>' : ''}
+          ${onBack ? '<button class="set-btn ghost" type="button" data-welcome-back>‹　上一步</button>' : ''}
           <span id="set-title" class="set-title">${onFinish ? '连接你的模型' : '模型设置'}</span>
           <p class="set-sub" data-set-source>${esc(onFinish && !info.hasKey ? (isWeb ? '密钥保存在当前浏览器。' : '密钥将加密保存在本机。') + '测试连接时会将密钥发送至下方服务地址。' : subText(info.source))}</p>
         </div>
@@ -352,6 +352,7 @@ export async function openSettings(onFinish?: (connected: boolean) => void): Pro
       </div>
     </div>
   `
+  if (onBack) wrap.insertAdjacentHTML('beforeend','<footer aria-label="第 3 步，共 4 步"><i></i><i></i><i class="current"></i><i></i></footer>')
   document.body.appendChild(wrap)
   mask = wrap
 
@@ -414,6 +415,11 @@ export async function openSettings(onFinish?: (connected: boolean) => void): Pro
     closeSettings()
     onFinish?.(false)
   }
+  wrap.querySelector('[data-welcome-back]')?.addEventListener('click', () => {
+    if (saving || mask !== wrap) return
+    closeSettings()
+    onBack?.()
+  })
   wrap.querySelector('[data-set-close]')?.addEventListener('click', dismiss)
   wrap.querySelector('[data-ob-skip]')?.addEventListener('click', dismiss)
   wrap.addEventListener('click', e => {

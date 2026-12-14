@@ -1473,7 +1473,11 @@ ipcMain.handle('profile:save', (_e, patch: Record<string, unknown>) =>
   saveDeclaredProfile(config.dataDir, patch as never),
 )
 /* ---------- M3：跟 AI 聊出来 ---------- */
-ipcMain.handle('card:chat-draft', async (_e, payload: { brief?: string; context?: string; create?: boolean }) => {
+function setupStage(value: unknown): string | undefined {
+  return typeof value === 'string' && ['小学','初中','高中','大学','成人自学','不限'].includes(value) ? value : undefined
+}
+
+ipcMain.handle('card:chat-draft', async (_e, payload: { brief?: string; context?: string; create?: boolean; stage?: string }) => {
   const client = freshClient()
   if (client.name === 'stub') {
     return { ok: false, error: '请先在「模型设置」配置 API Key，再生成角色。' }
@@ -1484,7 +1488,8 @@ ipcMain.handle('card:chat-draft', async (_e, payload: { brief?: string; context?
     {
       brief: String(payload?.brief ?? ''),
       context: String(payload?.context ?? ''),
-      stage: config.stage,
+      stage: setupStage(payload.stage) ?? config.stage,
+      previewQuestion: payload.create && typeof payload.stage === 'string' ? '我有点跟不上了，你会怎么带我学？' : undefined,
     },
     current,
   )
@@ -1505,9 +1510,9 @@ ipcMain.handle('card:chat-draft', async (_e, payload: { brief?: string; context?
 })
 
 ipcMain.handle('card:chat-apply', (_e, payload: {
-  draft?: Record<string, unknown>; draftId?: string; create?: boolean; name?: string
+  draft?: Record<string, unknown>; draftId?: string; create?: boolean; name?: string; stage?: string; address?: string
 } | Record<string, string>) => {
-  const wrapped = payload as { draft?: Record<string, unknown>; draftId?: string; create?: boolean; name?: string }
+  const wrapped = payload as { draft?: Record<string, unknown>; draftId?: string; create?: boolean; name?: string; stage?: string; address?: string }
   const draftId = wrapped.draftId
   const saved = draftId && /^d-[a-z0-9]+-[a-z0-9]+$/.test(draftId)
     ? readDraft(config.dataDir, draftId)
@@ -1531,7 +1536,8 @@ ipcMain.handle('card:chat-apply', (_e, payload: {
     card.postHistoryInstructions = patch.postHistoryInstructions ?? card.postHistoryInstructions
     card.cosplay = {
       ...card.cosplay,
-      address: patch.address ?? card.cosplay.address,
+      stage: (wrapped.create && setupStage(wrapped.stage)) || card.cosplay.stage,
+      address: (wrapped.create && typeof wrapped.address === 'string' && wrapped.address.trim().slice(0, 20)) || patch.address || card.cosplay.address,
       style: patch.style ?? card.cosplay.style,
       rules: patch.rules ?? card.cosplay.rules,
       behavior: patch.behavior ?? card.cosplay.behavior,
