@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { readJson, saveJson } from '../study-plan/persistence'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { PracticeRow, PracticeAnswer, PracticeView } from '../../shared/practice'
@@ -21,15 +22,26 @@ export interface Entry extends Omit<PracticeRow, 'options' | 'history' | 'versio
 
 const file = (dir: string) => join(dir, '测验记录.json')
 function read(dir: string): Entry[] {
-  if (!existsSync(file(dir))) return []
-  const data = JSON.parse(readFileSync(file(dir), 'utf8'))
-  if (data.version !== 1 || !Array.isArray(data.entries)) throw Error('无法读取测验记录')
-  return data.entries
+  const path = file(dir)
+  if (!existsSync(path) && !existsSync(path + '.bak')) return []
+  return readJson(path, raw => {
+    const data = raw as { version: number; entries: Entry[] }
+    const validItem = (q: Item) => typeof q?.question === 'string' && typeof q.explanation === 'string' &&
+      Array.isArray(q.options) && q.options.every(o => typeof o === 'string') &&
+      Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < q.options.length
+    if (data?.version !== 1 || !Array.isArray(data.entries) || !data.entries.every(e =>
+      validItem(e) && typeof e.id === 'string' && typeof e.sessionId === 'string' && typeof e.point === 'string' &&
+      ['correct', 'correcting', 'retest', 'passed'].includes(e.stage) && (!e.variant || validItem(e.variant)) &&
+      Array.isArray(e.attempts) && e.attempts.length && e.attempts.every(a =>
+        (!a.variant || validItem(a.variant)) && Number.isFinite(Date.parse(a.at)) &&
+        Number.isInteger(a.option) && a.option >= 0 && a.option < (a.variant ?? e).options.length)
+    )) throw Error('无法读取测验记录')
+    return data.entries
+  })
 }
 function save(dir: string, entries: Entry[]): void {
   mkdirSync(dir, { recursive: true })
-  writeFileSync(file(dir) + '.tmp', JSON.stringify({ version: 1, entries }))
-  renameSync(file(dir) + '.tmp', file(dir))
+  saveJson(file(dir), { version: 1, entries })
 }
 
 export function groupId(sessionId: string, cardId: string): string {
@@ -130,7 +142,7 @@ export function practiceView(dir: string, sessionId?: string, filter?: StudyPlan
   observe?: (entry: Entry) => void): PracticeView {
   let entries: Entry[]
   try { entries = read(dir).filter(e => (sessionId === undefined || e.sessionId === sessionId) && inScope(e.plan, filter)) }
-  catch { return { total: 0, firstCorrect: 0, verified: 0, rows: [] } }
+  catch { return { unavailable: true, total: 0, firstCorrect: 0, verified: 0, rows: [] } }
   if (observe) entries.forEach(observe)
   const missed = entries.filter(e => e.stage !== 'correct')
   const rows = missed.reverse().sort((a,b) => Number(a.stage === 'passed') - Number(b.stage === 'passed')).map(e => ({

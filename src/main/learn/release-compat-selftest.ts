@@ -15,6 +15,9 @@ import { strict as assert } from 'node:assert'
 import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { activityContext, updateActivity } from './activity-record'
+import { boostRequest } from '../../shared/study-plan'
+import { retrieveMaterialChunks } from '../study-plan/parser'
 import type { StudyPlan } from '../../shared/study-plan'
 import { normalizeCard } from '../character'
 import { completeStageWithSummary } from '../study-plan/summary'
@@ -142,7 +145,10 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(calcPlanProgress(fractional).donePoints, 2)
 
   assert.equal(calcStageProgress(fractional.stages[1]), 10)
-  assert.equal(computeKeyPointProgress({studyTurns: 3, quizTotal: 1, quizCorrect: 1}), 60)
+  assert.equal(computeKeyPointProgress({studyTurns: 12}), 0)
+  assert.equal(computeKeyPointProgress({studyTurns: 3, quizTotal: 1, quizCorrect: 1}), 30)
+  assert.equal(computeKeyPointProgress({quizTotal: 1, quizCorrect: 1}), 30)
+  assert(computeKeyPointProgress({quizTotal: 4, quizCorrect: 3}) < 100)
   assert.equal(computeKeyPointProgress({quizTotal: 3, quizCorrect: 3}), 100)
   const checked = toggleStageKeyPoint(root, legacy.id, 'stage-2', 'point-3', true)!
   assert.equal(calcPlanProgress(checked).progressPercent, 0)
@@ -180,6 +186,11 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   const retest = trackStudyPlanProgress(root, { ...ref, kind: 'quiz', explicitPointId: point.id, correct: false })
   assert.equal(retest?.stages[1].keyPoints[0].delayedCheck, 'missed')
   assert.equal(retest?.stages[1].keyPoints[0].quizTotal, 2)
+  assert.equal(retest?.stages[1].keyPoints[0].done, true)
+  const boost = updated.stages[1].progressReport!.pointEvaluations[0]
+  const request = boostRequest(boost)
+  assert(request.includes(boost.name) && !/costudy-|提升方案|真实进度/.test(request))
+  assert(boost.improvementPlan && buildStudyPlanPromptBlock(root, request).includes(boost.improvementPlan))
   writeFileSync(join(planDir, 'plan.json'), JSON.stringify(updated))
   const passed = trackStudyPlanProgress(root, { ...ref, kind: 'quiz', explicitPointId: point.id, correct: true })
   assert.equal(passed?.stages[1].keyPoints[0].delayedCheck, 'passed')
@@ -208,6 +219,26 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(practiceView(root).rows[0].stage, 'passed')
   assert.equal(practiceView(root).firstCorrect, 1)
   assert.equal(practiceView(root, 'other').total, 0)
+  const recovery = join(root, 'practice-recovery')
+  const module = {version: 1 as const, id: 'module', title: '测试', topic: '练习', instruction: '', html: '', css: '', js: '', data: '{}'}
+  updateActivity(recovery, 'test', module, {type: 'start'})
+  const activityFile = join(recovery, '交互练习', 'test-module.json')
+  writeFileSync(activityFile, '{')
+  assert.equal(activityContext(recovery, 'test', module)?.attempts, 1)
+  writeFileSync(activityFile, '{')
+  writeFileSync(activityFile + '.bak', '{')
+  assert.equal(activityContext(recovery, 'test', module), undefined)
+  assert.throws(() => updateActivity(recovery, 'test', module, {type: 'start'}))
+  assert.equal(readFileSync(activityFile, 'utf8'), '{')
+  const log = join(recovery, '测验记录.json')
+  assert(recordPractice(recovery, ctx, [q], [0]))
+  writeFileSync(log, '{"version":1,"entries":[{}]}')
+  assert.equal(practiceView(recovery).rows.length, 1)
+  writeFileSync(log, '{')
+  writeFileSync(log + '.bak', '{')
+  assert(practiceView(recovery).unavailable)
+  assert.throws(() => recordPractice(recovery, ctx, [q], [0]))
+  assert.equal(readFileSync(log, 'utf8'), '{')
   assert.deepEqual(listPoints(root), previousPoints)
   const vocab = { ...ctx, source: '核验词库' as const, cardId: 'two' }
   const verified = { ...q, options: ['安静的', '渴望的'] }
@@ -246,6 +277,15 @@ export async function verifyReleaseCompatibility(): Promise<void> {
     createdAt:stamp,updatedAt:stamp,activeStageIndex:0,stages:[{id:'intro',index:0,title:'词汇',goal:'eager',
       estimatedMinutes:20,sourceRefs:['第一章'],chunkIds:['c1'],keyPoints:[],status:'active'}]},
     [{id:'c1',fileName:'测试教材.pdf',sectionTitle:'第一章',page:3,text:'eager 词汇原文 <script>测试</script>'}])
+  assert(buildStudyPlanPromptBlock(root, '怎么计算圆的面积', material).includes('不得声称来自教材'))
+  assert.equal(material.length, 0)
+  const sources = readPlanSources(root, scope.planId)
+  assert.deepEqual(retrieveMaterialChunks(sources, 'eager', ['missing']), [])
+  assert.deepEqual(retrieveMaterialChunks(sources, '为什么？'), [])
+  const tail = { ...sources[0], text: '前'.repeat(1200) + 'eager' }
+  assert(retrieveMaterialChunks([tail], 'eager')[0].text.endsWith('eager'))
+  assert.deepEqual(retrieveMaterialChunks([{...tail, sectionTitle:'quiet'}], 'quiet'), [])
+  console.log('[QUIZTEST] PASS practice evidence, matched citations, private boost advice and recovery')
   assert(buildStudyPlanPromptBlock(root, 'eager', material).includes('词汇原文'))
   assert.equal(material[0].location, '测试教材.pdf p.3 · 第一章')
   appendMessage(root, roleA.id, 'assistant', '测验', undefined, {studyPlan:scope,material,quiz:{id:'one',...q}})

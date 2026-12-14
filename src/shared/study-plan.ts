@@ -164,12 +164,21 @@ export interface StudyPlanCompleteResult {
   error?: string
 }
 
+/** Visible request only. Keep the report's private teaching guidance out of chat history. */
+export function boostRequest(ev: Pick<StagePointEvaluation, 'name' | 'boostAction' | 'progress'>): string {
+  const topic = '「' + ev.name + '」'
+  const mode = ev.boostAction || (ev.progress ? 'both' : 'teach')
+  if (mode === 'quiz') return '请围绕' + topic + '出一道练习题，让我自己试试。'
+  if (mode === 'teach') return '请带我学一遍' + topic + '，再出一道基础题。'
+  return '请讲讲' + topic + '容易出错的地方，再出一道变式题。'
+}
+
 export function practiceEvidence(point: Pick<StageKeyPoint, 'quizTotal' | 'quizCorrect' | 'studyTurns' | 'delayedCheck'>): string {
-  if (!point.quizTotal) return `对话 ${point.studyTurns ?? 0} 轮 · 尚无作答证据`
+  if (!point.quizTotal) return `对话 ${point.studyTurns ?? 0} 轮 · 尚无核验作答`
   const stability = point.delayedCheck === 'passed' ? '间隔复测通过' : point.delayedCheck === 'missed' ? '间隔复测需巩固' : '待间隔复测'
   const correct = point.quizCorrect ?? 0
-  const estimate = point.quizTotal < 3 ? '掌握度待验证' : '掌握度估计 ' + Math.round(correct / point.quizTotal * 100) + '%'
-  return `答对 ${correct}/${point.quizTotal} · ${estimate} · ${stability}`
+  const estimate = point.quizTotal < 3 ? '掌握度待验证' : '核验正确率 ' + Math.round(correct / point.quizTotal * 100) + '%'
+  return `核验首答 ${correct}/${point.quizTotal} · ${estimate} · ${stability}`
 }
 
 // Task checkboxes are independent of practice evidence, including on old plans.

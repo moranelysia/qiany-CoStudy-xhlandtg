@@ -136,7 +136,9 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
       .join('')
   }
 
-  const practice = data.practice?.total ? practiceList(data.practice) : ''
+  const practice = data.practice?.unavailable
+    ? '<li class="ov-empty" role="alert">测验记录暂时无法读取，错题统计可能不完整。请保留原文件并从备份恢复。</li>'
+    : data.practice?.total ? practiceList(data.practice) : ''
   if (!data.mistakes.length) return practice || '<li class="ov-empty">没有未纠正的错题</li>'
   return practice + data.mistakes
     .map((m) => {

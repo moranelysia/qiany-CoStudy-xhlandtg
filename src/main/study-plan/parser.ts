@@ -536,16 +536,28 @@ export function retrieveMaterialChunks(
   if (!chunks.length) return []
   const preferredSet = new Set(preferredIds)
   const pool = preferredSet.size ? chunks.filter((c) => preferredSet.has(c.id)) : chunks
-  const candidates = pool.length ? pool : chunks
+  if (!pool.length || topK <= 0) return []
+  const candidates = pool
 
-  const qTokens = Array.from(new Set(tokenize(query)))
-  if (!qTokens.length) return candidates.slice(0, topK)
+  const keywords = query.replace(/请问|为什么|怎么|什么|如何|解释|一下|帮我|这个|讲解|一道|题目|练习|例子|继续|请你|出题|关于|可以|能否/g, ' ')
+  const qTokens = Array.from(new Set(tokenize(keywords))).filter(t =>
+    t.length > 1 && !/^\d+$/.test(t) && !['the', 'is', 'of', 'in', 'what', 'to', 'and', 'an'].includes(t))
+  if (!qTokens.length) return []
 
   const docs = candidates.map((chunk) => {
-    const tokens = tokenize(chunk.sectionTitle + '\n' + chunk.text)
+    // Rank what the student will actually see, including matches near the end of a chunk.
+    const lower = chunk.text.toLowerCase()
+    const offsets = [0, Math.max(0, lower.length - 750)]
+    const relevance = (start: number) => {
+      const part = lower.slice(start, start + 750)
+      return qTokens.reduce((n, token) => n + Number(part.includes(token)), 0)
+    }
+    const start = offsets[1] && relevance(offsets[1]) > relevance(0) ? offsets[1] : 0
+    const excerpt = { ...chunk, text: chunk.text.slice(start, start + 750) }
+    const tokens = tokenize(excerpt.text)
     const tf = new Map<string, number>()
     for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1)
-    return { chunk, tf, len: tokens.length }
+    return { chunk: excerpt, tf, len: tokens.length }
   })
   const avgLen = docs.reduce((s, d) => s + d.len, 0) / docs.length || 1
   const df = new Map<string, number>()
@@ -558,17 +570,20 @@ export function retrieveMaterialChunks(
   const N = docs.length
   const scored = docs.map((d) => {
     let score = 0
+    let matches = 0
     for (const qt of qTokens) {
       const f = d.tf.get(qt) ?? 0
       if (!f) continue
+      matches++
       const n = df.get(qt) ?? 0
       const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5))
       score += idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + (B * d.len) / avgLen)))
     }
-    return { chunk: d.chunk, score }
+    // Require corroborating terms for long queries. Keep single vocabulary lookups.
+    return { chunk: d.chunk, score: matches >= Math.min(2, Math.ceil(qTokens.length / 3)) ? score : 0 }
   })
 
   scored.sort((a, b) => b.score - a.score)
   const hits = scored.filter((s) => s.score > 0).slice(0, topK).map((s) => s.chunk)
-  return hits.length ? hits : candidates.slice(0, Math.min(2, topK))
+  return hits
 }

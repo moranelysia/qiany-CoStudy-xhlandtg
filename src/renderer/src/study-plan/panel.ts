@@ -1,4 +1,4 @@
-import { calcPlanProgress, practiceEvidence, practiceProgress } from '../../../shared/study-plan'
+import { boostRequest, calcPlanProgress, practiceEvidence, practiceProgress } from '../../../shared/study-plan'
 /**
  * 教材学习方案侧栏与实时学习报告卡片。
  *
@@ -332,7 +332,7 @@ function buildSummaryInnerHtml(
             ? summary.isGraduation
               ? '本阶段练习进度已满'
               : '本阶段练习进度已满 · 学习报告'
-            : `📊 阶段实时学习报告 · 当前进度 ${stagePct}%`
+            : `📊 阶段实时学习报告 · 核验练习进度 ${stagePct}%`
         }</span>
         <h3 class="sp-sum-title">${esc(stage.title)}</h3>
       </div>
@@ -356,7 +356,7 @@ function buildSummaryInnerHtml(
                 ? Math.max(0, Math.min(100, Math.round(Number(ev.progress))))
                 : Math.round((Number(ev.mastery) || 0) * 100)
             const mastered = pct >= 100
-            const statusLabel = mastered ? '100% · 练习完成' : pct === 0 ? '0% · 暂无记录' : `${pct}% · 待提升`
+            const statusLabel = mastered ? '100% · 练习完成' : pct === 0 ? '待核验' : `${pct}% · 待提升`
             const pctCls = mastered ? 'is-full' : pct > 0 ? 'is-mid' : ''
             return `
           <div class="sp-sum-eval${mastered ? ' is-mastered' : ''}">
@@ -415,23 +415,7 @@ function triggerKeyPointBoost(
   ev: StagePointEvaluation,
   closeModal?: () => void,
 ): void {
-  const pct =
-    ev.progress !== undefined && Number.isFinite(Number(ev.progress))
-      ? Math.round(Number(ev.progress))
-      : Math.round((Number(ev.mastery) || 0) * 100)
-  const advice = String(
-    ev.improvementPlan || '先讲清核心思路与进阶公式，再出针对性练习题提高准确率',
-  ).trim()
-  const mode = ev.boostAction || (pct === 0 ? 'teach' : 'both')
-  let prompt = ''
-  if (mode === 'quiz') {
-    prompt = `我想重点提升「${ev.name}」（目前真实进度 ${pct}%）。请严格按照这个提升方案直接给我出 1 道有针对性的互动练习题（用 costudy-quiz 题卡），帮我检验思路并提高准确率：\n提升方案：${advice}`
-  } else if (mode === 'teach') {
-    prompt = `我想开始学习并提升「${ev.name}」（目前真实进度 ${pct}%）。请严格按照这个提升方案先带我系统讲透核心概念、公式与解题步骤，并出一道基础互动题帮我上手：\n提升方案：${advice}`
-  } else {
-    prompt = `我想把「${ev.name}」（目前真实进度 ${pct}%）提升到 100%。请严格按照这个提升方案先帮我补讲关键思路/进阶技巧与避坑点，然后出一道针对性互动练习题（costudy-quiz）检验：\n提升方案：${advice}`
-  }
-
+  const prompt = boostRequest(ev)
   closeModal?.()
   const dispatchSend = async (): Promise<void> => {
     if (plan && stage && plan.stages[plan.activeStageIndex]?.id !== stage.id) {
@@ -663,7 +647,7 @@ function buildPlanHtml(plan: StudyPlan | null): string {
         </div>
       </div>
       <div class="sp-prog-meta">
-        <span>练习进度 · 已勾选 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
+        <span>核验练习进度 · 已勾选 ${prog.donePoints} / ${prog.totalPoints} 知识点</span>
         <b>${prog.progressPercent}%</b>
       </div>
       <div class="sp-prog-track"><div class="sp-prog-fill" style="width:${prog.progressPercent}%"></div></div>

@@ -52,4 +52,4 @@ export interface PracticeRow {
   history: Array<{ variant?: string; explanation?: string; kind: '首答' | '订正' | '复测'; answer: string; correct: boolean; at: string }>
 }
 export interface PracticeAnswer { id: string; version: number; option: number }
-export interface PracticeView { verified: number; total: number; firstCorrect: number; rows: PracticeRow[] }
+export interface PracticeView { unavailable?: boolean; verified: number; total: number; firstCorrect: number; rows: PracticeRow[] }

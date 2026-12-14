@@ -289,9 +289,6 @@ export async function generateStudyPlanDraft(
       const title = /^第\s*[\d一二三四五六七八九十]+\s*阶段/.test(rawTitle) ? rawTitle : `第 ${idx + 1} 阶段：${rawTitle}`
       const goal = String(rs.goal ?? '').trim() || `掌握本阶段核心知识并通过练习检验。`
       const mins = Number(rs.estimatedMinutes)
-      const refs = Array.isArray(rs.sourceRefs)
-        ? rs.sourceRefs.map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 4)
-        : []
       const rawCids = Array.isArray(rs.chunkIds)
         ? rs.chunkIds.map((x) => String(x ?? '').trim()).filter((id) => chunkIdSet.has(id))
         : []
@@ -299,6 +296,10 @@ export async function generateStudyPlanDraft(
         .slice(idx * perFallback, (idx + 1) * perFallback)
         .map((c) => c.id)
       const chunkIds = rawCids.length ? rawCids : fallbackCids
+      // Source labels come from parsed files, never model-provided page numbers.
+      const selected = new Set(chunkIds)
+      const refs = [...new Set(allChunks.filter(c => selected.has(c.id)).map(c =>
+        c.fileName + (c.page ? ' p.' + c.page : '') + ' · ' + c.sectionTitle))].slice(0, 4)
       const rawKps = Array.isArray(rs.keyPoints)
         ? rs.keyPoints.map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 6)
         : []
@@ -310,7 +311,7 @@ export async function generateStudyPlanDraft(
         title,
         goal,
         estimatedMinutes: Number.isFinite(mins) && mins >= 10 && mins <= 240 ? Math.round(mins) : 30,
-        sourceRefs: refs.length ? refs : [sourceFiles[0]?.fileName ?? '学习资料'],
+        sourceRefs: refs,
         chunkIds,
         keyPoints: kps.map((name, ki) => ({
           id: `kp-${idx + 1}-${ki + 1}`,

@@ -3,7 +3,7 @@ import type { StudyPlanRef } from '../../shared/study-plan'
 import { dayKeyOf } from '../study-time'
 import { inScope } from './practice'
 import { loadMessages } from './session-store'
-import { updateActivity } from './activity-record'
+import { activityContext } from './activity-record'
 import { readSubmittedQuiz } from '../../shared/quiz-set'
 
 // Read-only. Never start an exercise or change the active plan while painting home.
@@ -27,7 +27,11 @@ export function resumeLesson(dir: string, id: string, plan: StudyPlanRef | null,
     const module = msg.generated.module
     if (!/^[\da-f-]{36}$/.test(module.id)) break
     result.point ||= module.topic || module.title
-    const record = updateActivity(dir, id, module, { type: 'read' })
+    const record = activityContext(dir, id, module)
+    if (!record) {
+      result.pending = '上次练习记录暂时无法读取，请检查备份'
+      break
+    }
     if (!record.completedAt && (module.questionCount ? !readSubmittedQuiz(module, record.state) :
       module.assessment || (msg === last && record.attempts))) {
       result.moduleId = module.id

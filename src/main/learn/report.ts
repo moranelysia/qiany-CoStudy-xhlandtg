@@ -154,7 +154,7 @@ export function buildSessionReportHtml(input: ReportInput): string {
   const { session } = input
   const at = input.generatedAt ?? new Date().toISOString()
   const done = session.points.filter((p) => p.taught).length
-  const first = input.practice?.total ? pct(input.practice.firstCorrect / input.practice.total) : '尚未测评'
+  const first = input.practice?.unavailable ? '记录不可用' : input.practice?.total ? pct(input.practice.firstCorrect / input.practice.total) : '尚未测评'
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -299,7 +299,7 @@ export function buildSessionReportHtml(input: ReportInput): string {
   </section>
 
   <section>
-    ${input.practice?.total ? '<h2>本节测验</h2><p>按参考答案首答正确 ' + input.practice.firstCorrect + ' / ' + input.practice.total +
+    ${input.practice?.unavailable ? '<p>测验记录暂时无法读取，报告未包含这部分数据。</p>' : input.practice?.total ? '<h2>本节测验</h2><p>按参考答案首答正确 ' + input.practice.firstCorrect + ' / ' + input.practice.total +
       ' · 待订正 ' + input.practice.rows.filter(r => r.stage === 'correcting').length +
       ' · 待复测 ' + input.practice.rows.filter(r => r.stage === 'retest').length +
       ' · 复测通过 ' + input.practice.rows.filter(r => r.stage === 'passed').length + ' · 本地核验 ' + input.practice.verified + ' 题，其余为模型参考答案</p>' : ''}
