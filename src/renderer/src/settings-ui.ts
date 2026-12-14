@@ -1,16 +1,5 @@
-/**
- * 模型设置面板（P2 的界面部分）。
- *
- * 风格沿用全站：液态玻璃 + 苹果式克制 ——
- *   · 一层毛玻璃底（blur 28 / saturate 180），不用边框，靠投影分层
- *   · 圆角 26px，和「学习者画像」浮层同一套规格
- *   · 入场 scale(.96) + opacity（不用 scale(0)），180ms ease-out
- *   · 文字层级只有三级：标题 / 标签 / 说明，全部中性灰阶
- *
- * 安全：输入框是 password 型，保存后立刻清空；界面永远不显示已存的密钥。
- */
-
-import { resetOnboarding, showOnboarding } from './onboarding'
+/** 首次连接和日常设置共用同一份表单，已存密钥始终只显示占位符。 */
+import { showOnboarding } from './onboarding'
 
 const STYLE_ID = 'settings-ui-style'
 
@@ -64,7 +53,11 @@ const CSS = `
 @starting-style { .set-mask { opacity: 0; } }
 
 .set-panel {
-  width: min(468px, calc(100vw - 48px));
+  box-sizing: border-box;
+  width: min(500px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 26px 28px 22px;
   border-radius: 22px;
   border: 1px solid #e8e5df;
@@ -192,6 +185,7 @@ const CSS = `
 
 .set-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -232,6 +226,16 @@ const CSS = `
 }
 .set-btn.primary:hover { background: #243d33; border-color: #243d33; }
 .set-btn:disabled { opacity: 0.5; cursor: default; }
+.set-mask.ob-mask { z-index: 120; }
+.set-intro { color: #2f4d41; font-size: 13px; font-weight: 650; margin-bottom: 7px; }
+.set-actions [data-ob-skip] { margin-right: auto; }
+.set-status, .set-sub { overflow-wrap: anywhere; }
+@media (max-width: 480px), (max-height: 560px) {
+  .set-panel { padding: 18px; border-radius: 18px; }
+  .set-head, .set-field { margin-bottom: 12px; }
+  .set-actions { gap: 5px; padding-top: 12px; margin-top: 12px; }
+  .set-actions .set-btn { padding: 0 9px; }
+}
 `
 
 interface SettingsInfo {
@@ -265,7 +269,8 @@ export function closeSettings(): void {
   mask = null
 }
 
-export async function openSettings(): Promise<void> {
+export async function openSettings(onFinish?: (connected: boolean) => void): Promise<void> {
+  if (onFinish && mask?.isConnected) return
   closeSettings()
   ensureStyle()
 
@@ -276,6 +281,7 @@ export async function openSettings(): Promise<void> {
   }
 
   const info = (await api.settingsGet()) as SettingsInfo
+  if (mask?.isConnected) return
   const isWeb = document.documentElement.dataset.platform === 'web'
   const subText = (source: SettingsInfo['source']) => {
     if (source === 'env') return '当前使用环境变量中的密钥（优先级最高），界面不会显示明文'
@@ -290,13 +296,14 @@ export async function openSettings(): Promise<void> {
   }
 
   const wrap = document.createElement('div')
-  wrap.className = 'set-mask'
+  wrap.className = onFinish ? 'set-mask ob-mask' : 'set-mask'
   wrap.innerHTML = `
-    <div class="set-panel" role="dialog" aria-label="模型设置">
+    <div class="set-panel" role="dialog" aria-modal="true" aria-labelledby="set-title">
       <div class="set-head">
         <div class="set-head-l">
-          <span class="set-title">模型设置</span>
-          <p class="set-sub" data-set-source>${esc(subText(info.source))}</p>
+          ${onFinish ? '<div class="set-intro">欢迎使用 CoStudy</div>' : ''}
+          <span id="set-title" class="set-title">${onFinish ? '连接你的模型' : '模型设置'}</span>
+          <p class="set-sub" data-set-source>${esc(onFinish && !info.hasKey ? (isWeb ? '密钥保存在当前浏览器。' : '密钥将加密保存在本机。') + '测试连接时会将密钥发送至下方服务地址。' : subText(info.source))}</p>
         </div>
         <button class="set-close" type="button" data-set-close aria-label="关闭">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
@@ -326,7 +333,7 @@ export async function openSettings(): Promise<void> {
         </datalist>
       </label>
 
-      ${isWeb ? '' : `<div class="set-field">
+      ${isWeb || onFinish ? '' : `<div class="set-field">
         <span class="set-label" title="模型跑代码时，只有这个目录里的写入不需要确认">代码工作区</span>
         <div class="set-row">
           <input class="set-input" data-set-ws readonly title="用右边的按钮选择目录" />
@@ -334,13 +341,14 @@ export async function openSettings(): Promise<void> {
         </div>
       </div>`}
 
-      <div class="set-status" data-set-status></div>
+      <div class="set-status" role="status" data-set-status></div>
 
       <div class="set-actions">
-        <button class="set-btn ghost" type="button" data-set-replay title="重新播放首启引导">重看引导</button>
-        <button class="set-btn ghost ghost-danger" type="button" data-set-clear>清除密钥</button>
+        ${onFinish ? '<button class="set-btn ghost" type="button" data-ob-skip>先跳过</button>' : `
+          <button class="set-btn ghost" type="button" data-set-replay>重看引导</button>
+          <button class="set-btn ghost ghost-danger" type="button" data-set-clear>清除密钥</button>`}
         <button class="set-btn" type="button" data-set-test>测试连接</button>
-        <button class="set-btn primary" type="button" data-set-save>保存</button>
+        <button class="set-btn primary" type="button" data-set-save>${onFinish ? '保存并继续' : '保存'}</button>
       </div>
     </div>
   `
@@ -400,37 +408,26 @@ export async function openSettings(): Promise<void> {
     say('这台机器上系统加密不可用，将无法保存密钥', 'err')
   }
 
-  wrap.querySelector('[data-set-close]')?.addEventListener('click', closeSettings)
-  wrap.addEventListener('click', (e) => {
-    if (e.target === wrap) closeSettings()
+  let saving = false
+  const dismiss = () => {
+    if (saving || mask !== wrap) return
+    closeSettings()
+    onFinish?.(false)
+  }
+  wrap.querySelector('[data-set-close]')?.addEventListener('click', dismiss)
+  wrap.querySelector('[data-ob-skip]')?.addEventListener('click', dismiss)
+  wrap.addEventListener('click', e => {
+    if (!onFinish && e.target === wrap) dismiss()
   })
-  wrap.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeSettings()
+  wrap.addEventListener('keydown', e => {
+    if (e.key === 'Escape') dismiss()
   })
   if (!info.hasKey) keyInput.focus()
-
-  wrap.querySelector('[data-set-save]')?.addEventListener('click', () => {
-    void (async () => {
-      const patch: { apiKey?: string; baseUrl?: string; model?: string } = {
-        baseUrl: baseInput.value.trim(),
-        model: modelInput.value.trim() || info.model,
-      }
-      if (keyInput.value.trim()) patch.apiKey = keyInput.value.trim()
-      const result = await api.settingsSave(patch)
-      if (result.ok) {
-        keyInput.value = ''
-        await refreshKeyStatus()
-        say('已保存。可以点「测试连接」确认能不能通。', 'ok')
-      } else {
-        say('保存失败：' + (result.error ?? '未知原因'), 'err')
-      }
-    })()
-  })
+  else if (onFinish) modelInput.focus()
 
   wrap.querySelector('[data-set-replay]')?.addEventListener('click', () => {
     closeSettings()
-    resetOnboarding()
-    window.setTimeout(() => showOnboarding(true), 120)
+    showOnboarding(true)
   })
 
   wrap.querySelector('[data-set-clear]')?.addEventListener('click', () => {
@@ -443,26 +440,63 @@ export async function openSettings(): Promise<void> {
   })
 
   const testButton = wrap.querySelector<HTMLButtonElement>('[data-set-test]')!
-  testButton.addEventListener('click', async () => {
-    testButton.disabled = true
-    say('正在连接…')
+  const saveButton = wrap.querySelector<HTMLButtonElement>('[data-set-save]')!
+  const controls = wrap.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
+    'input, [data-set-save], [data-set-test], [data-set-clear], [data-set-replay]')
+  const connect = async (persist: boolean) => {
+    if (testButton.disabled) return
+    const key = keyInput.value.trim()
+    if (onFinish && !key && !info.hasKey) {
+      say('请填写 API Key，或选择「先跳过」。', 'err')
+      keyInput.focus()
+      return
+    }
+    const patch = {
+      ...(key ? { apiKey: key } : {}),
+      baseUrl: baseInput.value.trim(),
+      model: modelInput.value.trim() || info.model,
+    }
+    controls.forEach(control => { control.disabled = true })
     try {
-      const result = await api.settingsTest({
-        apiKey: keyInput.value.trim() || undefined,
-        baseUrl: baseInput.value.trim(),
-        model: modelInput.value.trim() || info.model,
-      })
-      if (result.ok) {
-        say('连接正常 · ' + result.ms + 'ms · ' + result.client, 'ok')
+      // 首启先验证当前表单。测试期间仍可跳过，关闭后不再写入配置。
+      if (!persist || onFinish) {
+        say('正在连接…')
+        const test = await api.settingsTest(patch)
+        if (mask !== wrap) return
+        if (!test.ok) {
+          say(test.error ?? '连接失败，请检查模型设置。', 'err')
+          return
+        }
+        if (!persist) {
+          say('连接正常 · ' + test.ms + 'ms · ' + test.client, 'ok')
+          return
+        }
+      }
+      saving = true
+      say('正在保存…')
+      const result = await api.settingsSave(patch)
+      if (mask !== wrap) return
+      if (!result.ok) {
+        say(result.error ?? '保存失败，请重试。', 'err')
+        return
+      }
+      keyInput.value = ''
+      if (onFinish) {
+        closeSettings()
+        onFinish(true)
       } else {
-        say(result.error ?? '连接失败，请检查模型设置。', 'err')
+        await refreshKeyStatus()
+        say('已保存。可以点「测试连接」确认能否连接。', 'ok')
       }
     } catch {
-      say('暂时无法测试连接，请重试。', 'err')
+      say(saving ? '暂时无法保存设置，请重试。' : '暂时无法连接模型，请重试。', 'err')
     } finally {
-      testButton.disabled = false
+      saving = false
+      controls.forEach(control => { control.disabled = false })
     }
-  })
+  }
+  testButton.addEventListener('click', () => void connect(false))
+  saveButton.addEventListener('click', () => void connect(true))
 }
 
 /**

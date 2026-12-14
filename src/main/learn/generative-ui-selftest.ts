@@ -52,6 +52,11 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const payload = JSON.parse(body) as { messages: Array<{ role: string; content: string }>; stream?: boolean; tools?: Array<{ function: { name: string } }> }
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
+      if (prompt === '测试' && guide.includes('连接正常')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: '连接正常' } }] }))
+        return
+      }
       requests++
       if (guide.includes('【演示修复】')) {
         if (prompt.startsWith('本轮要求：演示斜面滑块接口修复')) {
@@ -382,10 +387,71 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
   }
 
   try {
+    await wait('first launch', () => host('!!document.querySelector(".ob-mask .set-panel")'))
+    check(await host(`(() => {
+      const q = s => document.querySelector('.ob-mask ' + s)
+      return q('[data-set-key]').type === 'password' && !q('[data-set-key]').value &&
+        !!q('[data-set-base]') && !!q('[data-set-model]') && !q('[data-set-clear]') && !q('[data-set-ws]')
+    })()`), 'First-run model fields or key privacy')
+    await screenshot('first-run.png')
+    await host('document.querySelector("[data-set-base]").value="invalid"; document.querySelector("[data-set-save]").click()')
+    await wait('connection error', () => host('!!document.querySelector(".ob-mask [data-tone=err]")'))
+    await host('document.querySelector("[data-ob-skip]").click()')
+    check(await host('localStorage.getItem("costudy.onboarding")==="done" && !document.querySelector(".ob-mask")'), 'Skip onboarding')
+    await host('document.querySelector("[data-acc-trigger]").click()')
+    await wait('account settings', () => host('!!document.querySelector("[data-acc-act=api]")'))
+    await host('document.querySelector("[data-acc-act=api]").click()')
+    await wait('normal model settings', () => host('!!document.querySelector("[data-set-ws]")'))
+    await host('document.querySelector("[data-set-replay]").click()')
+    await wait('replay shared settings', () => host('!!document.querySelector(".ob-mask [data-set-model]")'))
+    await host('document.querySelector("[data-set-base]").value=' + JSON.stringify(local) +
+      ';document.querySelector("[data-set-model]").value="mock-genui";document.querySelector("[data-set-test]").click()')
+    await wait('test local model', () => host('!!document.querySelector(".ob-mask [data-tone=ok]")'))
+    await host('document.querySelector("[data-set-save]").click()')
+    await wait('role setup after save', () => host('!!document.querySelector("[data-mh-close]") && !document.querySelector(".ob-mask")'))
+    await host('document.querySelector("[data-mh-close]").click()')
+    console.log('[GENUITEST] PASS shared first-run settings, failure, skip, replay, test and save')
     await openChat()
     await host('window.costudy.profileSetEnabled(false)')
     await prompt('选择排序为什么要先记住最小值的位置？')
     check(await host('document.querySelector(".learn-thread .learn-bubble.ai, .learn-msg.ai .learn-bubble") !== null'), 'Explanation missing')
+    check(await host(`(async () => {
+      const bubble = document.querySelector('.learn-msg.ai .learn-bubble.has-copy')
+      const box = document.querySelector('.v-comp .dock input.input')
+      const bar = document.querySelector('.reply-selection')
+      const selection = getSelection()
+      const next = () => new Promise(resolve => setTimeout(resolve, 70))
+      const draft = box.value
+      let copied = ''
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copied = t } } })
+      try {
+        bubble.querySelector('.msg-actions button').click()
+        await next()
+        if (bar.hidden || !selection.toString() || selection.toString().includes('选择文本')) return false
+        const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT)
+        let node
+        while ((node = walker.nextNode()) && node.data.trim().length < 4) {}
+        if (!node || getComputedStyle(node.parentElement).userSelect !== 'text') return false
+        const offset = node.data.indexOf(node.data.trim())
+        const snippet = node.data.slice(offset, offset + 3).trim()
+        selection.setBaseAndExtent(node, offset, node, offset + 3)
+        await next()
+        if (bar.hidden) return false
+        bar.firstElementChild.click()
+        if (copied !== snippet) return false
+        box.value = '这里为什么？'
+        document.dispatchEvent(new Event('selectionchange'))
+        bar.lastElementChild.click()
+        if (box.value !== '引用「' + snippet + '」 这里为什么？' || !bar.hidden || document.activeElement !== box) return false
+        bubble.querySelector('[data-copy]').click()
+        return copied.includes(snippet) && copied.length > snippet.length
+      } finally {
+        delete navigator.clipboard
+        selection.removeAllRanges()
+        box.value = draft
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })()`), 'Reply selection, copy, quote and draft retention')
     await widget('initial array', 'document.querySelector(".nums")?.textContent === "7351"')
     await widget('CoStudy theme overrides the generated primary button color',
       'getComputedStyle(document.querySelector(".study-primary")).backgroundColor === "rgb(47, 77, 65)"')

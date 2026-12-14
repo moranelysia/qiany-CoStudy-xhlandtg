@@ -145,6 +145,93 @@ function writeComposer(input: HTMLInputElement, text: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+async function copyReply(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    window.__toast?.('已复制')
+  } catch {
+    window.__toast?.('复制失败，请选中文字后按 Ctrl+C')
+  }
+}
+
+function installReplySelection(): void {
+  const bar = document.createElement('div')
+  bar.className = 'reply-selection'
+  bar.setAttribute('role', 'group')
+  bar.setAttribute('aria-label', '选中文字')
+  bar.hidden = true
+  document.body.appendChild(bar)
+  const hide = () => { bar.hidden = true }
+  function selected() {
+    const selection = window.getSelection()
+    if (!selection?.rangeCount || selection.isCollapsed) return
+    const range = selection.getRangeAt(0)
+    const start = range.startContainer
+    const el = start instanceof Element ? start : start.parentElement
+    const bubble = el?.closest('.learn-msg.ai .learn-bubble')
+    const t = thread()
+    if (!bubble || !t?.contains(bubble) || !bubble.contains(range.endContainer)) return
+    const text = selection.toString().trim()
+    if (text) return { text, range, t }
+  }
+  function show() {
+    const pick = selected()
+    if (!pick) return hide()
+    const rect = pick.range.getBoundingClientRect()
+    const bounds = pick.t.getBoundingClientRect()
+    const top = Math.max(bounds.top, rect.top, 0)
+    const bottom = Math.min(bounds.bottom, rect.bottom, innerHeight)
+    if (bottom <= top) return hide()
+    bar.hidden = false
+    const x = rect.left + (rect.width - bar.offsetWidth) / 2
+    const y = top - bar.offsetHeight - 8
+    bar.style.left = Math.max(6, Math.min(x, innerWidth - bar.offsetWidth - 6)) + 'px'
+    bar.style.top = (y >= 6 ? y : Math.min(bottom + 8, innerHeight - bar.offsetHeight - 6)) + 'px'
+  }
+  // Keep the native range alive while the pointer moves to the toolbar.
+  bar.addEventListener('mousedown', e => e.preventDefault())
+  for (const label of ['复制', '引用']) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.onclick = () => {
+      const pick = selected()
+      hide()
+      if (!pick) return
+      if (label === '复制') {
+        void copyReply(pick.text)
+        return
+      }
+      const input = composer(pick.t)
+      if (!input) return
+      const quote = pick.text.replace(/\r?\n+/g, ' ')
+      window.getSelection()?.removeAllRanges()
+      writeComposer(input, '引用「' + quote + '」 ' + input.value)
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
+    }
+    bar.appendChild(button)
+  }
+  let dragging = false
+  document.addEventListener('pointerdown', e => {
+    if (bar.contains(e.target as Node)) return
+    dragging = e.target instanceof Element && !!e.target.closest('.learn-msg.ai .learn-bubble')
+    hide()
+  }, true)
+  document.addEventListener('pointerup', () => {
+    if (!dragging) return
+    dragging = false
+    show()
+  }, true)
+  document.addEventListener('pointercancel', () => { dragging = false }, true)
+  document.addEventListener('selectionchange', () => { if (!dragging) show() })
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hide() })
+  document.addEventListener('scroll', e => {
+    if (!bar.hidden && (e.target === document || e.target === thread())) hide()
+  }, true)
+  window.addEventListener('resize', hide)
+}
+
 function bindComposerSession(t: HTMLElement, id: string): void {
   const input = composer(t)
   if (!input || !isDesktop()) return
@@ -599,6 +686,22 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
     btn.dataset.copy = '1'
     btn.textContent = '复制'
     copyTexts.set(btn, copyable)
+    btn.title = '复制整段回复'
+    const select = document.createElement('button')
+    select.type = 'button'
+    select.className = 'msg-act'
+    select.textContent = '选择文本'
+    select.onclick = () => {
+      const body = wrap.querySelector('.learn-bubble')
+      const selection = window.getSelection()
+      if (!body || !selection) return
+      const range = document.createRange()
+      range.selectNodeContents(body)
+      range.setEndBefore(actions)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    if (wrap.querySelector('.learn-bubble')) actions.appendChild(select)
     actions.appendChild(btn)
     // 贴在 AI 回答正文的旁边：塞进第一个文字气泡里，用绝对定位浮在右上角
     const firstBubble = wrap.querySelector('.learn-bubble')
@@ -1182,6 +1285,7 @@ export function installLearnSession(): void {
   // 只装一次：重复调用会让 dock 上多出一份「0% / 忆 / Σ」，并成倍放大观察器开销
   if (learnInstalled) return
   learnInstalled = true
+  installReplySelection()
   // 右键「说」：切换"说完自动发送"（默认开）
   document.addEventListener(
     'contextmenu',
@@ -1505,10 +1609,7 @@ export function installLearnSession(): void {
         e.preventDefault()
         const text = copyTexts.get(copy) ?? ''
         if (!text) return
-        void navigator.clipboard
-          .writeText(text)
-          .then(() => window.__toast?.('已复制'))
-          .catch(() => window.__toast?.('复制失败'))
+        void copyReply(text)
         return
       }
       const save = target.closest('[data-save]') as HTMLElement | null

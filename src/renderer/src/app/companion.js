@@ -319,6 +319,32 @@ const STYLE = `/* Companion · 布局层 */
 .v-comp .mem-pad .mp-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .v-comp .mem-pad .mp-tags { font-size: 10.5px; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 复制按钮贴在 AI 回答正文旁边（气泡右上角外侧），悬停出现 */
+.v-comp .learn-msg.ai .learn-bubble,
+.v-comp .learn-msg.ai .learn-bubble * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.v-comp .learn-msg.ai .learn-bubble :is(.msg-actions, button, .katex-mathml, .katex-mathml *) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:root[data-theme="dark"] .reply-selection,
+:root[data-theme="dark"] .v-comp .learn-bubble.has-copy .msg-act {
+  --bg-elevated: #202c39; --separator: #415062; --label: #eef4fa; --fill-1: #334155;
+}
+.reply-selection:not([hidden]) {
+  position: fixed; z-index: 1000; display: flex; align-items: center;
+  gap: 3px; padding: 4px; background: var(--bg-elevated, #fff);
+  border: 1px solid var(--separator, #dedbd2); border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(30,44,40,.13);
+}
+.reply-selection button {
+  background: transparent; color: var(--label); border: none; border-radius: 999px;
+  padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.reply-selection button:hover { background: var(--fill-1); }
+.reply-selection button:last-child { background: #2f4d41; color: white; }
+.reply-selection button:last-child:hover { background: #426555; }
 .v-comp .learn-bubble.has-copy { position: relative; }
 .v-comp .learn-bubble.has-copy .msg-actions {
   position: absolute;
@@ -327,10 +353,13 @@ const STYLE = `/* Companion · 布局层 */
   opacity: 0;
   transition: opacity .15s ease;
 }
-.v-comp .learn-bubble.has-copy:hover .msg-actions { opacity: 1; }
+.v-comp .learn-bubble.has-copy:is(:hover, :focus-within) .msg-actions { opacity: 1; }
+.v-comp .learn-bubble.has-copy .msg-act { background: var(--bg-elevated); color: var(--label); }
+.v-comp .learn-bubble.has-copy .msg-act:hover { background: var(--fill-1); }
 .v-comp .learn-msg.ai .learn-bubble.has-copy { padding-top: 12px; }
 @media (hover: none) {
-  .v-comp .img-tools, .v-comp .msg-actions { opacity: 1; }
+  .v-comp .img-tools, .v-comp .learn-bubble.has-copy .msg-actions { opacity: 1; }
+  .reply-selection button { min-height: 40px; }
 }
 /* 图卡片底下的说明面板（原理 / 步骤） */
 .v-comp .chart-panel {
