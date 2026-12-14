@@ -467,7 +467,7 @@ body:has(#stage .v-studio.studio-editor) {
   display: none;
 }
 
-/* 顶部第 2 行：左「我的角色 + 胶囊 + 新建」｜ 右「模板起步白底胶囊」；第 1 行右「画像 | 模型 语音」 */
+/* 角色工坊顶部角色列表 */
 :is(#stage, .page-ghost) .v-studio.studio-editor .rail {
   grid-column: 1 / -1;
   position: relative;
@@ -578,42 +578,10 @@ body:has(#stage .v-studio.studio-editor) {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  display: inline-flex;
+  display: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot > p {
-  margin: 0 !important;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #64748b;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .rail-foot > [data-templates] {
-  display: inline-flex !important;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 5px !important;
-  padding: 4px 7px;
-  background: #ffffff;
-  border: 1px solid #e6ecf2;
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-item {
-  width: auto;
-  padding: 6px 11px !important;
-  border-radius: 8px;
-  background: transparent;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-item:hover {
-  background: #f1f5f9;
-}
-:is(#stage, .page-ghost) .v-studio.studio-editor .rail [data-templates] .card-name {
-  font-size: 15.5px !important;
-  font-weight: 600;
-  color: #1e293b;
 }
 
 /* 右上角四个重复入口已统一收拢至全局左上角「登录」菜单内，此处隐藏 */

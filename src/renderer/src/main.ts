@@ -11,7 +11,6 @@ import { installModeHomeEntry } from './mode-home'
 import { installCardViewEntry } from './card-view'
 import { installLearnSession } from './learn-ui'
 import { installRoleSwitch } from './role-switch-ui'
-import { installTemplateCards } from './template-cards'
 import { installParamsToggle } from './params-ui'
 import { installWindowControls } from './window-controls'
 import { disableNativeTooltips } from './tooltip'
@@ -437,7 +436,6 @@ function boot(): void {
   installCardViewEntry()
   installLearnSession()
   installRoleSwitch()
-  installTemplateCards()
   installParamsToggle()
   installWindowControls()
   // 网页访客可以先试学或编辑角色，在准备问答时再打开模型设置。

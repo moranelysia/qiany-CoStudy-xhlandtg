@@ -756,7 +756,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(separated, 'Role switching did not isolate sessions and restore the original history')
     await host('window.__costudySetActive(0)')
     await wait('original studio layout and role hydration', () => host(`Boolean(
-      document.querySelector('.v-studio [data-templates]') &&
+      !document.querySelector('.v-studio [data-templates], .v-studio [data-template]') &&
+      !document.querySelector('.v-studio')?.textContent.includes('模板起步') &&
       document.querySelectorAll('.v-studio [data-ce-act]').length === 1 &&
       document.querySelector('.v-studio [data-ce-act="save"]') &&
       document.querySelector('.v-studio [data-card-del]') &&
