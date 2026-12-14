@@ -38,7 +38,26 @@ export interface UiInput {
 export interface ControlTrace { action: string; from?: number; to?: number; clicks?: number }
 
 
+export type ExperimentSlot = 'A' | 'B'
+interface Snapshot { state: string; samples: ControlTrace[] }
+
+// Only bounded numeric observations from the host may reach the tutor.
+export function observations(values: unknown): ControlTrace[] {
+  const result: ControlTrace[] = []
+  if (!Array.isArray(values)) return result
+  const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
+  for (const c of values.slice(-8)) {
+    if (!c || typeof c.action !== 'string' || !/^[\w.:-]{1,40}$/.test(c.action)) continue
+    if (finite(c.from) && finite(c.to)) result.push({ action: c.action, from: c.from, to: c.to })
+    else if (finite(c.clicks) && Number.isInteger(c.clicks) && c.clicks > 0 && c.clicks <= 10000)
+      result.push({ action: c.action, clicks: c.clicks })
+  }
+  return result
+}
+
 export interface ActivityRecord {
+  samples?: ControlTrace[]
+  snapshots?: Partial<Record<ExperimentSlot, Snapshot>>
   control?: ControlTrace
   state: string
   topic?: string
@@ -54,8 +73,9 @@ export interface ActivityRecord {
 
 export type ActivityAction =
   | { type: 'read' | 'pause' }
-  | { type: 'start'; restart?: boolean }
-  | { type: 'save'; state: string; control?: ControlTrace }
+  | { type: 'pin'; slot: ExperimentSlot }
+  | { type: 'start'; restart?: boolean; restore?: ExperimentSlot }
+  | { type: 'save'; state: string; control?: ControlTrace; samples?: ControlTrace[] }
   | { type: 'offer'; answers: number[] }
   | { type: 'finish'; answers?: number[] }
 
@@ -99,11 +119,35 @@ export function transitionActivity(
     Number.isInteger(previous.attempts) && Number.isFinite(previous.elapsedMs)
     ? { ...previous }
     : { state: module.data, attempts: 0, elapsedMs: 0 }
+  const demo = !module.questionCount && !module.assessment
+  if (demo) {
+    record.samples = observations(record.samples ?? [record.control])
+    record.control = record.samples.at(-1)
+    const snapshots: ActivityRecord['snapshots'] = {}
+    for (const key of ['A', 'B'] as const) {
+      const item = record.snapshots?.[key]
+      if (validState(item?.state)) snapshots[key] = { state: item.state, samples: observations(item.samples) }
+    }
+    record.snapshots = snapshots
+  }
   if (action.type === 'read') return { record, activeSince }
+  if (action.type === 'pin' || (action.type === 'start' && action.restore !== undefined)) {
+    const slot = action.type === 'pin' ? action.slot : action.restore
+    if (!demo || !record.attempts || !record.snapshots || (slot !== 'A' && slot !== 'B')) throw Error('不能保存这组实验')
+    if (action.type === 'pin') {
+      record.snapshots[slot] = { state: record.state, samples: record.samples ?? [] }
+      return { record, activeSince }
+    }
+    const item = record.snapshots[slot]
+    if (!item || action.restart) throw Error('无法恢复这组实验')
+    record.state = item.state
+    record.samples = item.samples
+    record.control = item.samples.at(-1)
+  }
 
   if (action.type === 'start') {
     record.topic ??= module.topic
-    if (action.restart === true) { record.state = module.data; delete record.control }
+    if (action.restart === true) { record.state = module.data; delete record.control; delete record.samples }
     if (record.attempts === 0 || action.restart === true) record.attempts = Math.min(record.attempts + 1, 1000)
     record.startedAt ??= new Date().toISOString()
     if (!record.completedAt) activeSince ??= performance.now()
@@ -111,12 +155,11 @@ export function transitionActivity(
     if (!record.attempts || !validState(action.state)) throw new Error('无法保存此交互状态。')
     record.state = action.state
     // Never use module-supplied scores or free-form state as learner feedback.
-    const c = action.control
-    if (c && !module.questionCount && !module.assessment && typeof c.action === 'string' && /^[\w.:-]{1,40}$/.test(c.action)) {
-      const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
-      if (finite(c.from) && finite(c.to)) record.control = { action: c.action, from: c.from, to: c.to }
-      else if (finite(c.clicks) && Number.isInteger(c.clicks) && c.clicks > 0 && c.clicks <= 10000)
-        record.control = { action: c.action, clicks: c.clicks }
+    if (demo) {
+      for (const sample of observations(action.samples ?? [action.control])) {
+        record.samples = [...(record.samples ?? []).filter(s => s.action !== sample.action), sample].slice(-8)
+        record.control = sample
+      }
     }
   } else if (action.type === 'offer') {
     if (!record.attempts || !module.assessment || scoreVocabulary(module.assessment, action.answers) === undefined) {

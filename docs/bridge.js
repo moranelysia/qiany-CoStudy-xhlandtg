@@ -657,8 +657,8 @@
       var item = current?.messages.find(function (message) {
         return message.role === 'assistant' && message.generated?.status === 'ready' && message.generated.module.id === moduleId
       })?.generated?.module
-      if (!item || !generatedAdapter || !action || !['read', 'start', 'save', 'pause', 'offer', 'finish'].includes(action.type) ||
-          (['offer', 'finish'].includes(action.type) && current.id !== S.currentSessionId)) {
+      if (!item || !generatedAdapter || !action || !['read', 'start', 'save', 'pause', 'pin', 'offer', 'finish'].includes(action.type) ||
+          (['pin', 'offer', 'finish'].includes(action.type) && current.id !== S.currentSessionId)) {
         return { ok: false, error: '交互演示已不在当前会话。' }
       }
       var key = current.id + '/' + moduleId

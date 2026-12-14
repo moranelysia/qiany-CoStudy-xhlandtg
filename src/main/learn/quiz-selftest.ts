@@ -98,7 +98,9 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const trialFault = /【演示修复】沙箱检查失败：(\S+)/.exec(guide)?.[1]
       if (trialFault) faults.push(trialFault)
       const editDemo = guide.includes('【连续修改演示】') && !trialFault
-      if (editDemo && guide.includes('"from":2,"to":-2') && guide.includes('ui.load().a')) revisions++
+      if (editDemo && guide.includes('"from":2,"to":-2') && guide.includes('ui.load().a') &&
+          guide.includes('"A":[{"action":"a"') && guide.includes('"B":[{"action":"a"') &&
+          !guide.includes('privateSnapshotValue')) revisions++
       const demo = (js: string, html = '<button data-action="plot">画图</button>') =>
         fence + 'costudy-ui\n' + JSON.stringify({version:1,title:'二次函数',topic:'函数',instruction:'改变参数',css:'',data:{a:2},html,js}) + '\n' + fence
       const working = demo('let a=ui.load().a;ui.on(()=>{ui.save({a});ui.render("<p>完成</p>")})')
@@ -312,7 +314,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const activity = async action => (await api.learnActivity(sessionId,id,action)).record
       if ((await activity({type:'read'})).attempts !== 0) return 'trial leaked'
       await activity({type:'start'})
+      await activity({type:'save',state:'{"a":2,"privateSnapshotValue":1}',control:{action:'a',from:1,to:2}})
+      await activity({type:'pin',slot:'A'})
       await activity({type:'save',state:'{"a":-2}',control:{action:'a',from:2,to:-2}})
+      await activity({type:'pin',slot:'B'})
       for (const text of ['加一条对称轴','把顶点也标出来']) {
         if ((await ask(text))?.module?.id !== id) return 'new id'
       }

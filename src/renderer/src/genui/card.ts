@@ -1,4 +1,4 @@
-import { UI_LIMITS, VOCABULARY, validState, type ActivityAction, type ActivityRecord, type GeneratedActivity, type UiInput, type UiRepair } from '../../../shared/generative-ui'
+import { UI_LIMITS, VOCABULARY, validState, type ControlTrace, type ExperimentSlot, type ActivityAction, type ActivityRecord, type GeneratedActivity, type UiInput, type UiRepair } from '../../../shared/generative-ui'
 import { openActivityFrame } from './frame'
 import './style.css'
 
@@ -75,7 +75,66 @@ export function renderGeneratedActivity(
   let lifespan: number | undefined
   let stateTimer: number | undefined
   let latestState: string | undefined
-  let trace: import('../../../shared/generative-ui').ControlTrace | undefined
+  let unsaved = false
+  let stateSent: string | undefined
+  const pending = new Map<string, ControlTrace>()
+  const experiment = !module.assessment && !module.questionCount
+  const compare = document.createElement('details')
+  compare.className = 'generated-compare'
+  const heading = document.createElement('summary')
+  heading.textContent = '对照实验'
+  const hint = document.createElement('p')
+  hint.textContent = '保存 A，改变一个参数再保存 B。切换两组，观察哪里变了。'
+  compare.append(heading, hint)
+  const slots = (['A', 'B'] as const).map(slot => {
+    const row = document.createElement('div')
+    const label = document.createElement('span')
+    const pin = button('保存 ' + slot)
+    const load = button('切回 ' + slot)
+    pin.onclick = async () => {
+      if (!ready || !running || pin.disabled) return
+      const id = token
+      pin.disabled = true
+      try {
+        await flushActive?.()
+        if (!running || token !== id) return
+        if (inFlight) { status.textContent = '请等当前步骤完成后再保存。'; return }
+        if (unsaved) { status.textContent = '当前状态尚未保存，请调整参数后重试。'; return }
+        const saved = await storage({ type: 'pin', slot })
+        if (saved && id === token) status.textContent = '已保存实验 ' + slot
+      } finally { pin.disabled = false }
+    }
+    load.onclick = () => { if (ready && running) void start(false, false, slot) }
+    row.append(label, pin, load)
+    compare.append(row)
+    return { slot, label, pin, load }
+  })
+  if (experiment) {
+    compare.hidden = true
+    actions.before(compare)
+  }
+  function paintSlots() {
+    if (!experiment) return
+    compare.hidden = !running || !ready
+    const { A, B } = record?.snapshots ?? {}
+    const changes = A?.samples.flatMap(a => {
+      const b = B?.samples.find(item => item.action === a.action)
+      return a.to !== undefined && b?.to !== undefined && a.to !== b.to
+        ? [a.action + '  ' + a.to + ' → ' + b.to] : []
+    }) ?? []
+    if (A && B) {
+      hint.textContent = changes.length ? '滑块变化　' + changes.join(' · ') +
+        (changes.length > 1 ? '。试试每次只改变一个量。' : '') :
+        A.state === B.state ? '两组保存的状态相同，试着调整一个参数。' : '切换两组，比较实验结果。'
+    }
+    for (const { slot, label, pin, load } of slots) {
+      const saved = record?.snapshots?.[slot]
+      const values = saved?.samples.map(s => s.action + (s.to !== undefined ? ' = ' + s.to : ' × ' + s.clicks)).join(' · ')
+      label.textContent = slot + '　' + (saved ? (values ? '操作记录　' + values : '已保存') : '未保存')
+      pin.textContent = (saved ? '覆盖 ' : '保存 ') + slot
+      load.disabled = !saved
+    }
+  }
   let offering = false
   let token = 0
   let running = false
@@ -108,7 +167,9 @@ export function renderGeneratedActivity(
       paintRecord()
       return record
     })
-    saving = reading.then(() => undefined, () => undefined)
+    saving = reading.then(result => {
+      if (action.type === 'save') unsaved = !result
+    }, () => { if (action.type === 'save') unsaved = true })
     return reading.catch(() => {
       if (card.isConnected) status.textContent = '暂时无法保存交互记录。'
       return undefined
@@ -117,6 +178,7 @@ export function renderGeneratedActivity(
 
   function paintRecord(): void {
     if (!record) return
+    paintSlots()
     restart.hidden = record.attempts === 0 || Boolean(repair)
     launch.textContent = record.attempts ? '继续演示' : '运行演示'
     finish.hidden = !running || Boolean(module.assessment || module.questionCount || record.completedAt)
@@ -149,11 +211,12 @@ export function renderGeneratedActivity(
   function flushState(): void {
     window.clearTimeout(stateTimer)
     stateTimer = undefined
-    if (latestState !== undefined || trace) {
-      const state = latestState ?? record?.state ?? module.data
+    if (latestState !== undefined || pending.size) {
+      const state = latestState ?? stateSent ?? record?.state ?? module.data
+      stateSent = state
       latestState = undefined
-      void storage({ type: 'save', state, control: trace })
-      trace = undefined
+      void storage({ type: 'save', state, samples: [...pending.values()] })
+      pending.clear()
     }
   }
 
@@ -161,6 +224,7 @@ export function renderGeneratedActivity(
     token += 1
     if (!running) return
     running = false
+    paintSlots()
     worker?.terminate()
     worker = undefined
     frame?.dispose()
@@ -196,15 +260,21 @@ export function renderGeneratedActivity(
     }
     if (!module.questionCount && !module.assessment) {
       const action = input.action
-      const prior = trace ?? record?.control
+      const trace = pending.get(action)
+      const prior = trace ?? record?.samples?.find(s => s.action === action)
+      let sample: ControlTrace | undefined
       if (input.range && input.value && Number.isFinite(Number(input.value))) {
         const to = Number(input.value)
         const from = trace?.action === action ? trace.from : prior?.action === action ? prior.to : undefined
-        trace = { action, from: from ?? input.initial ?? to, to }
+        sample = { action, from: from ?? input.initial ?? to, to }
       } else if (input.type === 'click') {
-        trace = { action, clicks: 1 + (prior?.action === action ? prior.clicks ?? 0 : 0) }
+        sample = { action, clicks: 1 + (prior?.action === action ? prior.clicks ?? 0 : 0) }
       }
-      if (trace) stateTimer ??= window.setTimeout(flushState, 400)
+      if (sample) {
+        pending.delete(action)
+        pending.set(action, sample)
+        stateTimer ??= window.setTimeout(flushState, 400)
+      }
     }
     inFlight = true
     sentAt = performance.now()
@@ -225,8 +295,8 @@ export function renderGeneratedActivity(
     review.hidden = false
   }
 
-  async function start(restarting: boolean, scrollIntoView = true): Promise<void> {
-    if (!api || (running && !restarting)) return
+  async function start(restarting: boolean, scrollIntoView = true, restore?: ExperimentSlot): Promise<void> {
+    if (!api || (running && !restarting && !restore)) return
     stopActive?.()
     stopActive = stop
     flushActive = async () => {
@@ -246,12 +316,14 @@ export function renderGeneratedActivity(
     const stillRunning = (): boolean => runId === token && running && card.isConnected
     observer = new MutationObserver(() => { if (!card.isConnected) stop() })
     observer.observe(document.body, { childList: true, subtree: true })
-    const opened = await storage({ type: 'start', restart: restarting })
+    const opened = await storage({ type: 'start', restart: restarting, restore })
     if (!stillRunning()) return
     if (!opened) {
       fail('无法开始这次练习，请重试。')
       return
     }
+    stateSent = opened.state
+    unsaved = false
     try {
       const { createActivityWorker } = await import('./worker-entry')
       if (!stillRunning()) return
@@ -283,6 +355,7 @@ export function renderGeneratedActivity(
           }
         } else if (data.type === 'ready') {
           ready = true
+          paintSlots()
           if (framed) status.textContent = ''
         } else if (data.type === 'ack') {
           inFlight = false

@@ -1,5 +1,27 @@
 @import './palette.css';
 
+.learn-generated .generated-compare {
+  margin-block: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-size: .9em;
+  overflow-wrap: anywhere;
+}
+.generated-compare[hidden] { display: none; }
+.generated-compare summary { cursor: pointer; font-weight: 600; }
+.generated-compare > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  padding-block: 5px;
+}
+.generated-compare > div span { flex: 1 1 180px; min-width: 0; font-variant-numeric: tabular-nums; }
+.generated-compare button:disabled { opacity: .5; cursor: default; }
+.generated-compare :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 .lesson-excerpts { margin-top: .75rem; color: inherit; font-size: .9em; overflow-wrap: anywhere; }
 .lesson-excerpts summary { cursor: pointer; padding: .4em 0; font-weight: 600; }
 .lesson-excerpts blockquote { border-inline-start: 3px solid #789988; padding-inline-start: 1em; margin: .7em 0; white-space: pre-wrap; }
