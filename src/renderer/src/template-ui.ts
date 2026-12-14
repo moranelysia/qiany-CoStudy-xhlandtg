@@ -155,25 +155,3 @@ export async function openTemplateForm({ create = false }: { create?: boolean } 
     }
   })
 }
-
-/** footer 入口 */
-export function installTemplateEntry(): void {
-  ensureStyle()
-  const paint = (): void => {
-    const footer = document.querySelector<HTMLElement>('.v-studio .footer-bar')
-    if (!footer || footer.querySelector('.tpl-entry')) return
-    const anchor = footer.querySelector('.pf-entry') ?? footer.querySelector('[data-ai]')
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'tpl-entry pf-entry'
-    btn.textContent = '填卡'
-    btn.title = '模板填空：填几个字段就能用，不需要 API'
-    btn.addEventListener('click', () => void openTemplateForm())
-    if (anchor?.parentElement === footer) anchor.after(btn)
-    else footer.appendChild(btn)
-  }
-  window.setTimeout(() => {
-    paint()
-    new MutationObserver(() => paint()).observe(document.body, { childList: true, subtree: true })
-  }, 480)
-}

@@ -274,50 +274,6 @@ const STYLE = `/* Companion · 布局层 */
 }
 .v-comp .mp-key:hover { background: rgba(10,122,230,.1); }
 .v-comp .mp-key:active { transform: scale(.94); }
-/* 记忆库：输入框旁的「忆」+ 面板 */
-.v-comp .mem-key {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  margin-left: 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(120,148,178,.3);
-  background: rgba(255,255,255,.7);
-  color: #2b3a4a;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-.v-comp .mem-key[data-on] { background: rgba(16,168,122,.16); border-color: rgba(16,168,122,.45); }
-.v-comp .mem-pad {
-  position: absolute;
-  right: 16px;
-  bottom: 64px;
-  z-index: 60;
-  width: 340px;
-  max-height: 320px;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(255,255,255,.97);
-  box-shadow: 0 12px 32px rgba(20,40,70,.18);
-  border: 1px solid rgba(120,148,178,.22);
-}
-.v-comp .mem-pad[hidden] { display: none; }
-.v-comp .mp-head { font-size: 12px; font-weight: 600; color: #2b3a4a; margin-bottom: 8px; }
-.v-comp .mp-empty { font-size: 12px; color: var(--label-2); line-height: 1.6; }
-.v-comp .mp-item { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid rgba(120,148,178,.12); }
-.v-comp .mp-badge { flex: none; font-size: 10px; padding: 2px 6px; border-radius: 999px; }
-.v-comp .mp-badge.confirmed { background: rgba(16,168,122,.14); color: #0b7d5b; }
-.v-comp .mp-badge.pending { background: rgba(180,83,9,.12); color: #b45309; }
-.v-comp .mp-text { flex: 1; font-size: 12.5px; color: #22303f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.v-comp .mp-count { flex: none; font-size: 11px; color: var(--label-2); }
-.v-comp .mp-op { flex: none; font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(10,122,230,.35); background: rgba(10,122,230,.08); color: #0a5fb8; cursor: pointer; }
-.v-comp .mp-op.ghost { border-color: rgba(120,148,178,.3); background: transparent; color: var(--label-2); }
-.v-comp .mem-pad .mp-search { display: flex; gap: 6px; margin-bottom: 8px; }
-.v-comp .mem-pad .mp-search input { flex: 1; height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(120,148,178,.28); font-size: 12px; }
-.v-comp .mem-pad .mp-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.v-comp .mem-pad .mp-tags { font-size: 10.5px; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 复制按钮贴在 AI 回答正文旁边（气泡右上角外侧），悬停出现 */
 .v-comp .learn-msg.ai .learn-bubble,
 .v-comp .learn-msg.ai .learn-bubble * {

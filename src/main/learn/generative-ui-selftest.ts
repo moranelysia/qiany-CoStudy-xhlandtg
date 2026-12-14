@@ -360,6 +360,11 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       if (overlaps(home, nav)) errors.push('navigation overlaps')
       if (dock && dock.bottom > innerHeight + 1) errors.push('composer bottom ' + dock.bottom + ' exceeds viewport height ' + innerHeight)
       if (input && send && input.right > send.left + 1) errors.push('input overlaps send')
+      const controls = [...document.querySelectorAll('.v-comp button, .v-comp [role="button"]')]
+      if (document.querySelector('.v-comp .mem-key, .v-comp .mem-pad') ||
+          controls.some(b => [b.textContent, b.title, b.getAttribute('aria-label')].some(t =>
+            ['忆', '记忆库', '生成交互演示', '出一道选择题', '生成一个选择题'].includes(t?.trim()))))
+        errors.push('retired chat shortcut')
       const actions = [...document.querySelectorAll('.learn-actions button')]
       const desktop = document.documentElement.dataset.platform !== 'web'
       if (desktop) {
@@ -637,11 +642,36 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] PASS continuous desktop Markdown, same message, tool continuation and interrupted stream')
     console.log('[GENUITEST] PASS sorting, pause/reload/reset, function a/b/c and linear case, vocabulary score/review, retry, sandbox, network, runtime error/timeout, normal chat')
 
+    // Count all controls, including legacy shortcuts outside the two primary cards.
+    const checkChooser = async () => {
+      await wait('creation choices', () => host('!!document.querySelector(".mh-mask .mh-card")'))
+      check(await host(`(() => {
+        const panel = document.querySelector('.mh-mask .mh-panel')
+        const actions = [...panel.querySelectorAll('button, a, [role="button"], input, select, textarea')]
+        const labels = [...panel.querySelectorAll('.mh-card-name')].map(b => b.textContent.trim())
+        return document.querySelectorAll('.v-studio .mh-entry').length === 1 &&
+          !document.querySelector('.v-studio [data-ce-act]:not([data-ce-act="save"])') &&
+          !document.querySelector('.v-studio .tpl-entry, .v-studio [data-template], .v-studio [data-templates]') &&
+          !document.querySelector('.v-studio').textContent.includes('模板起步') &&
+          actions.length === 3 && actions.filter(b => b.matches('[data-mh-close]')).length === 1 &&
+          actions.filter(b => b.matches('.mh-card')).length === 2 &&
+          labels.join('|') === '自己调参数|让 AI 写' &&
+          !panel.querySelector('[data-fill], [data-profile]') &&
+          !/填一张卡|学情画像/.test(panel.textContent)
+      })()`), 'New role must offer only manual and AI creation plus close')
+    }
     web = new BrowserWindow({
       show: false, width: 390, height: 820,
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, backgroundThrottling: false, offscreen: true },
     })
     surface = web
+    const docs = join(app.getAppPath(), 'docs')
+    const manifest = JSON.parse(readFileSync(join(docs, 'build.json'), 'utf8'))
+    const shell = readFileSync(join(docs, 'app.html'), 'utf8')
+    for (const key of ['entry', 'css', 'v']) {
+      check(Boolean(manifest[key]) && shell.includes(key + ": '" + manifest[key] + "'"), 'Stale Web fallback for ' + key)
+    }
+    check(shell.includes('id="boot-css" href="./' + manifest.css + '"'), 'Stale Web startup stylesheet')
     await web.loadURL(local + '/app.html')
     await openChat()
     await verifyResponsiveLayout(320, 640)
@@ -806,8 +836,15 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       document.querySelector('.v-studio [data-in="name"]')?.value === '回归测试甲'
     )`))
     await host('document.querySelector(".v-studio .mh-entry-top").click()')
-    await wait('role creation choices', () => host('document.querySelectorAll(".mh-mask .mh-card").length === 2'))
-    await host('document.querySelector(".mh-mask [data-mh-close]").click()')
+    await checkChooser()
+    await screenshot('role-choices.png')
+    await host('document.querySelector(".mh-mask .mh-card").click()')
+    await wait('manual editor opens', () => host('!!document.querySelector(".mh-wizard [data-wz-host] [data-tpl]")'))
+    await host('document.querySelector("[data-wz-close]").click(); document.querySelector(".v-studio .mh-entry-top").click()')
+    await checkChooser()
+    await host('document.querySelectorAll(".mh-mask .mh-card")[1].click()')
+    await wait('AI editor opens', () => host('!!document.querySelector(".m3-mask [data-m3-input]")'))
+    await host('document.querySelector("[data-m3-close]").click()')
     await host(`(() => {
       const name = document.querySelector('.v-studio [data-in="name"]')
       name.value = '回归测试甲自动保存'
@@ -817,6 +854,13 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       window.costudy.cards.get(${JSON.stringify(roles.firstId)}),
       window.costudy.cards.get(${JSON.stringify(roles.secondId)})
     ]).then(([first, second]) => first?.name === '回归测试甲自动保存' && second?.name === '回归测试乙')`))
+    surface = web
+    await host('window.__costudySetActive(0)')
+    await wait('Web workshop', () => host('!!document.querySelector(".v-studio .mh-entry-top")'))
+    await host('document.querySelector(".v-studio .mh-entry-top").click()')
+    await checkChooser()
+    await host('document.querySelector(".mh-mask [data-mh-close]").click()')
+    console.log('[GENUITEST] PASS desktop and Web creation choices, manual and AI entry, no retired shortcuts')
     console.log('[GENUITEST] PASS studio layout, scoped autosave, role switching and history resume')
 
 

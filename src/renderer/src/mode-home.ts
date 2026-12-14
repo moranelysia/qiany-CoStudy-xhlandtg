@@ -5,7 +5,6 @@
  *   1. 自己调参数（就地弹出分步向导）
  *   2. 让 AI 写（打开 M3 对话起草）
  */
-import { openTemplateForm } from './template-ui'
 import { openM3Chat } from './m3-ui'
 
 const STYLE_ID = 'mode-home-style'
@@ -138,17 +137,6 @@ function ensureStyle(): void {
   document.head.appendChild(el)
 }
 
-function clickHidden(text: string): boolean {
-  const footer = document.querySelector<HTMLElement>('.v-studio .footer-bar')
-  if (!footer) return false
-  const btn = Array.from(footer.querySelectorAll<HTMLElement>('button')).find(
-    (b) => (b.textContent ?? '').trim() === text,
-  )
-  if (!btn) return false
-  btn.click()
-  return true
-}
-
 interface ModeSpec {
   name: string
   desc: string
@@ -243,12 +231,9 @@ export function openModeHome(): void {
     '<button class="mh-close" data-mh-close aria-label="关闭">✕</button>' +
     '</div>' +
     '<div class="mh-grid" data-mh-grid></div>' +
-    '<div style="display:flex;justify-content:center;gap:16px;margin-top:14px"><button class="btn" data-fill>填一张卡</button><button class="btn" data-profile>学情画像</button></div>' +
     '</div>'
   document.body.appendChild(mask)
 
-  mask.querySelector('[data-fill]')?.addEventListener('click', () => { close(); void openTemplateForm({ create: true }) })
-  mask.querySelector('[data-profile]')?.addEventListener('click', () => { close(); clickHidden('学情') })
   const grid = mask.querySelector<HTMLElement>('[data-mh-grid]')!
   for (const mode of modes()) {
     const btn = document.createElement('button')

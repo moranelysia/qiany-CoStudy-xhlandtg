@@ -6,7 +6,6 @@ import { showOnboarding } from './onboarding'
 import { installPolishEntry } from './polish-ui'
 import { installProfileEntry } from './profile-ui'
 import { installM3Entry } from './m3-ui'
-import { installTemplateEntry } from './template-ui'
 import { installModeHomeEntry } from './mode-home'
 import { installCardViewEntry } from './card-view'
 import { installLearnSession } from './learn-ui'
@@ -431,7 +430,6 @@ function boot(): void {
   installPolishEntry()
   installProfileEntry()
   installM3Entry()
-  installTemplateEntry()
   installModeHomeEntry()
   installCardViewEntry()
   installLearnSession()

@@ -1282,7 +1282,7 @@ export function installLearnSession(): void {
       transition: transitionActivity,
     })
   }
-  // 只装一次：重复调用会让 dock 上多出一份「0% / 忆 / Σ」，并成倍放大观察器开销
+  // 只装一次：重复调用会让 dock 上多出一份「0% / Σ」，并成倍放大观察器开销
   if (learnInstalled) return
   learnInstalled = true
   installReplySelection()
