@@ -355,6 +355,20 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(selectDecision(decisions, '今天复习什么')?.move.step, 'review')
   assert.equal(selectDecision(decisions, '改成讲一下斜面受力'), undefined)
   assert.equal(selectDecision(decisions, '词汇只讲解不出题'), undefined)
+  const feedbackPoint = '词汇'
+  const feedback = (text: string, step: 'hint' | 'visual' | 'foundation') =>
+    selectDecision(decisions, text, '', feedbackPoint, { step, lowPractice: true })?.move.step
+  assert.equal(feedback('还是没听懂', 'hint'), 'visual')
+  assert.equal(feedback('词汇，还是没听懂', 'visual'), 'foundation')
+  assert.equal(feedback('我还是不懂', 'foundation'), 'probe')
+  assert.equal(feedback('继续', 'hint'), 'probe')
+  assert.equal(feedback('复测', 'hint'), 'retest')
+  assert.equal(feedback('给个提示', 'visual'), 'hint')
+  assert.equal(feedback('我还是不懂斜面受力', 'visual'), undefined)
+  assert.equal(selectDecision(decisions, '继续', '', feedbackPoint, {step:'hint'})?.move.step, 'retest')
+  assert.equal(selectDecision(decisions, '继续', '', '不存在的知识点', {step:'hint'}), undefined)
+  assert.equal(decisions.find(d => d.move.point === feedbackPoint)?.move.step, 'review')
+  console.log('[QUIZTEST] PASS repeated confusion, topic boundaries, low practice and explicit retest')
   assert.equal(selectDecision(decisions, '还是不懂', '', '词汇')?.move.step, 'visual')
   assert.equal(lessonEvidence(root, 'local').evidence.find(e => e.name === '词汇')?.move?.step, 'retest')
   console.log('[QUIZTEST] PASS next-day review, topic change, correction and explicit preferences')

@@ -535,7 +535,8 @@ function renderEditor(root) {
     const note = studio.querySelector('[data-teaching-style]');
     if (note) {
       const p = readStudioRolePatch(studio);
-      const summary = teachingStyle({ ...p, explain: p.dims.explain }, p.dims).summary;
+      const style = teachingStyle({ ...p, explain: p.dims.explain }, p.dims);
+      const summary = style.summary + "。卡住时，" + style.coaching + "。";
       if (note.textContent !== summary) note.textContent = summary;
     }
     const api = window.costudy;

@@ -2206,11 +2206,15 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const lesson = lessonEvidence(config.dataDir, session.id, planRef ?? null, decisions)
   const lastCard = lastTutor?.quiz?.id ?? (lastTutor?.generated?.status === 'ready' ? lastTutor.generated.module.id : '')
   const group = groupId(session.id, quizFollowup || lastCard)
+  const style = teachingStyle(card.cosplay, card.dims)
+  const priorTutor = inScope(lastTutor?.studyPlan, planRef ?? null) ? lastTutor : undefined
+  const taught = priorTutor?.observed?.taught
+  const previousPoint = priorTutor?.adaptivePoint || (taught?.length === 1 ? taught[0] : '')
   const decision = quizFollowup ? forGroup(decisions, group) :
-    selectDecision(decisions, text, group, lastTutor?.adaptivePoint)
+    selectDecision(decisions, text, group, previousPoint, { step: priorTutor?.adaptiveStep, lowPractice: style.lowPractice })
   const explicitQuiz = Boolean(expectedQuestions || payload.practice || /再来一[道题]|换一道同类题|再练一次|出一道|考我/.test(text))
   const guide = decision && !revise && !repair && !payload.interactive && !standaloneDiagram
-    ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, teachingStyle(card.cosplay, card.dims)) : ''
+    ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, style) : ''
   const availableTools = revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const material: import('../shared/practice').MaterialExcerpt[] = []
   const system = [
@@ -2510,7 +2514,9 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       }
     }
     progress?.('saving')
-    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, material: material.length ? material : undefined, explains: quizFollowup || undefined, adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
+    const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, material: material.length ? material : undefined, explains: quizFollowup || undefined,
+      adaptiveStep: guide && !explicitQuiz && (!intent.review || quizFollowup) ? decision?.move.step : undefined,
+      adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
     state = advanceLearnState(session, state, nextPhase)
     // 每轮结束把完整状态写盘 —— 这是「重启后接着上一步」的唯一依据

@@ -23,10 +23,17 @@ export function teachingStyle(p: Preferences, dims: Record<string, number>) {
     : dims.strict <= 30 ? '先肯定做对的部分，再检查一个关键点' : '检查关键步骤的理由'
   const visual = dims.abstract >= 70 ? '让学生预测变量关系，再操作控件验证规律'
     : '先操作一个具体例子，再比较变化前后有什么不同'
-  return { intro, pace, explain, correction, practice, check, visual,
+  const coaching = ratio <= 30 ? '只问一个能让学生自己发现规律的问题'
+    : ratio >= 70 ? '用另一道短例题完整示范思路'
+    : dims.abstract <= 30 ? '用熟悉的生活场景解释这一步'
+    : dims.strict >= 70 ? '对照一个成立和一个不成立的例子，找出条件'
+    : '示范起点，把下一步留给学生'
+  const transfer = dims.abstract >= 70 ? '换一种表述，检验能否认出相同的原理'
+    : '换一个日常场景，保留要练的核心步骤'
+  return { coaching, transfer, lowPractice: p.exercise === '少', intro, pace, explain, correction, practice, check, visual,
     summary: [intro, explain, correction, practice].join(' · '),
     guide: '【角色教学策略】\n' + [stage ? '未指定水平时，按' + stage + '选择例子和术语' : '',
-      intro, pace, explain, '遇到错误时，' + correction, check, practice,
+      intro, pace, explain, '遇到错误时，' + correction, check, practice, '学生卡住时，' + coaching + '，避免照搬上次的解释',
       '只在教学时使用这些偏好。学生明确要求、本轮教学任务及测验规则优先。未提交前不泄露答案，不额外连发题目，不复述策略。'
     ].filter(Boolean).join('。') }
 }

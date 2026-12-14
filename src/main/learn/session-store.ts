@@ -56,6 +56,7 @@ export interface Message {
   quizAnswer?: QuizSubmission
   studyPlan?: StudyPlanRef
   adaptivePoint?: string
+  adaptiveStep?: import('../../shared/practice').TeachingStep
   observed?: { seen: string[]; taught: string[] }
   generated?: GeneratedActivity
 }
@@ -276,7 +277,7 @@ export function appendMessage(
   role: Message['role'],
   text: string,
   tools?: string[],
-  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'material' | 'explains' | 'studyPlan' | 'observed' | 'adaptivePoint'>,
+  interactive?: Pick<Message, 'quiz' | 'quizAnswer' | 'generated' | 'material' | 'explains' | 'studyPlan' | 'observed' | 'adaptivePoint' | 'adaptiveStep'>,
 ): { ok: boolean; meta?: SessionMeta; error?: string } {
   const trimmed = text.trim()
   if (!trimmed && !interactive?.quiz && !interactive?.generated) return { ok: false, error: '空消息' }

@@ -279,6 +279,8 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         const saved = await api.learnQuizAnswer(sessionId, {quizId:quiz.id, optionIndex:(quiz.correctIndex+1)%4})
         if (!saved.newlyRecorded) return false
         const result = await api.learnReply({sessionId,text:'请讲解刚提交的答案。',quizFollowupId:quiz.id})
+        const turn = (await api.sessionMessages(sessionId)).at(-1)
+        if (!turn.adaptivePoint || turn.adaptiveStep !== ['hint','visual','foundation'][i]) return false
         if (i===1) visual = result.generated?.status === 'ready' && result.generated.module.title === '观察因式'
       }
       return visual
@@ -343,7 +345,8 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         await wait()
         const card = await window.costudy.cards.get((await window.costudy.sessionEnsure()).cardId)
         if (card?.explain===15 && card.exercise==='少' && card.errorMode==='引导自检' &&
-            note().textContent.includes('先问一个关键问题') && note().textContent.includes('自行检查')) return 'ok'
+            note().textContent.includes('先问一个关键问题') && note().textContent.includes('自行检查') &&
+            note().textContent.includes('卡住时，只问一个')) return 'ok'
       }
       return note().textContent + ' ' + read('[data-ce-status]')?.textContent
     })()`)
