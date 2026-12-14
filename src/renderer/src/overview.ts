@@ -66,7 +66,7 @@ function pct(value: number): string {
   return clampPct(value) + '%'
 }
 
-import { learningTrail } from '../../shared/practice'
+import { learningTrail, verifiedSource } from '../../shared/practice'
 
 function practiceList({ rows, firstCorrect, total, verified }: import('../../shared/practice').PracticeView): string {
   const passed = rows.filter(r => r.stage === 'passed').length
@@ -79,7 +79,7 @@ function practiceList({ rows, firstCorrect, total, verified }: import('../../sha
       const history = r.history.map(a => `<div>${esc(new Date(a.at).toLocaleDateString())} · ${a.kind} · ${a.variant ? renderInlineMarkdown(a.variant) + " · " : ""}${renderInlineMarkdown(a.answer)}（${a.correct ? '正确' : '错误'}）${a.explanation ? ' · ' + renderInlineMarkdown(a.explanation) : ''}</div>`).join('')
       return `<li class="ov-practice"><details data-practice="${esc(r.id)}">
         <summary><span class="ov-tag">${label}</span> ${renderInlineMarkdown(r.variant || r.question)}</summary>
-        <div class="ov-row-sub">${r.variant ? "同类新题 · 模型参考" : r.source === "核验词库" ? "本地核验" : esc(r.source) + " · 模型参考"} · ${esc(r.point)}</div>
+        <div class="ov-row-sub">${r.variant ? (r.variantVerified ? "同类新题 · 本地核验" : "同类新题 · 模型参考") : verifiedSource(r.source) ? "本地核验" : esc(r.source) + " · 模型参考"} · ${esc(r.point)}</div>
         ${test ? (r.variant ? '<p>请独立完成这道同类新题。</p>' : '<p>可直接复测原题，也可以换一道同类题。</p><button type="button" data-variant>换一道同类题</button>') : `<div class="ov-history">${history}</div><p>参考答案 · ${renderInlineMarkdown(r.reference)}<br>${renderInlineMarkdown(r.explanation)}</p>`}
         ${done ? '' : `<form data-version="${r.version}">
           ${r.options.map((o,i) => `<label><input type="radio" name="choice" value="${i}" required> ${renderInlineMarkdown(o)}</label>`).join('')}
@@ -98,7 +98,7 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
         p.corrected && p.corrected + ' 道已订正', p.passed && p.passed + ' 道复测通过'].filter(Boolean).join(' · ')
       const result = p.attempts.length ? '首答正确 ' + p.attempts.filter(a => a.correct).length + ' / ' + p.attempts.length : '尚未测评'
       const trail = learningTrail(p)
-      const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '词库核验' : '模型参考'} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}
+      const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '本地核验' : '模型参考'} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}
         ${a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : ''}
         ${a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : ''}
         ${(a.history ?? []).map(h => '<p>' + esc(h.kind) + (h.variant ? ' · ' + esc(h.variant) : '') + ' · ' + esc(h.answer) + (h.correct ? ' ✓' : ' ✗') + '</p>').join('')}
@@ -108,7 +108,7 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
         ${p.lesson ? '<details><summary>最近讲解摘录</summary><p>' + esc(p.lesson.text) + '</p>' +
           (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) + '</summary><p>' + esc(m.text) + '</p></details>').join('') + '</details>' : ''}
         ${p.move ? '<span class="ov-move">' + esc(p.move.label) + ' · ' + esc(p.move.reason) + '</span>' : ''}
-        ${history ? '<details><summary>' + result + ' · 订正 ' + trail.correction + ' · 复测 ' + trail.retest + ' · 查看依据</summary>' + (p.mastery === undefined ? '' : '<p class="ov-row-sub">掌握度仅按词库核验首答估算。答对补足剩余差距的 35%，答错保留原值的 55%。</p>') + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
+        ${history ? '<details><summary>' + result + ' · 订正 ' + trail.correction + ' · 复测 ' + trail.retest + ' · 查看依据</summary>' + (p.mastery === undefined ? '' : '<p class="ov-row-sub">掌握度仅按本地核验首答估算。答对补足剩余差距的 35%，答错保留原值的 55%。</p>') + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
       </div></li>`
     }).join('')
   }

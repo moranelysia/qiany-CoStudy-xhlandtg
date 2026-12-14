@@ -69,7 +69,7 @@ function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
       const sources = (a.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
         '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('')
       return '<article><b>' + esc(a.question) + '</b><p>' + esc(new Date(a.at).toLocaleString('zh-CN')) +
-        ' · ' + (a.verified ? '词库核验' : '模型参考') + ' · 首答 ' + esc(a.answer) + (a.correct ? ' ✓' : ' ✗') +
+        ' · ' + (a.verified ? '本地核验' : '模型参考') + ' · 首答 ' + esc(a.answer) + (a.correct ? ' ✓' : ' ✗') +
         '</p>' + (a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : '') +
         (a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : '') +
         (steps ? '<ol>' + steps + '</ol>' : '') + sources + '</article>'

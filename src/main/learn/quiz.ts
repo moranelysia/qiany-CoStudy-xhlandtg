@@ -1,3 +1,4 @@
+import { OBJECTIVE_GUIDE, resolveObjective } from '../../shared/objective'
 import { randomUUID } from 'node:crypto'
 import type { LearnQuiz } from '../../shared/learn-quiz'
 import type { GeneratedActivity } from '../../shared/generative-ui'
@@ -5,6 +6,7 @@ import { parseGeneratedUi, splitActivityFences } from '../../shared/genui-protoc
 import { arrangeChoices, parseQuizSet } from '../../shared/quiz-set'
 
 export const QUIZ_GUIDE = [
+  OBJECTIVE_GUIDE,
   '【单道选择题】只有学习者要一道题、明确要求逐题作答，或当前教学步骤只需一道题时，才使用 costudy-quiz。整套小测和一次出多题按 costudy-quiz-set 提供。',
   '用 point 写简短具体的知识点名称，同类题沿用相同名称。选项将随机排序，解析只引用选项内容，不写位置或字母。使用完整的 costudy-quiz 围栏代码块和合法 JSON。question 写题干，options 是 2 到 6 项不带字母的不同选项，correctIndex 是从 0 开始的正确选项下标，explanation 是提交后才显示的简短解析。只出有一个明确答案的题。',
   '单选题字段使用文本和 LaTeX，不放 HTML 或脚本。题干或选项中的 LaTeX 用 $...$、$$...$$，JSON 内的反斜杠要写成双反斜杠。',
@@ -28,7 +30,8 @@ function parseQuiz(input: string): LearnQuiz | undefined {
     if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length ||
         new Set(trimmed.map((option) => option.replace(/\s+/g, '').toLowerCase())).size !== options.length) return
 
-    const quiz = { id: randomUUID(), point: text(data.point, 48) ? data.point.trim() : undefined, question: data.question.trim(), options: trimmed, correctIndex, explanation: data.explanation.trim() }
+    const quiz = resolveObjective({ id: randomUUID(), point: text(data.point, 48) ? data.point.trim() : undefined, question: data.question.trim(), options: trimmed, correctIndex, explanation: data.explanation.trim() })
+    if (!quiz) return
     arrangeChoices([quiz])
     return quiz
   } catch {

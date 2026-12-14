@@ -42,7 +42,8 @@ export interface PracticeRow {
   sessionId: string
   point: string
   question: string
-  source: '单题' | '题组' | '核验词库'
+  source: '单题' | '题组' | '核验词库' | '本地核验'
+  variantVerified?: boolean
   variant?: string
   stage: PracticeStage
   version: number
@@ -53,3 +54,7 @@ export interface PracticeRow {
 }
 export interface PracticeAnswer { id: string; version: number; option: number }
 export interface PracticeView { unavailable?: boolean; verified: number; total: number; firstCorrect: number; rows: PracticeRow[] }
+
+export function verifiedSource(source: PracticeRow['source']): boolean {
+  return source === '核验词库' || source === '本地核验'
+}

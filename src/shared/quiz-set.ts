@@ -1,3 +1,4 @@
+import { resolveObjective } from './objective'
 import { UI_LIMITS, type GeneratedActivity, type GeneratedUi } from './generative-ui'
 
 const MAX_QUESTIONS = 20
@@ -60,6 +61,7 @@ const text = (value: unknown, length: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= length
 
 interface QuizItem {
+  verified?: boolean
   point?: string
   question: string
   options: string[]
@@ -113,7 +115,9 @@ export function parseQuizSet(wire: string): GeneratedActivity {
       const options = item.options.map((option: string) => option.trim())
       const question = item.question.trim()
       if (new Set(options.map((value: string) => value.replace(/\s+/g, '').toLowerCase())).size !== options.length || questions.some((known) => known.question === question)) return { status: 'invalid' }
-      questions.push({ point: text(item.point, 48) ? item.point.trim() : undefined, question, options, correctIndex: item.correctIndex, explanation: item.explanation.trim() })
+      const resolved = resolveObjective({ point: text(item.point, 48) ? item.point.trim() : undefined, question, options, correctIndex: item.correctIndex, explanation: item.explanation.trim() })
+      if (!resolved) return { status: 'invalid' }
+      questions.push(resolved)
     }
     arrangeChoices(questions)
     const js = 'const questions = ' + JSON.stringify(questions) + ';\n' + String.raw`
@@ -127,7 +131,7 @@ export function parseQuizSet(wire: string): GeneratedActivity {
         const items = questions.map((item, i) => '<fieldset><legend>' + (i+1) + '. ' + escape(item.question) + '</legend><div class="quiz-set-options">' +
           item.options.map((label, j) => '<label><input type="radio" name="q'+i+'" value="'+j+'" data-action="q'+i+'"' +
             (state.answers[i] === j ? ' checked' : '') + (state.submitted ? ' disabled' : '') + '>' + escape(label) + '</label>').join('') + '</div>' +
-          (state.submitted ? '<p>' + (state.answers[i] === item.correctIndex ? '回答正确' : '参考答案 ' + escape(item.options[item.correctIndex])) +
+          (state.submitted ? '<p>' + (item.verified ? '本地核验 · ' : '模型参考 · ') + (state.answers[i] === item.correctIndex ? '回答正确' : '参考答案 ' + escape(item.options[item.correctIndex])) +
             '。' + escape(item.explanation) + '</p>' : '') + '</fieldset>').join('');
         ui.render('<p role="status">' + (state.submitted ? '自测得分 ' + score : '已作答 ' + progress) + ' / ' + questions.length + '</p>' +
           (state.submitted && score < questions.length ? '<p>首答错题可在「学习者画像 → 错题本」中订正、复测。</p>' : '') + items +

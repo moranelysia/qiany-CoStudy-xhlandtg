@@ -1,6 +1,7 @@
 export interface LearnQuiz {
   id: string
   point?: string
+  verified?: boolean
   question: string
   options: string[]
   correctIndex: number

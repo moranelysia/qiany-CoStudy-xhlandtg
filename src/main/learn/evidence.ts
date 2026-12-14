@@ -1,3 +1,4 @@
+import { verifiedSource } from '../../shared/practice'
 import type { TopicEvidence } from '../../shared/practice'
 import type { StudyPlanRef } from '../../shared/study-plan'
 import { listSessions, loadMessages } from './session-store'
@@ -44,7 +45,7 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
       history: entry.attempts.slice(1).map(a => ({ kind: a.kind, variant: a.variant?.question, at: a.at,
         answer: (a.variant ?? entry).options[a.option], correct: a.option === (a.variant ?? entry).correctIndex })),
       question: entry.question, answer: entry.options[first.option],
-      correct: first.option === entry.correctIndex, verified: entry.source === '核验词库', at: first.at })
+      correct: first.option === entry.correctIndex, verified: verifiedSource(entry.source), at: first.at })
     if (entry.stage === 'correcting') p.pending++
     if (entry.attempts.some(a => a.kind === '订正' && a.option === entry.correctIndex)) p.corrected++
     if (entry.stage === 'passed') p.passed++

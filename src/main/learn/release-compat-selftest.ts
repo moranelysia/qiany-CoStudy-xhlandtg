@@ -1,3 +1,5 @@
+import { checkObjective } from '../../shared/objective'
+import { takeLearnActivities } from './quiz'
 import { getActivePlan, readPlanSources, buildStudyPlanPromptBlock, savePlan } from '../study-plan/store'
 import { resumeLesson } from './resume'
 import { learningTrail } from '../../shared/practice'
@@ -219,6 +221,50 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(practiceView(root).rows[0].stage, 'passed')
   assert.equal(practiceView(root).firstCorrect, 1)
   assert.equal(practiceView(root, 'other').total, 0)
+  const cross = join(root, 'objective')
+  const plan = structuredClone(initial)
+  plan.stages[1].keyPoints[0].name = '一元一次方程'
+  savePlan(cross, plan)
+  const cases: Array<[string,string,string]> = [
+    ['方程 $x^2-5x+6=0$ 的两个根是什么？', '3 和 2', '1 和 6'],
+    ['方程 x²+4x+4=0 的两个根是什么？', '−2 和 −2', '2 和 2'],
+    ['计算：1 ÷ 4', '0.25', '4'], ['计算：12 × 3', '36', '4'],
+    ['解方程：2x + 3 = 11', '4', '7'], ['解方程：-2x - 3 = 2', '-5/2', '5/2'],
+    ['展开：(x + 2)(x - 3)', '-6 - x + x^2', 'x²+x-6'],
+    ['欧姆定律：U=12 V，I=2 A，求R', '6 Ω', '24 Ω'],
+    ['欧姆定律：R=200 Ω，U=12 V，求I', '60 mA', '6 mA'],
+    ['匀速直线运动：s=120 m，t=10 s，求v', '43.2 km/h', '12 km/h'],
+    ['执行 int s=0; for(int i=1;i<=5;i++){s+=i;} 后，s 的值是多少？', '15', '10'],
+    ['执行 int s=2; for(int i=5;i<5;i++){s+=i;} 后，s 的值是多少？', '2', '7'],
+    ['eager 的含义是什么？', '渴望的', '安静的'],
+  ]
+  const fence = String.fromCharCode(96).repeat(3)
+  for (const [question,right,wrong] of cases) {
+    const wire = JSON.stringify({ question, options:[wrong,right], correctIndex:0, explanation:'错误解析' })
+    const item = takeLearnActivities(fence + 'costudy-quiz\n' + wire + '\n' + fence).quiz
+    assert(item?.verified && item.options[item.correctIndex] === right && item.explanation !== '错误解析', question)
+    if (item.point !== '一元一次方程' || right !== '4') continue
+    const local: Parameters<typeof recordPractice>[1] = {...ctx, plan: ref, cardId:'algebra'}
+    assert(!recordPractice(cross, local, [{...item, correctIndex:1-item.correctIndex}], [0]))
+    assert(recordPractice(cross, local, [item], [1-item.correctIndex]))
+    assert(!recordPractice(cross, local, [item], [item.correctIndex]))
+    const missed = practiceView(cross).rows[0]
+    assert(reviewPractice(cross, {id:missed.id, version:1, option:item.correctIndex}))
+    const next = practiceView(cross).rows[0]
+    assert(reviewPractice(cross, {id:next.id, version:2, option:next.options.indexOf(right)}))
+    assert.equal(practiceView(cross).rows[0].stage,'passed')
+    assert.equal(practiceView(cross).firstCorrect,0)
+    assert.equal(getActivePlan(cross)?.stages[1].keyPoints[0].quizTotal,1)
+    assert(lessonEvidence(cross,'local',ref).evidence.some(p => p.attempts.some(a => a.verified && !a.correct)))
+  }
+  assert.equal(checkObjective('方程 x²-5x+6=0 的两个根是什么？', ['3 和 2','2 和 3']), 'ambiguous')
+  assert.equal(checkObjective('计算：1 ÷ 2', ['0.5','1/2']), 'ambiguous')
+  assert.equal(checkObjective('计算：1 ÷ 0', ['0','1']), 'ambiguous')
+  assert.equal(checkObjective('展开：(x+2)(x-3)', ['x²-x-6','x^2-6-x']), 'ambiguous')
+  assert.equal(checkObjective('计算：2²+1', ['23','5']), undefined)
+  assert.equal(checkObjective('欧姆定律：U=12 V，I=2 A，求R', ['6 A','6 V']), undefined)
+  assert.equal(checkObjective('执行任意代码', ['0','1']), undefined)
+  console.log('[QUIZTEST] PASS exact answers, units, algebra, C loops, vocabulary, correction and replay')
   const recovery = join(root, 'practice-recovery')
   const module = {version: 1 as const, id: 'module', title: '测试', topic: '练习', instruction: '', html: '', css: '', js: '', data: '{}'}
   updateActivity(recovery, 'test', module, {type: 'start'})

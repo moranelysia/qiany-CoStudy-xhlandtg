@@ -60,7 +60,8 @@ export function renderLearnQuiz(quiz: LearnQuiz, submit?: Submit, saved?: number
     if (!correct) rows[index].row.dataset.result = 'wrong'
     feedback.textContent = correct
       ? '回答正确 · ' + quizOptionLabel(index)
-      : '你选了 ' + quizOptionLabel(index) + ' · 正确答案是 ' + quizOptionLabel(quiz.correctIndex)
+      : '你选了 ' + quizOptionLabel(index) + ' · 答案为 ' + quizOptionLabel(quiz.correctIndex)
+    feedback.textContent = (quiz.verified ? '本地核验 · ' : '模型参考 · ') + feedback.textContent
     if (warning) feedback.textContent += '。' + warning
     lessonContent(explanation, quiz.explanation)
     explanation.hidden = false

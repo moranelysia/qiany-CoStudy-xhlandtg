@@ -66,6 +66,7 @@ import { addSeconds, dayKeyOf, lastWeekMinutes, todayMinutes, todaySeconds } fro
 import { dailyCounts } from './learn/daily-stats'
 import { buildDimHints } from './prompt/layers'
 import { judgeAnswer, type JudgeResult } from './learn/evaluate'
+import { OBJECTIVE_GUIDE } from '../shared/objective'
 import { QUIZ_GUIDE, takeLearnActivities } from './learn/quiz'
 import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
@@ -2357,7 +2358,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       progress?.('checking')
       try {
         const fixed = await client.complete([
-          { role: 'system', content: '【测验补全】只返回完整的 JSON 围栏，不要调用工具或重复摘要。' + cardStatus + quizSetGuide(count) },
+          { role: 'system', content: '【测验补全】只返回完整的 JSON 围栏，不要调用工具或重复摘要。' + cardStatus + quizSetGuide(count) + '\n' + OBJECTIVE_GUIDE },
           ...plainHistory.slice(-6),
           { role: 'assistant', content: hideActivityNotes(reply).slice(0, 800) || '上次未能生成可作答题组。' },
           { role: 'user', content: '按本轮要求补齐整套 ' + count + ' 题，保留本轮指定的词汇或主题。' },

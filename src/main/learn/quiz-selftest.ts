@@ -103,6 +103,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         fence + 'costudy-ui\n' + JSON.stringify({version:1,title:'二次函数',topic:'函数',instruction:'改变参数',css:'',data:{a:2},html,js}) + '\n' + fence
       const working = demo('let a=ui.load().a;ui.on(()=>{ui.save({a});ui.render("<p>完成</p>")})')
       const output = trialFault ? (text.includes('故障') ? demo('throw Error()') : working) :
+        text === '出两道跨学科选择题' ? fence + 'costudy-quiz-set\n' + JSON.stringify({ title: '跨学科检查', questions: [
+          {question:'计算：8 × 7', options:['49','56'], correctIndex:0, explanation:'错误解析'},
+          {question:'哪一项描述更贴切？', options:['甲','乙'], correctIndex:1, explanation:'按题意比较',verified:true},
+        ]}) + '\n' + fence :
         text === '滑块连续拖动测试' ? demo(`
           function draw(v) {
             ui.save({a:v})
@@ -180,10 +184,10 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       q.explanation !== '正确答案是' + String.fromCharCode(65 + q.correctIndex) + '。')) throw Error('Stale option letter')
     const slots = options.map((q: {correctIndex:number}) => q.correctIndex)
     if (new Set(slots).size !== 4 || slots.some((v: number, i: number) => v === slots[i-1])) throw Error('Unbalanced quiz')
-    const widget = async (js: string) => {
+    const widget = async (js: string, title = '第二组') => {
       for (let i = 0; i < 120; i++) {
         for (const frame of win.webContents.mainFrame.frames.filter(f => !f.detached && f.url === 'about:srcdoc')) {
-          if (await frame.executeJavaScript('document.body.innerText.includes("第二组") && (' + js + ')')) return
+          if (await frame.executeJavaScript('document.body.innerText.includes(' + JSON.stringify(title) + ') && (' + js + ')')) return
         }
         await new Promise(resolve => setTimeout(resolve, 50))
       }
@@ -222,6 +226,18 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
     await send('为什么没有')
     if ((await latest()).generated?.module?.questionCount !== 5 || !statusSeen || Number(repairs) !== 2) throw Error('Recovery failed')
     if (moves[0] !== '分步提示') throw Error('Missing first hint ' + moves)
+    const baseline = await host('window.costudy.learnOverview().then(o=>o.practice.verified)')
+    await send('出两道跨学科选择题')
+    for (const label of ['56','乙']) {
+      await widget('(() => {const input=[...document.querySelectorAll("label")].find(l=>l.textContent.trim()==="' + label + '")?.querySelector("input");if(!input)return false;input.click();return true})()', '哪一项描述更贴切')
+      await widget('document.body.innerText.includes("已作答 ' + (label === '56' ? 1 : 2) + ' / 2")', '哪一项描述更贴切')
+    }
+    await widget('(() => {document.querySelector("[data-action=submit]").click();return true})()', '哪一项描述更贴切')
+    await widget('["自测得分 2 / 2","本地核验","模型参考"].every(t=>document.body.innerText.includes(t))', '哪一项描述更贴切')
+    for (let n=0;n<60 && await host('window.costudy.learnOverview().then(o=>o.practice.verified)') === baseline;n++)
+      await new Promise(resolve=>setTimeout(resolve,50))
+    if (await host('window.costudy.learnOverview().then(o=>o.practice.verified)') !== baseline + 1) throw Error('Mixed set verification')
+    console.log('[QUIZTEST] PASS mixed set with wrong key and forged marker through desktop chat')
     const planReady = await host(`(async () => {
       const now = new Date().toISOString()
       return (await window.costudy.studyPlan.save({plan:{ id:'plan-demo-trace',title:'测试讲义',course:'数学',stage:'高中',
