@@ -51,6 +51,8 @@ const PHASE_CN: Record<string, string> = {
   wrap: '收尾',
 }
 
+import { knowledgeMap, knowledgeStyles } from '../../shared/knowledge-map'
+
 let panel: HTMLElement | null = null
 
 function esc(text: unknown): string {
@@ -76,7 +78,7 @@ function practiceList({ rows, firstCorrect, total, verified }: import('../../sha
       const test = r.stage === 'retest'
       const done = r.stage === 'passed'
       const label = done ? '复测通过' : test ? '已订正 · 去复测' : '待订正'
-      const history = r.history.map(a => `<div>${esc(new Date(a.at).toLocaleDateString())} · ${a.kind} · ${a.variant ? renderInlineMarkdown(a.variant) + " · " : ""}${renderInlineMarkdown(a.answer)}（${a.correct ? '正确' : '错误'}）${a.explanation ? ' · ' + renderInlineMarkdown(a.explanation) : ''}</div>`).join('')
+      const history = r.history.map(a => `<div>${esc(new Date(a.at).toLocaleString())} · ${a.kind} · ${a.variant ? renderInlineMarkdown(a.variant) + " · " : ""}${renderInlineMarkdown(a.answer)}（${a.correct ? '正确' : '错误'}）${a.explanation ? ' · ' + renderInlineMarkdown(a.explanation) : ''}</div>`).join('')
       return `<li class="ov-practice"><details data-practice="${esc(r.id)}">
         <summary><span class="ov-tag">${label}</span> ${renderInlineMarkdown(r.variant || r.question)}</summary>
         <div class="ov-row-sub">${r.variant ? (r.variantVerified ? "同类新题 · 本地核验" : "同类新题 · 模型参考") : verifiedSource(r.source) ? "本地核验" : esc(r.source) + " · 模型参考"} · ${esc(r.point)}</div>
@@ -90,10 +92,11 @@ function practiceList({ rows, firstCorrect, total, verified }: import('../../sha
     }).join('')
 }
 
-function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string {
+function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes' | 'map'): string {
+  if (tab === 'map') return '<li>' + knowledgeMap(data.evidence, esc, true) + '</li>'
   if (tab === 'weak') {
     if (!data.evidence.length) return '<li class="ov-empty">尚未测评。开始学习或提交一道题后，这里会显示学习记录。</li>'
-    return data.evidence.slice().sort((a,b) => b.pending - a.pending).map(p => {
+    return data.evidence.map((p,i) => ({p,i})).sort((a,b) => b.p.pending - a.p.pending).map(({p,i}) => {
       const status = [p.seen && '已接触', p.taught && '已讲解', p.mastery === undefined ? '掌握度尚未核验' : '掌握度估计 ' + pct(p.mastery), p.pending && p.pending + ' 道待订正',
         p.corrected && p.corrected + ' 道已订正', p.passed && p.passed + ' 道复测通过'].filter(Boolean).join(' · ')
       const result = p.attempts.length ? '首答正确 ' + p.attempts.filter(a => a.correct).length + ' / ' + p.attempts.length : '尚未测评'
@@ -101,11 +104,12 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes'): string
       const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '本地核验' : '模型参考'} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}
         ${a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : ''}
         ${a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : ''}
-        ${(a.history ?? []).map(h => '<p>' + esc(h.kind) + (h.variant ? ' · ' + esc(h.variant) : '') + ' · ' + esc(h.answer) + (h.correct ? ' ✓' : ' ✗') + '</p>').join('')}
+        ${(a.history ?? []).map(h => '<p>' + esc(new Date(h.at).toLocaleString()) + ' · ' + esc(h.kind) + (h.verified ? ' · 本地核验' : ' · 模型参考') + (h.variant ? ' · ' + esc(h.variant) : '') + ' · ' + esc(h.answer) + (h.correct ? ' ✓' : ' ✗') + '</p>').join('')}
         ${(a.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) + '</summary><p>' + esc(m.text) + '</p></details>').join('')}</div>`).join('')
-      return `<li class="ov-row"><div class="ov-row-main">
+      return `<li class="ov-row" tabindex="-1" data-proof="${i}"><div class="ov-row-main">
         <span>${esc(p.name)}</span><span class="ov-row-sub">${esc(status)}</span>
-        ${p.lesson ? '<details><summary>最近讲解摘录</summary><p>' + esc(p.lesson.text) + '</p>' +
+        ${(p.notes ?? []).map(n => '<p>待订正记录 · ' + esc(new Date(n.at).toLocaleString()) + ' · ' + esc(n.text) + '</p>').join('')}
+        ${p.lesson ? '<details><summary>' + (p.taught ? '最近讲解摘录' : '相关对话摘录') + '</summary>' + (p.lesson.at ? esc(new Date(p.lesson.at).toLocaleString()) : '') + (p.lesson.question ? '<p>当时的问题 · ' + esc(p.lesson.question) + '</p>' : '') + '<p>' + esc(p.lesson.text) + '</p>' +
           (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) + '</summary><p>' + esc(m.text) + '</p></details>').join('') + '</details>' : ''}
         ${p.move ? '<span class="ov-move">' + esc(p.move.label) + ' · ' + esc(p.move.reason) + '</span>' : ''}
         ${history ? '<details><summary>' + result + ' · 订正 ' + trail.correction + ' · 复测 ' + trail.retest + ' · 查看依据</summary>' + (p.mastery === undefined ? '' : '<p class="ov-row-sub">掌握度仅按本地核验首答估算。答对补足剩余差距的 35%，答错保留原值的 55%。</p>') + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
@@ -207,6 +211,7 @@ function render(data: Overview, scope: 'current' | 'all'): string {
 
     <div class="ov-tabs" role="tablist">
       <button type="button" class="ov-tab is-on" role="tab" aria-selected="true" data-ov-tab="weak">学习记录 ${pointsCount}</button>
+      <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="map">知识图谱</button>
       <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="due">今天该复习 ${dueCount}</button>
       <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="mistakes">错题本 ${mistakeCount}</button>
     </div>
@@ -221,6 +226,11 @@ function render(data: Overview, scope: 'current' | 'all'): string {
 }
 
 const STYLE = `
+${knowledgeStyles}
+.ov-tabs[role=tablist] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.ov-tabs[role=tablist] .ov-tab { padding:2px; height:auto; min-height:34px; }
+@media(max-width:540px){.ov-tabs[role=tablist]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ov-row[data-proof]:focus { outline: 2px solid #719889; outline-offset:-2px; }
 .ov-mask {
   position: fixed; inset: 0; z-index: 90;
   display: grid; place-items: center;
@@ -507,9 +517,18 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
     }
   })
   const tabs = Array.from(box.querySelectorAll<HTMLButtonElement>('[data-ov-tab]'))
+  listEl?.addEventListener('click', event => {
+    const node = (event.target as HTMLElement).closest<HTMLElement>('[data-knowledge]')
+    if (!node) return
+    tabs.find(t => t.dataset.ovTab === 'weak')?.click()
+    const row = listEl.querySelector<HTMLElement>('[data-proof="' + Number(node.dataset.knowledge) + '"]')
+    row?.querySelectorAll<HTMLDetailsElement>('.ov-row-main > details').forEach(d => { d.open = true })
+    row?.focus({preventScroll:true})
+    row?.scrollIntoView({block:'start'})
+  })
   tabs.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const tab = btn.dataset.ovTab as 'weak' | 'due' | 'mistakes'
+      const tab = btn.dataset.ovTab as 'weak' | 'due' | 'mistakes' | 'map'
       tabs.forEach((t) => {
         const active = t === btn
         t.classList.toggle('is-on', active)

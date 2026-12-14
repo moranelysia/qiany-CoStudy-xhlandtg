@@ -361,6 +361,19 @@ export async function verifyReleaseCompatibility(): Promise<void> {
     traceHtml.includes('词汇原文') && !traceHtml.includes('<script>测试'))
   assert(!lessonEvidence(root,roleB.id,scope).evidence[0].attempts[0].material)
   console.log('[QUIZTEST] PASS source snapshots, escaped report, role isolation, yesterday and retest counts')
+  const unrelated = { ...scope, stageId:'other' }
+  appendMessage(root,roleA.id,'assistant','其他阶段原文',undefined,{studyPlan:unrelated,observed:{seen:[],taught:['其他阶段']}})
+  appendMessage(root,roleA.id,'user','怎样分解这个式子？')
+  appendMessage(root,roleA.id,'assistant','提取公因式 <script>测试</script>',undefined,
+    {studyPlan:scope,observed:{seen:[],taught:['因式分解','一元二次方程']},material})
+  const scoped = lessonEvidence(root,roleA.id,scope)
+  const pdf = buildSessionReportHtml({session:newLesson('高中'), scopeLabel:'当前阶段', mixedSession:true,
+    evidence:scoped.evidence,practice:scoped.practice})
+  assert(pdf.includes('怎样分解这个式子') && pdf.includes('建议先学') && pdf.includes('同源 · 测试教材'))
+  assert(!pdf.includes('其他阶段原文') && !pdf.includes('<script>测试') && pdf.includes('暂无核验首答'))
+  const targets = [...pdf.matchAll(/href="#proof-(\d+)"/g)]
+  assert(targets.length >= 3 && targets.every(m => pdf.includes('id="proof-'+m[1]+'"')))
+  console.log('[QUIZTEST] PASS knowledge map, prerequisite links, scoped lesson, safe export and evidence anchors')
   const decisions: Decision[] = []
   const later = new Date(Date.now() + 25 * 3600000)
   const tomorrow = lessonEvidence(root, 'local', undefined, decisions, later)

@@ -12,7 +12,11 @@
  */
 import { PHASES, PHASE_LABEL, type Phase, type SessionState } from './session'
 
+import { knowledgeMap, knowledgeStyles } from '../../shared/knowledge-map'
+
 export interface ReportInput {
+  scopeLabel?: string
+  mixedSession?: boolean
   session: SessionState
   /** 今天/该复习的点 */
   due?: Array<{ name: string; subject?: string; mastery: number; nextReview: string }>
@@ -57,13 +61,16 @@ function timeline(session: SessionState): string {
 }
 
 function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
-  const rows = points.map(p => {
+  const rows = points.map((p,i) => {
     const t = learningTrail(p)
-    const lesson = p.lesson ? '<article><b>最近讲解摘录</b><p>' + esc(p.lesson.text) + '</p>' +
+    const lesson = p.lesson ? '<article><b>' + (p.taught ? '最近讲解摘录' : '相关对话摘录') + '</b>' +
+      (p.lesson.at ? ' · ' + esc(new Date(p.lesson.at).toLocaleString('zh-CN')) : '') +
+      (p.lesson.question ? '<p>当时的问题 · ' + esc(p.lesson.question) + '</p>' : '') + '<p>' + esc(p.lesson.text) + '</p>' +
       (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
         '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('') + '</article>' : ''
-    const proof = lesson + p.attempts.map(a => {
-      const steps = (a.history ?? []).map(h => '<li>' + esc(h.kind) +
+    const proof = lesson + (p.notes ?? []).map(n => '<article>待订正记录 · ' + esc(new Date(n.at).toLocaleString('zh-CN')) +
+      '<p>' + esc(n.text) + '</p></article>').join('') + p.attempts.map(a => {
+      const steps = (a.history ?? []).map(h => '<li>' + esc(new Date(h.at).toLocaleString('zh-CN')) + ' · ' + esc(h.kind) + (h.verified ? ' · 本地核验' : ' · 模型参考') +
         (h.variant ? ' · 变式 ' + esc(h.variant) : '') + ' · ' + esc(h.answer) +
         (h.correct ? ' ✓' : ' ✗') + '</li>').join('')
       const sources = (a.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
@@ -74,7 +81,7 @@ function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
         (a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : '') +
         (steps ? '<ol>' + steps + '</ol>' : '') + sources + '</article>'
     }).join('')
-    return '<tr><td>' + (proof ? '<details><summary>' + esc(p.name) + '</summary>' + proof + '</details>' : esc(p.name)) +
+    return '<tr id="proof-' + i + '"><td>' + (proof ? '<details><summary>' + esc(p.name) + '</summary>' + proof + '</details>' : esc(p.name)) +
       '</td><td>' + t.first + '</td><td>' + t.correction + '</td><td>' + t.retest + '</td><td>' + t.status + '</td></tr>'
   }).join('')
   return '<p>展开知识点查看依据。各列为答对题数 / 参与题数，同一题各环节取最后一次。模型参考结果仅供自测。</p>' +
@@ -153,14 +160,16 @@ function mistakeList(mistakes: ReportInput['mistakes']): string {
 export function buildSessionReportHtml(input: ReportInput): string {
   const { session } = input
   const at = input.generatedAt ?? new Date().toISOString()
-  const done = session.points.filter((p) => p.taught).length
+  const points = input.scopeLabel ? (input.evidence ?? []) : session.points
+  const done = points.filter(p => p.taught).length
+  const title = input.mixedSession ? input.scopeLabel : session.goal
   const first = input.practice?.unavailable ? '记录不可用' : input.practice?.total ? pct(input.practice.firstCorrect / input.practice.total) : '尚未测评'
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>学习报告 · ${esc(session.goal || '未命名会话')}</title>
+<title>学习报告 · ${esc(title || '未命名会话')}</title>
 <style>
   /* 令牌与主界面一致：src/renderer/src/styles/tokens.css */
   :root{
@@ -254,6 +263,10 @@ export function buildSessionReportHtml(input: ReportInput): string {
 .trail summary { color: #365146; cursor: pointer; font-weight: 600; }
 .trail article { margin: 12px 0; padding: 12px; background: #f5f7f5; border-radius: 12px; white-space: pre-wrap; }
 .trail blockquote { margin: 8px 0; }
+${knowledgeStyles}
+  .trail tr:target { background:#edf6ef; scroll-margin-top:24px }
+  .trail td:first-child { overflow-wrap:anywhere }
+  @media print { details > * { display:block } }
 </style>
 </head>
 <body>
@@ -263,8 +276,8 @@ export function buildSessionReportHtml(input: ReportInput): string {
     <div class="doc-tag">学习报告</div>
   </header>
 
-  <h1>${esc(session.goal || '学习报告')}</h1>
-  <div class="sub">会话 ${esc(session.id)} · 生成于 ${esc(
+  <h1>${esc(title || '学习报告')}</h1>
+  <div class="sub">${input.scopeLabel ? esc(input.scopeLabel) + " · " : ""}会话 ${esc(session.id)} · 生成于 ${esc(
     new Date(at).toLocaleString('zh-CN', { hour12: false }),
   )}</div>
 
@@ -272,25 +285,30 @@ export function buildSessionReportHtml(input: ReportInput): string {
     <h2>总体</h2>
     <div class="kpis">
       <div class="kpi hl"><b>${esc(PHASE_LABEL[session.phase])}</b><span>当前阶段</span></div>
-      <div class="kpi"><b>${done}/${session.points.length || 0}</b><span>讲完的知识点</span></div>
+      <div class="kpi"><b>${done}/${points.length}</b><span>讲完的知识点</span></div>
       <div class="kpi"><b>${first}</b><span>首答正确率</span></div>
       <div class="kpi"><b>${input.evidence?.filter(p => p.pending).length ?? 0}</b><span>待订正知识点</span></div>
     </div>
   </section>
 
   <section>
-    <h2>七阶段进度</h2>
+    <h2>七阶段进度 · 会话整体</h2>
     <ol class="steps">${timeline(session)}</ol>
   </section>
 
   <section>
+    <h2>知识图谱与学习建议</h2>
+    ${knowledgeMap(input.evidence ?? [], esc)}
+  </section>
+
+  <section>
     <h2>知识点与作答</h2>
-    ${pointsTable(session, input.evidence)}
+    ${input.scopeLabel ? (points.length ? evidenceTable(input.evidence ?? []) : '<p>当前范围暂无记录。</p>') : pointsTable(session, input.evidence)}
   </section>
 
   <section>
     <h2>最近一次检验</h2>
-    ${checkCard(session)}
+    ${input.mixedSession ? '<p>本会话涉及多个学习范围，阶段检验请以当前范围内的作答记录为准。</p>' : checkCard(session)}
   </section>
 
   <section>

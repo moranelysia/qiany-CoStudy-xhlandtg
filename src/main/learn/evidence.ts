@@ -18,18 +18,26 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
   const sources = new Map<string, import('../../shared/practice').MaterialExcerpt[]>()
   const explanations = new Map<string, string>()
   for (const id of sessions) {
-    for (const message of loadMessages(dir, id)) {
+    const messages = loadMessages(dir, id)
+    for (const [i, message] of messages.entries()) {
       if (!inScope(message.studyPlan, plan)) continue
       const card = message.quiz?.id ?? (message.generated?.status === 'ready' ? message.generated.module.id : undefined)
       if (card && message.material?.length) sources.set(groupId(id, card), message.material)
       if (message.explains && message.role === 'assistant') explanations.set(groupId(id, message.explains), message.text)
       if (!message.observed) continue
-      for (const name of message.observed.seen) get(name).seen = true
-      for (const name of message.observed.taught) {
+      const taught = new Set(message.observed.taught)
+      for (const name of new Set([...message.observed.seen, ...taught])) {
         const topic = get(name)
-        topic.taught = true
-        if (message.role === 'assistant' && message.text && !card && !message.explains)
-          topic.lesson = { text: message.text.slice(0, 1500), material: message.material }
+        topic.seen ||= message.observed.seen.includes(name)
+        const prefer = taught.has(name) && !topic.taught
+        if (message.role === 'assistant' && message.text && !card && !message.explains &&
+            (prefer || !topic.lesson || ((!topic.taught || taught.has(name)) && message.at >= (topic.lesson.at ?? '')))) {
+          const previous = messages[i-1]
+          topic.lesson = { text: message.text.slice(0, 1500), material: message.material, at: message.at,
+            question: previous?.role === 'user' && !previous.quizAnswer && (!previous.studyPlan || inScope(previous.studyPlan, plan))
+              ? previous.text.slice(0, 300) : undefined }
+        }
+        topic.taught ||= taught.has(name)
       }
     }
   }
@@ -43,6 +51,7 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
     const group = entry.id.split('-')[0]
     p.attempts.push({ material: sources.get(group), tutor: explanations.get(group), explanation: entry.explanation,
       history: entry.attempts.slice(1).map(a => ({ kind: a.kind, variant: a.variant?.question, at: a.at,
+        verified: a.variant ? !!a.variant.verified : verifiedSource(entry.source),
         answer: (a.variant ?? entry).options[a.option], correct: a.option === (a.variant ?? entry).correctIndex })),
       question: entry.question, answer: entry.options[first.option],
       correct: first.option === entry.correctIndex, verified: verifiedSource(entry.source), at: first.at })
@@ -52,7 +61,12 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
   })
   const mistakes = writtenMistakes(dir).filter(m => !m.corrected &&
     (sessionId === undefined || m.sessionId === sessionId) && inScope(m.plan, plan))
-  for (const m of mistakes) get(m.point).pending++
+  for (const m of mistakes) {
+    const point = get(m.point)
+    point.pending++
+    point.notes ??= []
+    point.notes.push({ at: m.lastSeenAt, text: m.wrongStep || m.errorType })
+  }
   const evidence = [...topics.values()]
   const reviewTimes = new Map<string, string>()
   for (const p of evidence) {

@@ -72,7 +72,7 @@ import { drawInclineReply, inclineDrawing } from './learn/incline-diagram'
 import { BROWSER_REPAIR_GUIDE, GENERATIVE_UI_GUIDE } from '../shared/genui-protocol'
 import { hideActivityNotes, missingQuizSize, matchesQuizSize, quizSetGuide, quizIntent, submittedQuizSummary } from '../shared/quiz-set'
 import { forGroup, selectDecision, teachingGuide, type Decision } from './learn/adaptive'
-import { groupId, inScope, recordPractice, practiceView, reviewPractice, prepareVariant } from './learn/practice'
+import { groupId, inScope, recordPractice, reviewPractice, prepareVariant } from './learn/practice'
 import { VOCABULARY } from '../shared/generative-ui'
 import { readSubmittedQuiz } from '../shared/quiz-set'
 import { checkUi } from './learn/ui-trial'
@@ -860,10 +860,16 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
   const meta = id ? listSessions(config.dataDir).find((item) => item.id === id) : currentSession(config.dataDir)
   if (!meta?.count) return { ok: false, error: '先在这段对话中完成一轮伴学，再生成学习报告。' }
   const session = loadSessionState(config.dataDir, meta, config.stage)
-  const { due, evidence } = lessonEvidence(config.dataDir, meta.id)
-  const mistakes = listMistakes(config.dataDir)
-    .filter(m => m.sessionId === meta.id)
-    .slice(-5)
+  const scope = activeStudyPlanRef(config.dataDir) ?? null
+  const { due, evidence, mistakes: written, practice } = lessonEvidence(config.dataDir, meta.id, scope)
+  const stage = scope && getActivePlan(config.dataDir)?.stages.find(s => s.id === scope.stageId)
+  const mixedSession = loadMessages(config.dataDir, meta.id).some(m => m.role === 'assistant' && !inScope(m.studyPlan, scope))
+  const mistakes = [...written, ...practice.rows.map(r => ({
+    point: r.point, errorType: r.stage === 'passed' ? '复测通过' : r.stage === 'retest' ? '待复测' : '待订正',
+    wrongStep: r.question, recurrences: r.history.filter(h => h.kind === '复测' && !h.correct).length,
+    lastSeenAt: r.history.at(-1)?.at ?? '',
+  }))].sort((a,b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
+    .slice(0,5)
     .map((m) => ({
       point: m.point,
       errorType: m.errorType,
@@ -872,7 +878,7 @@ ipcMain.handle('learn:report', async (_e, id?: string) => {
     }))
   const file = join(config.dataDir, '学习报告-' + session.id + '.html')
   try {
-    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, evidence, practice: practiceView(config.dataDir, meta.id) }), 'utf8')
+    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, evidence, practice, mixedSession, scopeLabel: stage?.title || (scope ? "当前教材阶段" : "自主学习") }), 'utf8')
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }

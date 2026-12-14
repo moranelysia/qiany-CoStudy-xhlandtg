@@ -9,7 +9,8 @@ export interface TeachingMove {
 export interface MaterialExcerpt { location: string; text: string }
 export interface TopicEvidence {
   name: string
-  lesson?: { text: string; material?: MaterialExcerpt[] }
+  lesson?: { text: string; material?: MaterialExcerpt[]; at?: string; question?: string }
+  notes?: Array<{at: string; text: string}>
   move?: TeachingMove
   mastery?: number
   seen: boolean
@@ -50,7 +51,7 @@ export interface PracticeRow {
   options: string[]
   reference: string
   explanation: string
-  history: Array<{ variant?: string; explanation?: string; kind: '首答' | '订正' | '复测'; answer: string; correct: boolean; at: string }>
+  history: Array<{ verified?: boolean; variant?: string; explanation?: string; kind: '首答' | '订正' | '复测'; answer: string; correct: boolean; at: string }>
 }
 export interface PracticeAnswer { id: string; version: number; option: number }
 export interface PracticeView { unavailable?: boolean; verified: number; total: number; firstCorrect: number; rows: PracticeRow[] }
