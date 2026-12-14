@@ -649,7 +649,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         const panel = document.querySelector('.mh-mask .mh-panel')
         const actions = [...panel.querySelectorAll('button, a, [role="button"], input, select, textarea')]
         const labels = [...panel.querySelectorAll('.mh-card-name')].map(b => b.textContent.trim())
-        return document.querySelectorAll('.v-studio .mh-entry').length === 1 &&
+        // The card viewer shares .mh-entry styling with New Role.
+        return [...document.querySelectorAll('.v-studio button')].filter(b => b.textContent.includes('新建角色')).length === 1 &&
           !document.querySelector('.v-studio [data-ce-act]:not([data-ce-act="save"])') &&
           !document.querySelector('.v-studio .tpl-entry, .v-studio [data-template], .v-studio [data-templates]') &&
           !document.querySelector('.v-studio').textContent.includes('模板起步') &&
