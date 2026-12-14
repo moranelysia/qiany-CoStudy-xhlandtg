@@ -437,10 +437,27 @@ q('[data-ov-tab=map]').click();
 check(q('.km-node') && q('.km-action').textContent.includes('订正'), 'Missing evidence-based action');
 q('.km-action [data-knowledge]').click();
 check(q('[data-proof] details[open] .ov-proof')?.textContent.includes('2 和 6'), 'Map did not open first answer');
-q('[data-scope=all]').click();
-(await wait(() => q('[data-scope=all][aria-pressed=true]')));
+const profileBox = q('.ov-panel'), backdrop = q('.ov-mask'), scopeAll = q('[data-scope=all]');
+const listHeight = q('[data-ov-list]').offsetHeight;
+q('[data-ov-tab=map]').click();
+scopeAll.focus();
+scopeAll.click();
+check(profileBox.isConnected && backdrop.isConnected && q('.km-node'), 'Profile disappeared while changing scope');
+await wait(() => q('[data-scope=all][aria-pressed=true]'));
+check(profileBox === q('.ov-panel') && backdrop === q('.ov-mask') && document.activeElement === scopeAll,
+  'Scope change replaced panel, backdrop or focus');
+check(q('[data-ov-tab=map][aria-selected=true]') && q('.km-node') && q('.ov-sub').textContent.includes('全部学科'),
+  'Profile lost selected tab or did not refresh scope');
 q('[data-scope=current]').click();
 await wait(() => q('[data-scope=current][aria-pressed=true]'));
+scopeAll.click();
+q('[data-scope=current]').click();
+await new Promise(resolve => setTimeout(resolve, 100));
+check(q('[data-scope=current][aria-pressed=true]') && !profileBox.hasAttribute('aria-busy'), 'Late scope response replaced current scope');
+for (const key of ['weak', 'due', 'map', 'mistakes']) {
+  q('[data-ov-tab=' + key + ']').click();
+  check(q('.ov-panel') === profileBox && q('[data-ov-list]').offsetHeight === listHeight, 'Profile layout jumped on ' + key);
+}
 (await wait(() => q('[data-ov-tab=mistakes]'))).click();
 const attempt = async (version, answer) => {
   const form = await wait(() => q('.ov-practice form[data-version="' + version + '"]'));

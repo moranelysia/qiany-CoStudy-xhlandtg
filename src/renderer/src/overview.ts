@@ -53,7 +53,9 @@ const PHASE_CN: Record<string, string> = {
 
 import { knowledgeMap, knowledgeStyles } from '../../shared/knowledge-map'
 
-let panel: HTMLElement | null = null
+let dismiss: (() => void) | undefined
+let opening = 0
+type OverviewTab = 'weak' | 'due' | 'mistakes' | 'map'
 
 function esc(text: unknown): string {
   return String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
@@ -92,7 +94,7 @@ function practiceList({ rows, firstCorrect, total, verified }: import('../../sha
     }).join('')
 }
 
-function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes' | 'map'): string {
+function renderTabBody(data: Overview, tab: OverviewTab): string {
   if (tab === 'map') return '<li>' + knowledgeMap(data.evidence, esc, true) + '</li>'
   if (tab === 'weak') {
     if (!data.evidence.length) return '<li class="ov-empty">尚未测评。开始学习或提交一道题后，这里会显示学习记录。</li>'
@@ -158,7 +160,7 @@ function renderTabBody(data: Overview, tab: 'weak' | 'due' | 'mistakes' | 'map')
     .join('')
 }
 
-function render(data: Overview, scope: 'current' | 'all'): string {
+function render(data: Overview, scope: 'current' | 'all', tab: OverviewTab = 'weak'): string {
   const answers = data.evidence.flatMap(p => p.attempts)
   const correct = answers.filter(a => a.correct).length
   const pointsCount = data.profile.counts?.points ?? 0
@@ -216,7 +218,7 @@ function render(data: Overview, scope: 'current' | 'all'): string {
       <button type="button" class="ov-tab" role="tab" aria-selected="false" data-ov-tab="mistakes">错题本 ${mistakeCount}</button>
     </div>
 
-    <ul class="ov-list" data-ov-list>${renderTabBody(data, 'weak')}</ul>
+    <ul class="ov-list" data-ov-list>${renderTabBody(data, tab)}</ul>
 
     <div class="ov-foot">
       <span class="ov-foot-text">${sessionText}</span>
@@ -339,8 +341,11 @@ ${knowledgeStyles}
 .ov-list {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column;
-  min-height: 180px;
+  height: clamp(180px, 82vh - 390px, 330px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
+.ov-list > * { flex-shrink: 0; }
 .ov-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 13px 4px;
@@ -414,10 +419,7 @@ function ensureStyle(): void {
 
 export async function openOverview(scope: 'current' | 'all' = 'current', yesterday?: string[]): Promise<void> {
   ensureStyle()
-  if (panel) {
-    panel.remove()
-    panel = null
-  }
+  const ticket = ++opening
 
   const api = window.costudy
   if (!api?.learnOverview) {
@@ -425,7 +427,12 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
     return
   }
 
-  const data = await api.learnOverview(scope)
+  let data = await api.learnOverview(scope)
+  if (ticket !== opening) return
+  dismiss?.()
+  let activeTab: OverviewTab = 'weak'
+  let request = 0
+  let pending: typeof scope | undefined
   const mask = document.createElement('div')
   mask.className = 'ov-mask'
   const box = document.createElement('div')
@@ -435,29 +442,64 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
   box.innerHTML = render(data, scope)
   mask.appendChild(box)
   document.body.appendChild(mask)
-  panel = mask
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') close()
   }
   const close = (): void => {
     mask.remove()
-    panel = null
+    dismiss = undefined
     document.removeEventListener('keydown', onKey)
   }
 
+  dismiss = close
   box.querySelector('[data-ov-close]')?.addEventListener('click', close)
   mask.addEventListener('click', (e) => {
     if (e.target === mask) close()
   })
   document.addEventListener('keydown', onKey)
 
-  box.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach(btn => btn.addEventListener('click', () => {
-    if (btn.dataset.scope === scope) return
-    close()
-    void openOverview(btn.dataset.scope === 'all' ? 'all' : 'current')
+  const listEl = box.querySelector<HTMLUListElement>('[data-ov-list]')!
+  const tabs = Array.from(box.querySelectorAll<HTMLButtonElement>('[data-ov-tab]'))
+  const scopes = box.querySelectorAll<HTMLButtonElement>('[data-scope]')
+  scopes.forEach(btn => btn.addEventListener('click', async () => {
+    const next = btn.dataset.scope === 'all' ? 'all' : 'current'
+    if (next === pending) return
+    const id = ++request
+    pending = undefined
+    box.removeAttribute('aria-busy')
+    if (next === scope) return
+    pending = next
+    box.setAttribute('aria-busy', 'true')
+    try {
+      const snapshot = await api.learnOverview(next)
+      if (id !== request || !mask.isConnected) return
+      // Keep the backdrop, panel and focused controls mounted. Commit one complete snapshot.
+      const fresh = document.createElement('template')
+      fresh.innerHTML = render(snapshot, next, activeTab)
+      for (const selector of ['.ov-sub', '.ov-summary', '.ov-foot', '[data-ov-list]']) {
+        box.querySelector(selector)!.replaceChildren(...Array.from(fresh.content.querySelector(selector)!.childNodes))
+      }
+      data = snapshot
+      scope = next
+      listEl.scrollTop = 0
+      scopes.forEach(control => {
+        const selected = control === btn
+        control.classList.toggle('is-on', selected)
+        control.setAttribute('aria-pressed', String(selected))
+      })
+      tabs.forEach(tab => {
+        tab.textContent = fresh.content.querySelector('[data-ov-tab="' + tab.dataset.ovTab + '"]')!.textContent
+      })
+    } catch {
+      if (id === request && mask.isConnected) window.__toast?.('暂时无法切换统计范围，请重试')
+    } finally {
+      if (id === request) {
+        pending = undefined
+        box.removeAttribute('aria-busy')
+      }
+    }
   }))
-  const listEl = box.querySelector<HTMLUListElement>('[data-ov-list]')
   listEl?.addEventListener('click', async event => {
     const button = event.target
     if (!(button instanceof HTMLButtonElement) || !button.hasAttribute('data-variant') || button.disabled) return
@@ -470,8 +512,9 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
     form.hidden = true
     try {
       if (!await api.practiceVariant(id, Number(form.dataset.version))) throw Error()
-      Object.assign(data, await api.learnOverview(scope))
+      const refreshed = await api.learnOverview(scope)
       if (!details.isConnected) return
+      data = refreshed
       listEl.innerHTML = renderTabBody(data, 'mistakes')
       const next = Array.from(listEl.querySelectorAll('details')).find(d => d.dataset.practice === id)
       if (next) {
@@ -496,8 +539,9 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
     button.disabled = true
     try {
       const saved = await api.reviewPractice({ id, version: Number(form.dataset.version), option: Number(choice) })
-      Object.assign(data, await api.learnOverview(scope))
+      const refreshed = await api.learnOverview(scope)
       if (!form.isConnected) return
+      data = refreshed
       listEl.innerHTML = renderTabBody(data, 'mistakes')
       const count = data.profile.counts.openMistakes
       box.querySelector('[data-open-count]')!.textContent = String(count)
@@ -516,7 +560,6 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
       window.__toast?.('未能确认结果，请重新打开错题本查看。')
     }
   })
-  const tabs = Array.from(box.querySelectorAll<HTMLButtonElement>('[data-ov-tab]'))
   listEl?.addEventListener('click', event => {
     const node = (event.target as HTMLElement).closest<HTMLElement>('[data-knowledge]')
     if (!node) return
@@ -528,7 +571,10 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
   })
   tabs.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const tab = btn.dataset.ovTab as 'weak' | 'due' | 'mistakes' | 'map'
+      const tab = btn.dataset.ovTab as OverviewTab
+      if (tab === activeTab) return
+      activeTab = tab
+      listEl.scrollTop = 0
       tabs.forEach((t) => {
         const active = t === btn
         t.classList.toggle('is-on', active)
@@ -547,6 +593,6 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
 }
 
 export function closeOverview(): void {
-  panel?.remove()
-  panel = null
+  opening++
+  dismiss?.()
 }
