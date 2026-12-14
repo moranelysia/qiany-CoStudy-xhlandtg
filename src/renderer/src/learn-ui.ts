@@ -673,7 +673,9 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
       if (generated.request) void send(generated.request, undefined, forceInteractive, repair)
     }, generated.autoOpen, request => {
       if (generated.origin === sessionId && wrap.isConnected) void send(request)
-    }))
+    }, isDesktop() ? (request, id) => {
+      if (generated.origin === sessionId && wrap.isConnected) void send(request, undefined, false, undefined, undefined, id)
+    } : undefined))
   }
   // 「复制」只给 AI 的回答：用户的问题他自己有，不需要复制（用户明确要求去掉）
   const copyable = role === 'assistant' ? cleanText : ''
@@ -1031,7 +1033,7 @@ function expireQuiz(t: HTMLElement): void {
 
 window.__costudySendMessage = (promptText: string) => send(String(promptText ?? '').trim())
 
-async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair, quizFollowupId?: string): Promise<void> {
+async function send(text: string, input?: HTMLInputElement, interactive = false, repair?: UiRepair, quizFollowupId?: string, experimentId?: string): Promise<void> {
   const api = window.costudy
   const t = thread()
   if (!t) return
@@ -1134,7 +1136,8 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
   try {
     await flushInteraction()
     const result = await api.learnReply({
-      sessionId: origin, text, search: !quizFollowupId && !interactive && searchOn(), requestId: pending.requestId, interactive,
+      sessionId: origin, text, search: !experimentId && !quizFollowupId && !interactive && searchOn(), requestId: pending.requestId, interactive,
+      ...(experimentId ? { experimentId } : {}),
       ...(quizFollowupId ? { quizFollowupId } : {}),
       ...(repair ? { repair } : {}),
       ...(files.length ? { attachments: files } : {}),

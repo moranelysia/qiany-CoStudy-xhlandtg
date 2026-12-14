@@ -19,6 +19,17 @@
   padding-block: 5px;
 }
 .generated-compare > div span { flex: 1 1 180px; min-width: 0; font-variant-numeric: tabular-nums; }
+.generated-compare input {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: .55em .8em;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 10px;
+}
+.generated-compare [hidden] { display: none; }
 .generated-compare button:disabled { opacity: .5; cursor: default; }
 .generated-compare :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 

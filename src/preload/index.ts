@@ -168,7 +168,7 @@ const api = {
     ipcRenderer.invoke('session:switch-role', payload),
 
   /** P1：一轮学习对话（落盘 + 调模型） */
-  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; repair?: UiRepair; quizFollowupId?: string }): Promise<{
+  learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; repair?: UiRepair; quizFollowupId?: string; experimentId?: string }): Promise<{
     ok: boolean
     queued?: boolean
     busy?: boolean
