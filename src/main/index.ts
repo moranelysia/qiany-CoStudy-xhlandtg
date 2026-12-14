@@ -76,7 +76,7 @@ import { groupId, inScope, recordPractice, practiceView, reviewPractice, prepare
 import { VOCABULARY } from '../shared/generative-ui'
 import { readSubmittedQuiz } from '../shared/quiz-set'
 import { checkUi } from './learn/ui-trial'
-import { activityContext, experimentGuide, isExperimentAnswer, updateActivity } from './learn/activity-record'
+import { activityContext, updateActivity } from './learn/activity-record'
 import { runQuizSelfTest } from './learn/quiz-selftest'
 import { runGeneratedUiSelfTest } from './learn/generative-ui-selftest'
 import { asksForCurrentTime, buildToolRouterGuide, useStandaloneDiagram } from './prompt/tool-router'
@@ -1821,7 +1821,7 @@ async function maybeAutoAnalyze(
  *   2. 用 phaseGuide 告诉模型"这一步该干什么"
  *   3. 回复落盘
  */
-type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string; repair?: UiRepair; quizFollowupId?: string; experimentId?: string }
+type LearnRequest = { sessionId?: string; text?: string; search?: boolean; practice?: boolean; interactive?: boolean; requestId?: string; repair?: UiRepair; quizFollowupId?: string }
 type LearnProgress = (stage: LearnProgressStage, text?: string) => void
 
 function progressFor(event: IpcMainInvokeEvent, requestId?: string): LearnProgress | undefined {
@@ -2002,22 +2002,11 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   if (payload.practice && !retryMessages && state.phase !== 'check') {
     return { ok: false, error: '进入阶段检验后，可以做一道同类题。' }
   }
-  const experimentId = payload.experimentId ?? retryMessages?.at(-1)?.experimentId
-  function experimentContext(id: string, answer: boolean) {
-    if (typeof id !== 'string' || !/^[\da-f-]{36}$/.test(id)) return ''
-    const owner = loadMessages(config.dataDir, session.id).findLast(m => m.role === 'assistant' &&
-      m.generated?.status === 'ready' && m.generated.module.id === id)
-    if (owner?.generated?.status !== 'ready' || !inScope(owner.studyPlan, planRef ?? null)) return ''
-    const module = owner.generated.module
-    const record = activityContext(config.dataDir, session.id, module)
-    return record && experimentGuide(module, record, answer) || ''
-  }
-  let coaching = experimentId ? experimentContext(experimentId, false) : ''
-  if (experimentId && !coaching) return { ok: false, error: '请在当前学习阶段保存两组实验后再提问。' }
   progress?.('preparing')
 
+
   if (!retryMessages && !quizFollowup) {
-    const saved = appendMessage(config.dataDir, session.id, 'user', text, [], experimentId ? { experimentId } : undefined)
+    const saved = appendMessage(config.dataDir, session.id, 'user', text)
     if (!saved.ok) return { ok: false, error: saved.error ?? '写入失败' }
   }
 
@@ -2060,9 +2049,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   }
   const previousSet = prior?.generated?.status === 'ready' && prior.generated.module.questionCount ? prior.generated.module : undefined
   if (previousSet || prior?.quiz) missingCount ||= failedSize
-  if (!coaching && lastTutor?.experimentId && !payload.interactive && !payload.practice && !quizFollowup &&
-      isExperimentAnswer(text)) coaching = experimentContext(lastTutor.experimentId, true)
-  const intent = coaching ? {count: 0, review: true} : quizIntent(text, Boolean(prior?.quiz || previousSet || missingCount))
+  const intent = quizIntent(text, Boolean(prior?.quiz || previousSet || missingCount))
   const recover = missingCount > 0 && !intent.count && (complaint.test(text.trim()) ||
     /^(?:重试|重新生成|补上|再试|再来一次|补发|重新出题)[吧啊。！!？?]*$/.test(text.trim()))
   const expectedQuestions = payload.practice || quizFollowup ? 0 : recover ? missingCount : intent.count
@@ -2076,7 +2063,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const repair = payload.repair === 'browser-api' ? payload.repair : undefined
   const demoOwner = lastTutor?.generated?.status === 'invalid' && lastTutor.generated.updateFailed
     ? allMessages.slice(-8, -1).findLast(m => m.role === 'assistant' && m.generated?.status === 'ready') : lastTutor
-  const lastDemo = !coaching && demoOwner?.generated?.status === 'ready' && !expectedQuestions && !quizFollowup && !payload.practice &&
+  const lastDemo = demoOwner?.generated?.status === 'ready' && !expectedQuestions && !quizFollowup && !payload.practice &&
     inScope(demoOwner.studyPlan, planRef ?? null) && !demoOwner.generated.module.assessment && !demoOwner.generated.module.questionCount
     ? demoOwner.generated.module : undefined
   const revise = !!lastDemo && !/不要|不用|别改|换个话题|另画|新建|重新画|只讲|出题|选择题|一道题|翻译|改成.{0,5}(讲解|纯文字|文本)/.test(text) &&
@@ -2092,7 +2079,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       JSON.stringify({ title: lastDemo?.title, recent: demoRecord.samples,
         A: demoRecord.snapshots?.A?.samples, B: demoRecord.snapshots?.B?.samples }) +
       ' A、B 是学生保存的两组操作。仅比较实际观察到的同名参数，未记录的量未知，不把点击次数当参数。多个量变化时先建议固定其余变量，给出可操作的验证步骤。' : ''
-  const incline = coaching || revise || expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
+  const incline = revise || expectedQuestions || repair || quizFollowup ? undefined : inclineDrawing(config.dataDir, text, allMessages.slice(0, -1), payload.interactive)
   if (incline) {
     if (!('clarification' in incline)) progress?.('drawing')
     try {
@@ -2216,7 +2203,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const enabledTools = toolSchemas(permissions).map(({ function: schema }) => schema.name)
     .filter((name) => name !== 'get_current_time' || clockRequested)
   const previous = allMessages.slice(0, -1).filter((message) => message.role === 'user').slice(-3).map((message) => message.text)
-  const standaloneDiagram = !coaching && !revise && !clockRequested && useStandaloneDiagram(text, previous, enabledTools)
+  const standaloneDiagram = !revise && !clockRequested && useStandaloneDiagram(text, previous, enabledTools)
   const decisions: Decision[] = []
   const lesson = lessonEvidence(config.dataDir, session.id, planRef ?? null, decisions)
   const lastCard = lastTutor?.quiz?.id ?? (lastTutor?.generated?.status === 'ready' ? lastTutor.generated.module.id : '')
@@ -2228,9 +2215,9 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const decision = quizFollowup ? forGroup(decisions, group) :
     selectDecision(decisions, text, group, previousPoint, { step: priorTutor?.adaptiveStep, lowPractice: style.lowPractice })
   const explicitQuiz = Boolean(expectedQuestions || payload.practice || /再来一[道题]|换一道同类题|再练一次|出一道|考我/.test(text))
-  const guide = !coaching && decision && !revise && !repair && !payload.interactive && !standaloneDiagram
+  const guide = decision && !revise && !repair && !payload.interactive && !standaloneDiagram
     ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, style) : ''
-  const availableTools = coaching || revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
+  const availableTools = revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const material: import('../shared/practice').MaterialExcerpt[] = []
   const system = [
     buildSystemPrompt({
@@ -2286,7 +2273,6 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     webBlock,
     controlNote,
     demoContext,
-    coaching,
     guide,
     !guide && !expectedQuestions && !quizFollowup && !intent.review && !decision && !payload.interactive && !repair &&
       /教我|想学|从零|零基础|怎么学/.test(text)
@@ -2364,12 +2350,6 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     } else if (quiz && decision && guide && !quiz.point) {
       quiz.point = decision.move.point
     }
-    if (coaching) {
-      quiz = undefined
-      generated = undefined
-      if (!reply.trim()) reply = experimentId ? '切换 A 和 B 时，你观察到的第一个变化是什么？' :
-        '先固定其他条件，只改变一个参数。切回 A 再看 B，结果与你的预测一致吗？'
-    }
     if (intent.review && !recover && !payload.practice && !quizFollowup) {
       quiz = undefined
       if (generated?.status === 'ready' && (generated.module.questionCount || generated.module.assessment)) generated = undefined
@@ -2397,8 +2377,8 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       reply = generated?.status === 'ready' ? '这组共 ' + count + ' 题，选好后一起提交。' : ''
     }
     // Quiz sets have their own repair budget and host-side validation.
-    const demoRequested = !coaching && (revise || payload.interactive || (decision?.move.step === 'visual' && !!guide && !explicitQuiz && !intent.review) ||
-      /交互(?:式)?(?:演示|界面|图像|模拟)|可拖动的.{0,8}图/.test(text) && !/不要|不用|只讲/.test(text))
+    const demoRequested = revise || payload.interactive || (decision?.move.step === 'visual' && !!guide && !explicitQuiz && !intent.review) ||
+      /交互(?:式)?(?:演示|界面|图像|模拟)|可拖动的.{0,8}图/.test(text) && !/不要|不用|只讲/.test(text)
     if (revise) {
       quiz = undefined
       if (generated?.status === 'ready' && (generated.module.assessment || generated.module.questionCount)) generated = undefined
@@ -2537,7 +2517,6 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     }
     progress?.('saving')
     const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, material: material.length ? material : undefined, explains: quizFollowup || undefined,
-      experimentId: coaching ? experimentId : undefined,
       adaptiveStep: guide && !explicitQuiz && (!intent.review || quizFollowup) ? decision?.move.step : undefined,
       adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }

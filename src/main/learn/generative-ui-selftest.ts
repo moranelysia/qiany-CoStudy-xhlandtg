@@ -58,16 +58,6 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         return
       }
       requests++
-      if (guide.includes('【实验验证】')) {
-        const first = prompt.startsWith('请根据这两组实验')
-        if (!guide.includes('"parameter":"a","before":0,"after":-2') ||
-            !(first ? prompt.includes('B 组观察到：开口向下') && guide.includes('只提一个') : guide.includes('观察指标')))
-          badRequests.push('Incorrect experiment prompt')
-        const content = first ? '如果 a 变成正数，你预计开口朝哪里？' : '保持 b 和 c 不变，把 a 调到 2，核对开口方向。'
-        res.writeHead(200, { 'Content-Type':'text/event-stream' })
-        res.end('data: ' + JSON.stringify({choices:[{delta:{content},finish_reason:'stop'}]}) + '\n\n')
-        return
-      }
       if (guide.includes('【演示修复】')) {
         if (prompt.startsWith('本轮要求：演示斜面滑块接口修复')) {
           if (!guide.includes('browser-api')) badRequests.push('Missing browser API diagnosis')
@@ -522,12 +512,6 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await widget('restore B', 'document.querySelector("#a")?.value === "-2" && document.querySelector("#c").value==="1"')
     console.log('[GENUITEST] PASS compare two experiments, resume and swap')
     await screenshot('genui-function.png')
-    await host('(' + card + ').querySelectorAll(".generated-compare input")[1].value="开口向下"')
-    await pickButton('请搭子提问')
-    await wait('role question', () => host('document.body.innerText.includes("你预计开口朝哪里") && !!document.querySelector(".dock input.input:enabled")'))
-    await send('向上')
-    await wait('verification step', () => host('document.body.innerText.includes("核对开口方向") && !!document.querySelector(".dock input.input:enabled")'))
-    console.log('[GENUITEST] PASS observations, role question and controlled verification')
     await stop()
     console.log('[GENUITEST] quadratic and narrow layout PASS')
 
@@ -580,7 +564,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await send('普通 Markdown')
     await wait('normal Markdown and code', () => host('document.querySelector(".learn-thread").innerText.includes("正常 Markdown") && document.querySelector(".learn-thread code")?.textContent.includes("const x = 2;")'))
     check(repairs.join('|') === ['坏格式','运行异常','死循环','内存限制'].map(v=>'本轮要求：'+v).join('|'), 'Unexpected repairs: '+repairs)
-    check(requests === 16 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
+    check(requests === 14 && badRequests.length === 0, 'Unexpected desktop requests: ' + requests + '/' + badRequests.join(', '))
     await send('正文恢复回归')
     await wait('pending request', () => emptyReplies > 0)
     await send('早上好')
@@ -591,7 +575,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('outbox cleared', () => host('window.costudy.outboxList().then(items => items.length === 0)'))
     await wait('retry shows the response', () => host('!document.querySelector(".learn-retry")'))
     check(await host('document.querySelector(".dock input").value === "早上好"'), 'Retry consumed the draft')
-    check(requests === 19, 'Unexpected requests during recovery: ' + requests)
+    check(requests === 17, 'Unexpected requests during recovery: ' + requests)
     await verifyStreaming(true)
     check(await host('window.costudy.billingSummary().then(b => b.recent.some(r => !r.estimated && r.promptTokens === 80 && r.completionTokens === 40 && r.cachedTokens === 30))'), 'Billing did not capture the real usage packet after the stream finish')
     await host('Promise.all([window.costudy.pluginsSet("mcp-open-lab", false), window.costudy.pluginsSet("mcp-jsxgraph", false)])')
@@ -643,7 +627,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await stop()
     await verifyStreaming(false)
     await verifyDiagramFallback()
-    check(requests === 30 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
+    check(requests === 28 && !badRequests.length, 'Unexpected web requests: ' + requests + '/' + badRequests.join(', '))
     await prompt('给我五道英语词汇题')
     await widget('five questions displayed on the Web', 'document.querySelectorAll("fieldset").length === 5')
     await stop()

@@ -113,7 +113,7 @@ declare global {
       outboxRetry?: (id: string, requestId?: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
       webAttachmentsValidate?: (files: File[]) => string | null
       webAttachmentGet?: (id: string) => Promise<Blob | null>
-      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[]; repair?: UiRepair; quizFollowupId?: string; experimentId?: string }) => Promise<{
+      learnReply: (payload: { sessionId?: string; text: string; search?: boolean; requestId?: string; practice?: boolean; interactive?: boolean; attachments?: File[]; repair?: UiRepair; quizFollowupId?: string }) => Promise<{
         ok: boolean
         queued?: boolean
         busy?: boolean

@@ -17,7 +17,7 @@ import { strict as assert } from 'node:assert'
 import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { activityContext, experimentGuide, isExperimentAnswer, updateActivity } from './activity-record'
+import { activityContext, updateActivity } from './activity-record'
 import { boostRequest } from '../../shared/study-plan'
 import { retrieveMaterialChunks } from '../study-plan/parser'
 import type { StudyPlan } from '../../shared/study-plan'
@@ -280,17 +280,6 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(restored.attempts,1)
   assert.equal(restored.state,'{"x":1}')
   assert.equal(restored.score, undefined)
-  assert(isExperimentAnswer('向上') && isExperimentAnswer('我觉得会加快') && isExperimentAnswer('-2'))
-  assert(!isExperimentAnswer('我想换个话题') && !isExperimentAnswer('我觉得可以了，考我英语'))
-  assert.equal(experimentGuide(demo, restored, false), '')
-  const pair = change({type:'pin',slot:'B'})
-  assert(experimentGuide(demo, pair, false).includes('状态相同'))
-  change({type:'save',state:'{"x":2,"y":1}',samples:[{action:'x',from:1,to:2},{action:'y',from:0,to:1}]})
-  change({type:'pin',slot:'B'})
-  change({type:'save',state:'{"x":3,"y":2}',samples:[{action:'x',from:2,to:3},{action:'y',from:1,to:2}]})
-  const multi = change({type:'pin',slot:'A'})
-  assert(experimentGuide(demo, multi, false).includes('不能归因'))
-  assert.equal(experimentGuide({...demo,questionCount:5}, multi, false), '')
   change({type:'pause'})
   updateActivity(recovery, 'test', module, {type: 'start'})
   const activityFile = join(recovery, '交互练习', 'test-module.json')

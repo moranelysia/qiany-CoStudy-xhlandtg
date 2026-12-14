@@ -21,7 +21,6 @@ export function renderGeneratedActivity(
   regenerate: (repair?: UiRepair) => void,
   autoOpen = false,
   continueLesson?: (text: string) => void,
-  askTutor?: (text: string, id: string) => void,
 ): HTMLElement {
   const card = document.createElement('section')
   card.className = 'learn-generated'
@@ -102,32 +101,14 @@ export function renderGeneratedActivity(
         if (inFlight) { status.textContent = '请等当前步骤完成后再保存。'; return }
         if (unsaved) { status.textContent = '当前状态尚未保存，请调整参数后重试。'; return }
         const saved = await storage({ type: 'pin', slot })
-        if (saved && id === token) {
-          note.value = ''
-          status.textContent = '已保存实验 ' + slot
-        }
+        if (saved && id === token) status.textContent = '已保存实验 ' + slot
       } finally { pin.disabled = false }
     }
     load.onclick = () => { if (ready && running) void start(false, false, slot) }
-    const note = document.createElement('input')
-    note.type = 'text'
-    note.maxLength = 120
-    note.placeholder = slot + ' 组观察结果（选填）'
-    note.setAttribute('aria-label', note.placeholder)
-    if (askTutor) row.append(label, pin, load, note)
-    else row.append(label, pin, load)
+    row.append(label, pin, load)
     compare.append(row)
-    return { slot, label, pin, load, note }
+    return { slot, label, pin, load }
   })
-  const discuss = button('请搭子提问')
-  if (experiment && askTutor) {
-    discuss.onclick = () => {
-      if (!record?.snapshots?.A || !record.snapshots.B) return
-      const results = slots.filter(s => s.note.value.trim()).map(s => s.slot + ' 组观察到：' + s.note.value.trim())
-      askTutor(['请根据这两组实验提一个问题，带我验证。', ...results].join('\n'), module.id)
-    }
-    compare.append(discuss)
-  }
   if (experiment) {
     compare.hidden = true
     actions.before(compare)
@@ -136,7 +117,6 @@ export function renderGeneratedActivity(
     if (!experiment) return
     compare.hidden = !running || !ready
     const { A, B } = record?.snapshots ?? {}
-    discuss.hidden = !A || !B
     const changes = A?.samples.flatMap(a => {
       const b = B?.samples.find(item => item.action === a.action)
       return a.to !== undefined && b?.to !== undefined && a.to !== b.to
@@ -147,12 +127,11 @@ export function renderGeneratedActivity(
         (changes.length > 1 ? '。试试每次只改变一个量。' : '') :
         A.state === B.state ? '两组保存的状态相同，试着调整一个参数。' : '切换两组，比较实验结果。'
     }
-    for (const { slot, label, pin, load, note } of slots) {
+    for (const { slot, label, pin, load } of slots) {
       const saved = record?.snapshots?.[slot]
       const values = saved?.samples.map(s => s.action + (s.to !== undefined ? ' = ' + s.to : ' × ' + s.clicks)).join(' · ')
       label.textContent = slot + '　' + (saved ? (values ? '操作记录　' + values : '已保存') : '未保存')
       pin.textContent = (saved ? '覆盖 ' : '保存 ') + slot
-      note.hidden = !saved
       load.disabled = !saved
     }
   }
