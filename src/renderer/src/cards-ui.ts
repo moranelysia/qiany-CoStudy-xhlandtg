@@ -390,7 +390,7 @@ export async function syncPreviewReplyName(): Promise<boolean> {
     if (nameEl && nameEl.textContent !== card.name) nameEl.textContent = card.name
 
     const reply = document.querySelector<HTMLElement>('.v-studio .reply')
-    if (reply && !reply.querySelector('[data-sample-badge]')) {
+    if (reply && !reply.querySelector('[data-sample-badge], [data-preview-source]')) {
       const badge = document.createElement('span')
       badge.setAttribute('data-sample-badge', '')
       badge.textContent = '示例文案 · 未接模型'

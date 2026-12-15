@@ -168,6 +168,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-badge" data-acc-bill-state>${esc(billTotalText)}</span>
           <span class="acc-item-arr">→</span>
         </button>` : ''}
+        ${document.documentElement.dataset.platform === 'web' ? '' : '<button type="button" class="acc-item" data-acc-act="permissions"><span class="acc-item-ico" aria-hidden="true">⚙</span><span class="acc-item-body"><span class="acc-item-title">能力与权限</span></span><span class="acc-item-arr">→</span></button>'}
         <button type="button" class="acc-item" data-acc-act="models">
           <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6 6h4v4H6z"/></svg></span>
           <span class="acc-item-body">
@@ -218,6 +219,7 @@ export function installAccountEntry(): void {
         else if (act === 'profile') void openOverview()
         else if (act === 'memory') void openMemoryLibrary()
         else if (act === 'billing') void openBillingModal()
+        else if (act === 'permissions') window.__costudySetActive?.(1)
         else if (act === 'models') void openModelsPanel()
         else if (act === 'voice') void openVoiceSettings()
       })

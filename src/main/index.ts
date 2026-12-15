@@ -841,6 +841,7 @@ ipcMain.handle('learn:overview', (_event, scope?: string) => {
       ? resumeLesson(config.dataDir, current.id, activeStudyPlanRef(config.dataDir) ?? null, stats.practice) : undefined,
     session: !all && session
       ? {
+          phaseKey: session.phase,
           phase: PHASE_LABEL[session.phase] ?? String(session.phase ?? ""),
           goal: session.goal,
           taught: session.points.filter((p) => p.taught).length,
@@ -1476,6 +1477,29 @@ ipcMain.handle('profile:save', (_e, patch: Record<string, unknown>) =>
 function setupStage(value: unknown): string | undefined {
   return typeof value === 'string' && ['小学','初中','高中','大学','成人自学','不限'].includes(value) ? value : undefined
 }
+
+// Explicit one-shot preview. Never create a study session or expose memory, files or tools.
+ipcMain.handle('card:preview-reply', async (event, patch: Record<string, unknown>, question: string) => {
+  if (event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender)) return { ok: false, error: '试答请求无效。' }
+  if (!patch || typeof question !== 'string' || !question.trim() || question.length > 600)
+    return { ok: false, error: '请选择试答问题。' }
+  const client = freshClient()
+  if (client.name === 'stub') return { ok: false, error: '请先连接模型。' }
+  const fields = ['name','address','catchphrase','personality','style','rules','description','scenario','behavior','stage','exercise','errorMode']
+  const role = Object.fromEntries(fields.map(k => [k, typeof patch[k] === 'string' ? patch[k].slice(0, 600) : '']))
+  const dims = Object.fromEntries(Object.entries(patch.dims ?? {}).slice(0, 16)
+    .filter(([key, n]) => /^[a-z]{1,20}$/.test(key) && typeof n === 'number' && n >= 0 && n <= 100)) as Record<string, number>
+  const style = teachingStyle({ stage:role.stage, exercise:role.exercise, errorMode:role.errorMode, explain:dims.explain }, dims)
+  try {
+    const reply = (await client.complete([
+      { role: 'system', content: '以学习搭子的身份简短试讲，最多 150 字纯文本。仅参考以下角色风格，不虚构学生经历。' +
+        JSON.stringify({role, dims, teaching:style.summary, coaching: style.coaching}) + teachingPluginHints(config.dataDir) },
+      { role: 'user', content: question },
+    ], {maxTokens: 750, temperature: 0.5})).trim()
+    if (reply) return {ok:true, reply}
+  } catch { /* Don't surface provider credentials or debug details. */ }
+  return {ok:false, error:'试答失败，请检查模型连接。'}
+})
 
 ipcMain.handle('card:chat-draft', async (_e, payload: { brief?: string; context?: string; create?: boolean; stage?: string }) => {
   const client = freshClient()
@@ -2229,7 +2253,12 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   const explicitQuiz = Boolean(expectedQuestions || payload.practice || /再来一[道题]|换一道同类题|再练一次|出一道|考我/.test(text))
   const guide = decision && !revise && !repair && !payload.interactive && !standaloneDiagram
     ? teachingGuide(decision, !!quizFollowup, explicitQuiz, intent.review && !quizFollowup, style) : ''
-  const availableTools = revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
+  // Prefer an inline simulation for process/parameter questions; leave ordinary explanations alone.
+  const explore = !guide && !standaloneDiagram && !explicitQuiz && !quizFollowup && !intent.review &&
+    !repair && !revise && !payload.interactive && !/不要|不用|只讲|纯文字|只要代码|源代码/.test(text) &&
+    /排序|二次函数|抛物线|斜面|单摆|电路|折射|导数|定积分/.test(text) &&
+    /一步步|每一步|逐步|演示|模拟|拖动|调节|改变|变化过程|怎么变|如何变化/.test(text)
+  const availableTools = explore ? [] : revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const material: import('../shared/practice').MaterialExcerpt[] = []
   const system = [
     buildSystemPrompt({
@@ -2286,7 +2315,9 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     controlNote,
     demoContext,
     guide,
-    !guide && !expectedQuestions && !quizFollowup && !intent.review && !decision && !payload.interactive && !repair &&
+    explore ? '用一两句指出要观察的变量，再直接附一个 costudy-ui。算法可以逐步执行，函数和实验可以调参数，提供重置。邀请学生先预测再验证。' : '',
+    state.phase === 'wrap' && !expectedQuestions && !intent.review ? '收尾时用一两句说明本次实际完成的内容和下一步。没有独立作答时不能说已经掌握。' : '',
+    !explore && !guide && !expectedQuestions && !quizFollowup && !intent.review && !decision && !payload.interactive && !repair &&
       /教我|想学|从零|零基础|怎么学/.test(text)
       ? '【先看起点】先用一个简单例子开讲，再检查一个关键前置概念；若学生已说明基础，直接按其程度讲解。' : '',
   ].filter(Boolean).join('\n')
@@ -2389,7 +2420,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       reply = generated?.status === 'ready' ? '这组共 ' + count + ' 题，选好后一起提交。' : ''
     }
     // Quiz sets have their own repair budget and host-side validation.
-    const demoRequested = revise || payload.interactive || (decision?.move.step === 'visual' && !!guide && !explicitQuiz && !intent.review) ||
+    const demoRequested = explore || revise || payload.interactive || (decision?.move.step === 'visual' && !!guide && !explicitQuiz && !intent.review) ||
       /交互(?:式)?(?:演示|界面|图像|模拟)|可拖动的.{0,8}图/.test(text) && !/不要|不用|只讲/.test(text)
     if (revise) {
       quiz = undefined
@@ -3343,7 +3374,6 @@ if (isCardViewTest) {
             if (!ta) return false
             ta.value = 'UITEST 写入的性格'
             ta.dispatchEvent(new Event('input', { bubbles: true }))
-            document.querySelector('.card-editor [data-ce-act="save"]')?.click()
             return true
           })()`)
           await new Promise((r) => setTimeout(r, 900))
@@ -3357,11 +3387,11 @@ if (isCardViewTest) {
             }
             return true
           })()`)
-          // 用【真实鼠标事件】点保存按钮。
+          // 用真实鼠标点击高级设定，确认可以交互且角色改动自动保存。
           // element.click() 是合成事件，绕过 Chromium 的命中测试 ——
           // 上一版整窗拖拽导致点击全失效时，合成点击照样"成功"，测试因此漏报。
           const rect = (await run(`(() => {
-            const b = document.querySelector('.v-studio [data-ce-act="save"]')
+            const b = document.querySelector('.v-studio [data-ce-adv-toggle]')
             if (!b) return null
             // 必须先滚进视口：rect.y 可能超出窗口高度，那样真实鼠标事件会打空
             b.scrollIntoView({ block: 'center' })
@@ -4598,10 +4628,8 @@ if (isCardViewTest) {
           }
           console.log('[HOMETEST] 首页 ' + JSON.stringify(home))
           check('点胶囊切到首页', home.mounted)
-          check('首页里有欢迎语', home.text.includes('欢迎回来'), home.text.slice(0, 80))
-          // 标语是一句话「欢迎回来，{称呼}，今天也一起进步」——
-          // 称呼来自角色卡的 address，不写死某个角色名（用户会改名/换卡）
-          check('欢迎语是完整的一句', home.text.includes('今天也一起进步'), home.text.slice(0, 80))
+          check('初次首页使用开放式问候', home.text.includes('今天想学点什么？') && !home.text.includes('欢迎回来'), home.text.slice(0,80))
+          check('没有历史时可直接开始', home.text.includes('开始学习'), home.text.slice(0,80))
           check('胶囊自己进入选中态', home.pillActive)
           check('岛里没有任何一项被选中', home.islandActive.every((v) => v === false), home.islandActive)
           check('岛里的高亮条收起来了', home.highlightW <= 1, home.highlightW)
@@ -4768,13 +4796,20 @@ if (isCardViewTest) {
                   const rail = root.querySelector('.rail').getBoundingClientRect()
                   const header = document.querySelector('.app-header').getBoundingClientRect()
                   const teaching = root.querySelector('.teach-grid').getBoundingClientRect()
-                  const compact = Math.abs(heights[0] - heights[1]) <= 1 && heights.slice(2).every(h => h <= 56)
+                  const compact = heights[0] === 0 && heights[3] === 0 && heights.slice(1, 3).every(h => h > 0 && h <= 56)
                   const within = boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1) && rail.top >= header.bottom - 1
                   return { compact, within, heights, teachingInView: teaching.bottom <= innerHeight, teachingBottom: Math.round(teaching.bottom) }
                 })()`) as { compact: boolean; within: boolean; heights: number[]; teachingInView: boolean }
                 check('角色工坊长文本保持紧凑 ' + width + 'px', measures.compact && measures.within, measures)
                 if (width === 1600) check('宽屏首屏可见教学取向', measures.teachingInView, measures)
               }
+              check('高级设定可展开适龄和背景', !!await run(`(() => {
+                const toggle = document.querySelector('.v-studio [data-ce-adv-toggle]')
+                toggle.click()
+                const visible = ['ageRating','description'].every(k => document.querySelector('.v-studio [data-ce='+k+']').offsetWidth > 0)
+                toggle.click()
+                return visible
+              })()`))
               const interactions = await run(`(() => {
                 const field = document.querySelector('.v-studio [data-ce=personality]')
                 field.scrollTop = 50
@@ -4827,7 +4862,7 @@ if (isCardViewTest) {
     /* ---------- 插件页自检 ----------
      * 用户要求"把这些插件全部安装了"。这个自检验两件事：
      *   1. 存储层：四条能力插件 installed=true 且 enabled=true
-     *   2. 界面层：插件页四行的开关都是"开"、没有 disabled、状态写「已就绪」
+     *   2. 界面层：插件页四行的开关都是"开"、没有 disabled、每项至多一个状态
      * 顺带存一张插件页截图。
      */
     if (isPluginTest) {
@@ -4866,7 +4901,7 @@ if (isCardViewTest) {
           )
 
           await run('window.__costudySetActive && window.__costudySetActive(1)')
-          const ok = await waitFor("document.querySelectorAll('.pl-wrap .pl-group').length >= 2")
+          const ok = await waitFor("document.querySelectorAll('.pl-wrap .pl-row').length === 4")
           check('插件页挂上', ok)
           const ui = (await run(`(() => {
             const groups = [...document.querySelectorAll('.pl-wrap .pl-group')]
@@ -4877,19 +4912,19 @@ if (isCardViewTest) {
               names: rows.map((r) => ((r.querySelector('.pl-name') || {}).textContent || '').trim()),
               on: rows.filter((r) => r.querySelector('.pl-switch[data-on]')).length,
               disabled: rows.filter((r) => r.querySelector('.pl-switch[disabled]')).length,
-              badges: rows.map((r) => ((r.querySelectorAll('.pl-badge')[1] || {}).textContent || '').trim()),
+              badges: rows.map((r) => r.querySelectorAll('.pl-badge').length),
             }
           })()`)) as {
             rows: number
             names: string[]
             on: number
             disabled: number
-            badges: string[]
+            badges: number[]
           }
           console.log('[PLUGINTEST] 界面 ' + JSON.stringify(ui))
           check('界面四行都在', ui.rows === 4, ui.names)
           check('四个开关都是开的、没有禁用', ui.on === 4 && ui.disabled === 0, ui)
-          check('状态全部「已就绪」', ui.badges.length === 4 && ui.badges.every((b) => b === '已就绪'), ui.badges)
+          check('每项最多显示一个状态', ui.badges.length === 4 && ui.badges.every((b) => b <= 1), ui.badges)
 
           await run("document.querySelector('[data-lab-open]')?.click()")
           const showsDiagram = () => waitFor("(() => { const img = document.querySelector('.lab-preview[open] img'); return img && !img.hidden && img.complete && img.naturalWidth > 0 })()")
@@ -6005,7 +6040,7 @@ if (isCardViewTest) {
           check('转场结束：舞台上只有一层', toStudio.layers === 1, { layers: toStudio.layers })
 
           const toPlugins = await move(1)
-          check('角色工坊 → 插件：仍是从右进（起点 x>0）', toPlugins.startX > 1, { startX: toPlugins.startX })
+          check('角色工坊 → 能力与权限：仍是从右进（起点 x>0）', toPlugins.startX > 1, { startX: toPlugins.startX })
 
           const toStudy = await move(2)
           check('插件 → 伴学：从右进（起点 x>0）', toStudy.startX > 1, { startX: toStudy.startX })
@@ -6016,7 +6051,7 @@ if (isCardViewTest) {
           check('返回时旧页面同样有残影', backToPlugins.ghost)
 
           const backToStudio = await move(0)
-          check('插件 → 角色工坊（返回）：从左进（起点 x<0）', backToStudio.startX < -1, { startX: backToStudio.startX })
+          check('能力与权限 → 角色工坊（返回）：从左进（起点 x<0）', backToStudio.startX < -1, { startX: backToStudio.startX })
 
           // 连续快速切换：中间不该堆出多份残影，结束后也不该有残留
           await run('window.__costudySetActive(3)')

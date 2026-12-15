@@ -14,7 +14,7 @@ export function resumeLesson(dir: string, id: string, plan: StudyPlanRef | null,
     dayKeyOf(new Date(r.history[0].at)) === dayKeyOf(yesterday)).map(r => r.id)
   const history = loadMessages(dir, id)
   const last = history.at(-1)
-  const result = { sessionId: id, mistakes, pending: '', point: '', moduleId: '' }
+  const result = { sessionId: id, mistakes, pending: '', point: '', moduleId: '', practiceId: '' }
   for (let i = history.length - 1; i >= 0; i--) {
     const msg = history[i]
     if (msg.role !== 'assistant' || !inScope(msg.studyPlan, plan)) continue
@@ -41,6 +41,7 @@ export function resumeLesson(dir: string, id: string, plan: StudyPlanRef | null,
   }
   const recent = practice.rows.find(row => row.stage !== 'passed')
   if (!result.pending && recent) {
+    result.practiceId = recent.id
     result.point = recent.point
     result.pending = recent.stage === 'retest' ? '已订正，待独立复测' : '错题本中还有待订正的练习'
   }

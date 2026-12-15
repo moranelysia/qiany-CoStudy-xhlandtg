@@ -1882,3 +1882,18 @@ option,
   color: #0f172a;
   transform: translateX(2px);
 }
+
+/* A single, quiet save indicator. The retry action only appears after a failed write. */
+#stage .studio-editor .ce-actions .ce-status {margin:0;color:#5c7164;font-size:13px}
+#stage .studio-editor .ce-status[data-dirty] {color:#92531c}
+#stage .studio-editor .dim-val {font-size:14px;color:#365146;font-weight:600;white-space:nowrap}
+#stage .studio-editor .dim-head {flex-wrap:wrap}
+#stage .studio-editor details.prev-compiled {display:block; flex:none; min-height:0; margin:10px 0}
+#stage .studio-editor .web-model-preview {order:4;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#stage .studio-editor .pl-teaching {margin-top:14px;border-top:1px solid #e9e7e2;padding-top:12px}
+#stage .studio-editor summary {cursor:pointer;color:#53635a;font-size:14px}
+#stage .studio-editor .pl-switch[data-on] {background:#344e43}
+#stage .studio-editor .pl-group {margin:0}
+#stage .v-plugins .pl-wrap {max-width:720px;padding:24px;background:white;border-radius:20px;border:1px solid #e8e5df}
+#stage .v-plugins .pl-title {margin:0 0 12px}
+#stage .v-plugins .pl-badge.need {color:#805416;background:#faf2df}

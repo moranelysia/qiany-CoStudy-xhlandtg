@@ -94,6 +94,11 @@ let rendering = false
 let renderAgain = false
 let activeTurn: { thread: HTMLElement; sessionId: string; pending: HTMLElement } | null = null
 const composerSessions = new WeakMap<HTMLInputElement, string>()
+let reviewPoint = ''
+window.addEventListener('costudy:review-point', event => {
+  const point = (event as CustomEvent).detail
+  if (typeof point === 'string') reviewPoint = point.slice(0, 120)
+})
 const drafts = new Map<string, string>()
 const DRAFT_PREFIX = 'costudy.learn-draft.'
 const PROGRESS_LABEL: Record<LearnProgressStage, string> = {
@@ -245,6 +250,13 @@ function bindComposerSession(t: HTMLElement, id: string): void {
   composerSessions.set(input, id)
   input.value = readDraft(id)
   input.disabled = false
+  if (reviewPoint) {
+    if (!input.value) {
+      writeComposer(input, '帮我复习「' + reviewPoint + '」，先用一道题检查我还记得多少。')
+      input.focus({preventScroll:true})
+    } else window.__toast?.('已保留之前的草稿')
+    reviewPoint = ''
+  }
 }
 
 function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
@@ -256,6 +268,17 @@ function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
     if (label.textContent !== text) label.textContent = text
   }
   row.hidden = false
+  const link = row.querySelector('[data-wrap-report]')
+  if (phase.phase !== 'wrap') link?.remove()
+  else if (!link && window.costudy?.learnReportOpen) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn ghost'
+    button.dataset.wrapReport = ''
+    button.textContent = '查看学习报告 →'
+    button.onclick = () => t.closest('.v-comp')?.querySelector<HTMLButtonElement>('[data-learn-report]')?.click()
+    row.append(button)
+  }
 }
 
 function nearThreadBottom(t: HTMLElement): boolean {

@@ -59,7 +59,12 @@ function paintSlider(row, v) {
   }
   if (fill) fill.style.width = v + '%';
   if (thumb) thumb.style.setProperty('--pct', v + '%');
-  if (val && val.textContent !== String(v)) val.textContent = String(v);
+  const poles = row.querySelector('.dim-poles')?.textContent.split('↔').map(s => s.trim());
+  const label = !poles?.[1] ? String(v) : v < 20 ? poles[0] : v < 43 ? '偏' + poles[0]
+    : v <= 57 ? '均衡' : v <= 80 ? '偏' + poles[1] : poles[1];
+  if (val) val.textContent = row.dataset.adjusting ? String(v) : label;
+  input?.setAttribute('aria-valuetext', label + ' ' + v);
+
 }
 
 /** iOS-style switch */
@@ -101,6 +106,20 @@ export function bindSlider(root, key, onChange) {
   if (!row) return;
   const input = row.querySelector('[data-slider]');
   if (!input) return;
+  const show = active => {
+    if (active) row.dataset.adjusting = '1';
+    else delete row.dataset.adjusting;
+    paintSlider(row, Number(input.value));
+  };
+  show(false);
+  input.addEventListener('pointerdown', event => {
+    show(true);
+    if (event.isTrusted) input.setPointerCapture(event.pointerId);
+  });
+  for (const event of ['pointerup','pointercancel','lostpointercapture','blur','keyup']) {
+    input.addEventListener(event, () => show(false));
+  }
+  input.addEventListener('keydown', () => show(true));
   input.addEventListener('input', () => {
     const v = Number(input.value);
     paintSlider(row, v);

@@ -1,3 +1,4 @@
+import { mountPlugins } from '../plugins-ui';
 /* ==========================================================
    Variant A — "Studio"
    Axis: DIRECT MANIPULATION.
@@ -426,7 +427,7 @@ function renderEditor(root) {
       <section class="panel card">
         <div class="panel-head">
           <span class="panel-name">身份</span>
-          <span class="small muted">这些会进入提示词第一层</span>
+
         </div>
         <div class="studio-identity-fields" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
           <label style="display:block">
@@ -482,7 +483,7 @@ function renderEditor(root) {
             <span class="teach-label">错误处理</span>
             <div data-errormode></div>
           </div>
-          <!-- 三个教法开关已移到「插件」页（教法插件），这里不再重复 -->
+          <div data-teaching-controls></div>
         </div>
         ${web ? '' : '<div class="small muted" data-teaching-style style="margin-top:12px;line-height:1.65"></div>'}
       </section>
@@ -500,25 +501,21 @@ function renderEditor(root) {
 
       <div class="reply blur-bridge" data-reply>
         <div class="reply-name" data-replyname>温柔学姐</div>
-        ${web ? '<div class="small muted" data-preview-source>示例文案</div>' : ''}
+        <div class="small muted" data-preview-source>示例文案</div>
         <div data-replytext></div>
       </div>
-      ${web ? `<div class="web-model-preview">
+      <div class="web-model-preview">
         <button class="btn" type="button" data-test-role>用模型试答</button>
-        <p class="small muted">预览使用当前编辑内容。保存角色后，设置会应用到伴学对话。</p>
         <div class="small muted" role="status" data-role-status></div>
-      </div>` : ''}
-
-      <div class="prev-compiled">
-        <div class="compiled-text" data-compiled></div>
       </div>
 
+      <details class="prev-compiled"><summary>查看角色指令</summary>
+        <div class="compiled-text" data-compiled></div>
+      </details>
+
       <div class="footer-bar">
-        <!-- 「放弃」「保存角色」两个按钮已按需求删除：
-             保存走角色卡那一排的「保存」，放弃的意义也不大（内容本来就不落盘）。 -->
         <span class="grow"></span>
         <button class="btn" data-ai>AI 帮我写</button>
-        ${web ? '<button class="btn" type="button" data-web-save-role>保存角色</button>' : ''}
         <button class="btn" data-golearn>去学习 →</button>
       </div>
     </aside>
@@ -575,10 +572,8 @@ function renderEditor(root) {
   state.dims.forEach((d) => bindSlider(root, d.key, onDimChange));
 
   // teaching explain slider (lives outside state.dims)
-  const expInput = root.querySelector('[data-dim="explain"] [data-slider]');
-  expInput.addEventListener('input', () => {
-    const v = Number(expInput.value);
-    syncSlider(root, 'explain', v);
+  mountPlugins(root.querySelector('[data-teaching-controls]'), true);
+  bindSlider(root, 'explain', (_, v) => {
     const t = state.teaching.find((x) => x.key === 'explain');
     if (t) t.value = v;
     refreshPreview();
@@ -634,7 +629,7 @@ function renderEditor(root) {
       if (!studio.closest('#stage')) return;
       const text = pickReply();
       if (replyText.textContent !== text) replyText.textContent = text;
-      if (web) {
+      {
         const source = studio.querySelector('[data-preview-source]');
         const status = studio.querySelector('[data-role-status]');
         if (source.textContent !== '示例文案') source.textContent = '示例文案';
@@ -755,31 +750,18 @@ function renderEditor(root) {
     refreshPreview();
   });
 
-  // save -> toast + state indication
-  // 注意：按钮已从 footer 删掉，这里必须用可选链，否则 querySelector 返回 null 会直接抛错
-  root.querySelector('[data-save]')?.addEventListener('click', (e) => {
-    const btn = e.currentTarget;
-    const original = btn.textContent;
-    btn.textContent = '已保存 ✓';
-    window.setTimeout(() => {
-      btn.textContent = original;
-    }, 1400);
-    window.__toast?.('「' + state.name + '」已保存');
-  });
-
-  root.querySelector('[data-recompile]')?.addEventListener('click', refreshPreview);
   if (web) {
     root.querySelector('[data-studio-settings]').addEventListener('click', () => void openSettings());
     root.querySelectorAll('[data-studio-jump]').forEach((button) => {
       button.addEventListener('click', () => studio.querySelector(button.dataset.studioJump)?.scrollIntoView({ block: 'start' }));
     });
+  }
+  {
     studio.addEventListener('input', (event) => {
       if (event.target.matches('[data-ce]')) refreshPreview();
     });
-    studio.addEventListener('costudy:role-fields-loaded', refreshCompiled);
-    root.querySelector('[data-web-save-role]').addEventListener('click', () => {
-      studio.querySelector('[data-ce-act="save"]')?.click();
-    });
+    studio.addEventListener('costudy:role-fields-loaded', refreshPreview);
+    studio.addEventListener('change', event => { if (event.target.matches('select[data-ce]')) refreshPreview(); });
     const test = root.querySelector('[data-test-role]');
     const status = root.querySelector('[data-role-status]');
     test.addEventListener('click', async () => {

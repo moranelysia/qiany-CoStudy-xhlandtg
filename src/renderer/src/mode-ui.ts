@@ -61,8 +61,8 @@ interface ModeApi {
 }
 
 const DESC: Record<AgentMode, string> = {
-  chat: '聊天：只读。模型能查时间、作图、检索记忆，不会动文件、不会跑代码。',
-  work: '工作：可写。模型能写笔记、跑代码（3 秒超时 / 128MB），生成的代码由你确认。',
+  chat: '可以讲题和作图，不写入工作区，不运行代码。',
+  work: '允许在工作区写笔记，运行代码前仍需你确认。',
 }
 
 let current: AgentMode = 'chat'
@@ -186,8 +186,8 @@ export function mountModeBar(host: HTMLElement, onChange?: () => void): void {
     '<div class="mode-bar-desc" data-mode-desc></div>' +
     '</div>' +
     '<div class="mode-seg" role="group" aria-label="权限模式">' +
-    '<button type="button" data-mode-choice="chat">聊天（只读）</button>' +
-    '<button type="button" data-mode-choice="work">工作（可写 · 可跑代码）</button>' +
+    '<button type="button" data-mode-choice="chat">聊天模式</button>' +
+    '<button type="button" data-mode-choice="work">工作模式</button>' +
     '</div>' +
     '</div>'
   const bar = host.querySelector<HTMLElement>('[data-mode-bar]')

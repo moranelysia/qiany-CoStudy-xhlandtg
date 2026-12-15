@@ -64,6 +64,11 @@ function openLearn() {
   setActiveIndex(2)
 }
 
+function reviewPoint(point) {
+  if (point) window.dispatchEvent(new CustomEvent('costudy:review-point', {detail:point}))
+  openLearn()
+}
+
 function openOverview() {
   const open = window.__costudyOpenOverview
   if (typeof open === 'function') open()
@@ -196,7 +201,15 @@ export function mount(stage) {
   // 指标卡（今日对话/待复习/知识点/连续学习/今日学习）不接点击：它们是展示，不是入口
   on('[data-hm-start]', () => {
     const start = stage.querySelector('[data-hm-start]')
-    if (start?.dataset.session) window.dispatchEvent(new Event('costudy:resume-plan'))
+    if (start?.dataset.action === 'correction') return window.__costudyOpenOverview?.([start.dataset.practice])
+    if (start?.dataset.action === 'report') {
+      void window.costudy.learnReportOpen(start.dataset.session).then(r => {
+        if (!r.ok) window.__toast?.('报告暂时无法打开')
+      }).catch(() => window.__toast?.('报告暂时无法打开'))
+      return
+    }
+    if (start?.dataset.action === 'review') return reviewPoint(start.dataset.point)
+    if (start?.dataset.session || start?.dataset.plan) window.dispatchEvent(new Event('costudy:resume-plan'))
     if (start?.dataset.module) window.dispatchEvent(new CustomEvent('costudy:resume-module',
       {detail:{ id:start.dataset.module, session:start.dataset.session }}))
     openLearn()
@@ -408,7 +421,7 @@ async function fill(stage, signal) {
   const card = webCard ?? (ov && ov.card) ?? null
   const counts = (ov && ov.profile && ov.profile.counts) || null
   const address = readAccountNickname() || '同学'
-  const phase = String((ov && ov.session && ov.session.phase) || '')
+  const phase = String((ov && ov.session && (ov.session.phaseKey || ov.session.phase)) || '')
 
   /* ---------- 标语 ---------- */
   // 一句话：「欢迎回来，{称呼}，今天也一起进步」。
@@ -458,18 +471,18 @@ async function fill(stage, signal) {
     if (prog) prog.style.width = pct + '%'
     if (progN) progN.innerHTML = '<b>' + pct + '%</b> 练习进度 · 已勾选 ' + donePts + '/' + totalPts + ' 知识点'
   } else {
-    if (goalEl) goalEl.textContent = goal || '还没定 —— 进学习页说一句想学什么'
+    if (goalEl) goalEl.textContent = goal || '今天想学什么？'
     if (note) {
       if (due.length) {
         note.textContent = '有 ' + due.length + ' 个知识点到期，先复习再往下学，记得更牢。'
       } else if (weak.length && weak[0].name) {
         note.textContent = '最薄弱的是「' + weak[0].name + '」，可以今天就攻它。'
       } else {
-        note.textContent = web ? '可以在伴学页更改课程和学习目标。' : '进学习页说一句想学什么，我会按你的进度安排今天的内容。'
+        note.textContent = goal ? '从当前目标继续。' : '直接提问，或添加资料生成学习方案。'
       }
     }
     const phaseIdx = PHASE_ORDER.indexOf(phase)
-    if (phaseIdx >= 0) {
+    if (phaseIdx >= 0 && (stats.total || ov?.resume)) {
       const pct = Math.round(((phaseIdx + 1) / PHASE_ORDER.length) * 100)
       if (prog) prog.style.width = pct + '%'
       if (progN) progN.innerHTML = '<b>' + pct + '%</b> ' + esc(PHASE_CN[phase]) + ' ' + (phaseIdx + 1) + '/' + PHASE_ORDER.length
@@ -485,21 +498,35 @@ async function fill(stage, signal) {
   if (!web) {
     const start = stage.querySelector('[data-hm-start]')
     const resume = ov?.resume
-    if (start && !resume && start.dataset.session) {
-      start.innerHTML = '开始学习' + ICON.arrow
-      delete start.dataset.session
-      delete start.dataset.module
-    }
-    if (start && resume) {
-      start.innerHTML = '继续上次学习' + ICON.arrow
-      start.dataset.module = resume.moduleId
-      start.dataset.session = resume.sessionId
-      const summary = [ov.card?.name, resume.point, resume.pending || ov.session?.phase].filter(Boolean)
-      if (note && summary.length > 1) note.textContent = summary.join(' · ')
+    if (start) {
+      for (const k of ['session','module','action','point','plan','practice']) delete start.dataset[k]
+      let label = '开始学习'
+      if (activePlan) start.dataset.plan = '1'
+      if (resume) {
+        start.dataset.module = resume.moduleId
+        start.dataset.session = resume.sessionId
+        if (resume.pending && note) note.textContent = [resume.point, resume.pending].filter(Boolean).join(' · ')
+      }
+      const exercise = ov?.practice?.rows?.find(row => row.id === resume?.practiceId)
+      if (exercise) {
+        label = exercise.stage === 'retest' ? '开始复测' : '订正错题'
+        start.dataset.action = 'correction'
+        start.dataset.practice = exercise.id
+      } else if (resume?.pending) label = '继续上次学习'
+      else if (activePlan) label = calcPlanProgress(activePlan).donePoints ? '继续学习' : '开始教材学习'
+      else if (due.length && !counts?.openMistakes) {
+        label = '开始复习'
+        start.dataset.action = 'review'
+        start.dataset.point = due[0].name
+      } else if (resume && phase === 'wrap' && api.learnReportOpen) {
+        label = '查看学习报告'
+        start.dataset.action = 'report'
+      } else if (resume) label = '继续学习'
+      start.innerHTML = label + ICON.arrow
     }
     const planBody = stage.querySelector('.hm-plan-b')
     planBody?.querySelector('.hm-resume')?.remove()
-    if (planBody && (activePlan || resume?.mistakes.length)) {
+    if (planBody && resume?.mistakes.length) {
       const actions = document.createElement('div')
       actions.className = 'hm-resume'
       const action = (label, run) => {
@@ -511,10 +538,6 @@ async function fill(stage, signal) {
       }
       if (resume?.mistakes.length) action('复习昨日错题 · ' + resume.mistakes.length,
         () => window.__costudyOpenOverview?.(resume.mistakes))
-      if (activePlan) action('开始今日计划', () => {
-        window.dispatchEvent(new Event('costudy:resume-plan'))
-        openLearn()
-      })
       planBody.append(actions)
     }
   }
@@ -533,7 +556,7 @@ async function fill(stage, signal) {
           sub: '有 ' + w.pending + ' 道错题待订正',
           tag: '待订正',
           tone: 'due',
-          btn: '去练一下',
+          btn: '去订正',
         }))
     dueHost.classList.toggle('has-rows', rows.length > 0)
     dueHost.innerHTML = rows.length
@@ -548,7 +571,12 @@ async function fill(stage, signal) {
           )
           .join('')
       : '<div class="hm-empty">还没有到期的知识点，也还没有记下薄弱点 —— 学起来就有了。</div>'
-    dueHost.querySelectorAll('[data-hm-review]').forEach((b) => b.addEventListener('click', openLearn))
+    dueHost.querySelectorAll('[data-hm-review]').forEach((b, i) => b.addEventListener('click', () => {
+      if (due.length) return reviewPoint(rows[i].name)
+      const ids = (ov?.practice?.rows || []).filter(r => r.point === rows[i].name && r.stage !== 'passed').map(r => r.id)
+      if (ids.length) window.__costudyOpenOverview?.(ids)
+      else reviewPoint(rows[i].name)
+    }))
   }
 
   /* ---------- 最近学习记录 ---------- */

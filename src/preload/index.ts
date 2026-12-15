@@ -319,6 +319,8 @@ const api = {
   draftDrop: (id: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('draft:drop', id),
 
   /** M3：一句话 -> 卡片草稿 + 伴学示例（不写盘） */
+  rolePreviewReply: (patch: Record<string, unknown>, question: string) =>
+    ipcRenderer.invoke('card:preview-reply', patch, question),
   cardChatDraft: (payload: { brief: string; context?: string; create?: boolean; stage?: string }): Promise<{
     ok: boolean
     draft?: Record<string, unknown>

@@ -164,12 +164,15 @@ function installVariantPicker(stage: HTMLElement): () => void {
   }
 
   /**
-   * 页面在导航里的前后顺序（用户给的顺序：首页 → 角色工坊 → 插件 → 伴学）。
+   * 页面在导航里的前后顺序（首页 → 角色工坊 → 伴学）。
    * 转场方向只由它决定：往后面的走，新页从右边来；往前面的走，新页从左边来。
    * 注意这不是岛的 tab 顺序 —— 岛上没有"首页"，它在岛左边那个独立胶囊里。
    */
-  const NAV_ORDER = [HOME_INDEX, 0, 1, 2]
+  // Keep existing route IDs for history. Permissions (1) lives in account settings.
+  const NAV_ORDER = [HOME_INDEX, 0, 2]
+  const pickerRoutes = [0, 2]
   const navRank = (i: number): number => {
+    if (i === 1) return 1.5 // Secondary permissions page keeps its position in history.
     const k = NAV_ORDER.indexOf(i)
     return k < 0 ? 0 : k
   }
@@ -184,14 +187,14 @@ function installVariantPicker(stage: HTMLElement): () => void {
     if (!highlight) return
     // 首页（index 3）不在岛里，岛里没有任何一项该被点亮：
     // 把高亮条收成 0 宽，否则它会停在「角色工坊」下面，看起来像还选中着。
-    if (!items[current]) {
+    const el = items[pickerRoutes.indexOf(current)]
+    if (!el) {
       highlightAnimation?.cancel()
       highlight.style.width = '0px'
       highlight.style.opacity = '0'
       return
     }
     highlight.style.opacity = '1'
-    const el = items[current]
     const targetLeft = el.offsetLeft
     const targetWidth = el.offsetWidth
     const fromLeft = parseFloat(highlight.style.left || '0') || 0
@@ -335,13 +338,22 @@ function installVariantPicker(stage: HTMLElement): () => void {
    * @param opts.animate  false = 不播转场（自检里量坐标时用得上）
    * @param opts.history  false = 不写历史（popstate 回来的那次不能再 push，否则循环）
    */
+  let navigation = 0
   const setActive = (i: number, opts?: { animate?: boolean; history?: boolean }): void => {
     if (i < 0 || i >= VARIANTS.length) return
+    const ticket = ++navigation
+    if (current === 0 && window.__costudyFlushCardAutoSave && document.querySelector('#stage .card-editor [data-ce-status][data-dirty]')) {
+      void window.__costudyFlushCardAutoSave().then(ok => {
+        if (ok && navigation === ticket) setActive(i, opts)
+      })
+      return
+    }
     const from = current
     // 方向只看导航顺序：往后的走，新页从右边来；往前的走，新页从左边来
     const dir = directionOf(from, i)
     current = i
-    items.forEach((el, j) => {
+    items.forEach((el, idx) => {
+      const j = pickerRoutes[idx]
       el.toggleAttribute('data-active', j === i)
       if (j === i) el.setAttribute('aria-current', 'true')
       else el.removeAttribute('aria-current')
@@ -364,11 +376,12 @@ function installVariantPicker(stage: HTMLElement): () => void {
   // 供其他模块切变体（interactions.ts 的"去学习"要用）
   ;(window as unknown as Record<string, unknown>).__costudySetActive = setActive
 
-  items.forEach((el, i) =>
+  items.forEach((el, idx) =>
     el.addEventListener('click', () => {
       // 点当前变体不再有任何反应：
       //   之前是「展开/收起」，结果双击状态栏就会把岛撑开、露出副标题
       //   （用户要的是双击无效）。岛保持紧凑，只显示当前角色名。
+      const i = pickerRoutes[idx]
       if (i === current) return
       setActive(i)
     }),
@@ -399,9 +412,11 @@ function installVariantPicker(stage: HTMLElement): () => void {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const num = parseInt(e.key, 10)
-    if (num >= 1 && num <= VARIANTS.length) setActive(num - 1)
-    else if (e.key === 'ArrowRight') setActive((current + 1) % VARIANTS.length)
-    else if (e.key === 'ArrowLeft') setActive((current - 1 + VARIANTS.length) % VARIANTS.length)
+    if (document.querySelector('dialog[open], [role="dialog"]') || t.closest('button, [contenteditable]')) return
+    const pos = NAV_ORDER.indexOf(current)
+    if (num >= 1 && num <= NAV_ORDER.length) setActive(NAV_ORDER[num - 1])
+    else if (e.key === 'ArrowRight') setActive(NAV_ORDER[(pos + 1) % NAV_ORDER.length])
+    else if (e.key === 'ArrowLeft') setActive(NAV_ORDER[(pos + NAV_ORDER.length - 1) % NAV_ORDER.length])
     else if (e.key === 'r' || e.key === 'R') mount(current, 1, false)
   })
 

@@ -94,6 +94,7 @@ const LAB_DIALOG = [
 function ensureStyle(): void {
   if (document.getElementById(STYLE_ID)) return
   const el = document.createElement('style')
+  el.dataset.harness = 'persistent'
   el.id = STYLE_ID
   el.textContent = CSS
   document.head.appendChild(el)
@@ -110,13 +111,23 @@ interface PluginItem {
   installed?: boolean
 }
 
-const PERM_LABEL: Record<string, string> = { read: '只读', write: '可写', exec: '可执行' }
+const labels: Record<string, [string, string]> = {
+  'mcp-jsxgraph': ['数学绘图', '绘制函数和几何图形'],
+  'mcp-easy-english': ['英语练习', '核对拼写、句子和动词变化'],
+  'mcp-open-lab': ['实验演示', '绘制电路、光路和受力图'],
+  'mcp-yuancode': ['运行代码', '运行 JavaScript，查看实际输出'],
+  socratic: ['启发式提问', '用问题引导你独立思考'],
+  'diagnose-first': ['先了解基础', '根据已有知识调整讲解难度'],
+  'review-prompt': ['主动复习', '适时回顾还没弄懂的内容'],
+}
+labels.diagnose = labels['diagnose-first']
+labels.review = labels['review-prompt']
 
 function esc(text: string): string {
   return String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
 }
 
-export function mountPlugins(stage: HTMLElement): void {
+export function mountPlugins(stage: HTMLElement, teaching = false): void {
   ensureStyle()
   const web = document.documentElement.dataset.platform === 'web'
   const api = window.costudy as unknown as {
@@ -126,17 +137,12 @@ export function mountPlugins(stage: HTMLElement): void {
   } | undefined
   const preview = web ? undefined : api?.labPreview
 
-  stage.innerHTML =
-    '<div class="app v-studio v-plugins" style="grid-template-columns:1fr">' +
-    '<div class="pl-wrap">' +
-    '<div class="pl-head"><h1 class="pl-title" style="margin:0">插件</h1></div>' +
-    (web
-      ? '<p class="pl-sub">教法开关会影响模型怎样陪你学。作图、实验、代码执行、联网检索、语音输入和发图可在桌面版使用。</p>'
-      : '<p class="pl-sub">这个应用的能力都是可插拔的：教法是一种插件，作图、代码、实验也是。关掉就完全不参与对话。</p>') +
-    '<div data-mode-slot></div>' +
-    '<div data-pl-list><div class="pl-sub">加载中…</div></div>' +
-    (preview ? LAB_DIALOG : '') +
-    '</div></div>'
+  stage.innerHTML = teaching
+    ? '<details class="pl-teaching"><summary>通用教法 · 所有角色</summary><div data-pl-list></div></details>'
+    : '<div class="app v-plugins" style="display:block"><div class="pl-wrap">' +
+      '<div class="pl-head"><h1 class="pl-title">能力与权限</h1></div>' +
+      '<div data-mode-slot></div><div data-pl-list></div>' +
+      (preview ? LAB_DIALOG : '') + '</div></div>'
 
   const host = stage.querySelector<HTMLElement>('[data-pl-list]')
   if (!host) return
@@ -148,10 +154,7 @@ export function mountPlugins(stage: HTMLElement): void {
   const paint = (list: PluginItem[]): void => {
     last = list
     const mode = getMode()
-    const groups: Array<{ title: string; items: PluginItem[] }> = [
-      { title: '教法', items: list.filter((p) => p.kind === 'teaching') },
-      { title: web ? '桌面版能力' : '能力', items: list.filter((p) => p.kind === 'capability') },
-    ]
+    const groups = [{ title: teaching ? '' : '学习工具', items: list.filter(p => p.kind === (teaching ? 'teaching' : 'capability')) }]
     host.innerHTML = groups
       .map(
         (g) =>
@@ -163,19 +166,12 @@ export function mountPlugins(stage: HTMLElement): void {
               (p) =>
                 '<div class="pl-row">' +
                 '<div class="pl-main"><div class="pl-name">' +
-                esc(p.name) +
-                '<span class="pl-badge ' +
-                esc(p.permission) +
-                '">' +
-                esc(PERM_LABEL[p.permission] ?? p.permission) +
-                '</span>' +
-                (p.status ? '<span class="pl-badge ' + (p.installed === false ? 'off' : 'on') + '">' + esc(p.status) + '</span>' : '') +
-                // 开关开着但权限不够：这一条才是"开了却跑不了"的真正原因，必须写在行上
-                (p.enabled && p.permission === 'exec' && mode === 'chat'
-                  ? '<span class="pl-badge need">需切到工作模式</span>'
-                  : '') +
+                esc(labels[p.id]?.[0] ?? p.name) +
+                (p.installed === false ? '<span class="pl-badge off">暂不可用</span>' :
+                  p.enabled && p.permission === 'exec' && mode === 'chat'
+                    ? '<span class="pl-badge need">需要工作模式</span>' : '') +
                 '</div><div class="pl-desc">' +
-                esc(p.desc) +
+                esc(labels[p.id]?.[1] ?? p.desc) +
                 '</div></div>' +
                 (openLab && p.id === 'mcp-open-lab'
                   ? '<button type="button" class="btn ghost pl-try" data-lab-open' +
@@ -187,7 +183,7 @@ export function mountPlugins(stage: HTMLElement): void {
                 '"' +
                 (p.enabled ? ' data-on' : '') +
                 (p.installed === false ? ' disabled' : '') +
-                ' aria-label="' + esc(p.name) + '"' +
+                ' aria-label="' + esc(labels[p.id]?.[0] ?? p.name) + '"' +
                 ' aria-pressed="' + (p.enabled ? 'true' : 'false') + '"></button>' +
                 '</div>',
             )
@@ -203,7 +199,7 @@ export function mountPlugins(stage: HTMLElement): void {
 
   const load = async (): Promise<void> => {
     if (!api?.pluginsGet) {
-      host.innerHTML = '<div class="pl-sub">插件接口不可用</div>'
+      host.innerHTML = '<div class="pl-sub">暂时无法读取设置</div>'
       return
     }
     try {
@@ -222,12 +218,15 @@ export function mountPlugins(stage: HTMLElement): void {
     if (!btn || btn.disabled || !api?.pluginsSet) return
     const id = btn.dataset.plId ?? ''
     const next = !btn.hasAttribute('data-on')
+    btn.disabled = true
     btn.toggleAttribute('data-on', next)
     btn.setAttribute('aria-pressed', next ? 'true' : 'false')
     void api
       .pluginsSet(id, next)
-      .then(paint)
+      .then(items => { paint(items); if (teaching) stage.dispatchEvent(new Event('costudy:role-fields-loaded', {bubbles:true})) })
       .catch(() => {
+        btn.disabled = false
+        btn.setAttribute('aria-pressed', String(!next))
         btn.toggleAttribute('data-on', !next)
         window.__toast?.('保存失败')
       })

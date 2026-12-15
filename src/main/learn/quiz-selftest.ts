@@ -337,7 +337,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
       const note = () => read('[data-teaching-style]')
       // Slider hydration and the editor's save listeners attach independently.
       const ready = () => note()?.textContent.includes('先完整示范') && !window.__ceHydrating &&
-        read('[data-ce-status]')?.textContent.includes('教学策略测试')
+        read('[data-in="name"]')?.value === '教学策略测试' && read('[data-ce-status]')?.textContent === '已保存'
       for (let i=0; i<80 && !ready(); i++) await wait()
       if (!ready()) return 'editor not ready'
       if (!note()?.offsetWidth || !note().textContent.includes('先完整示范')) return note()?.textContent || 'missing'
@@ -459,6 +459,11 @@ for (const key of ['weak', 'due', 'map', 'mistakes']) {
   check(q('.ov-panel') === profileBox && q('[data-ov-list]').offsetHeight === listHeight, 'Profile layout jumped on ' + key);
 }
 (await wait(() => q('[data-ov-tab=mistakes]'))).click();
+q('[data-ov-close]').click();
+await switchTo(3);
+const correction = await wait(() => q('[data-hm-start][data-action=correction]'));
+check(correction.textContent.includes('订正错题'), 'Missing correction action');
+correction.click();
 const attempt = async (version, answer) => {
   const form = await wait(() => q('.ov-practice form[data-version="' + version + '"]'));
   form.closest('details').open = true;

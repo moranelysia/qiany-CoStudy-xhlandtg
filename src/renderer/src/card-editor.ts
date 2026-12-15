@@ -77,7 +77,8 @@ function ensureStyle(): void {
 .ce-expand:hover { background: rgba(10,132,255,.18); }
 .ce-expand[hidden] { display: none; }
 .ce-two { display: grid; grid-template-columns: 92px 1fr; gap: 10px; }
-.ce-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ce-actions [hidden] { display:none!important }
+.ce-actions { display: flex; align-items:center; gap: 6px; flex-wrap: wrap; }
 .ce-status { margin-top: 10px; font-size: 12px; color: var(--label-2); min-height: 16px; }
 .ce-status[data-dirty] { color: #b45309; }
 .ce-status[data-saved] { color: #2f4d41; }
@@ -140,10 +141,21 @@ export async function mountCardEditor(): Promise<boolean> {
     <div class="panel-head">
       <span class="panel-name">角色卡</span>
       <span class="ce-actions">
-        <button class="btn sm primary" data-ce-act="save">保存</button>
+        <span class="ce-status" data-ce-status aria-live="polite"></span>
+        <button type="button" class="btn sm" data-ce-retry hidden>重试</button>
       </span>
     </div>
     <div class="ce-grid">
+      ${field('性格特质', 'personality', card?.personality ?? '', '写行为倾向，别堆形容词')}
+      ${field('开场白', 'opening', card?.opening ?? '')}
+    </div>
+    <div class="ce-adv" data-ce-adv>
+      <button type="button" class="ce-adv-toggle" data-ce-adv-toggle aria-expanded="false">
+        <span class="ce-adv-title"><strong data-ce-adv-label>展开高级设定</strong><span class="ce-adv-sep">·</span><span class="ce-adv-desc">背景、适龄、说话风格与守则</span></span>
+        <svg class="ce-adv-chev" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+      </button>
+      <div class="ce-adv-body">
+        <div class="ce-grid ce-adv-grid">
       <label class="ce-row"><span>适龄</span>
         <select class="input" data-ce="ageRating">
           <option value="all-ages">全年龄</option>
@@ -151,17 +163,7 @@ export async function mountCardEditor(): Promise<boolean> {
           <option value="adult">成人</option>
         </select>
       </label>
-      ${field('性格特质', 'personality', card?.personality ?? '', '写行为倾向，别堆形容词')}
       ${field('来历 / 背景', 'description', card?.description ?? '')}
-      ${field('开场白', 'opening', card?.opening ?? '')}
-    </div>
-    <div class="ce-adv" data-ce-adv>
-      <button type="button" class="ce-adv-toggle" data-ce-adv-toggle aria-expanded="false">
-        <span class="ce-adv-title"><strong data-ce-adv-label>展开高级设定</strong><span class="ce-adv-sep">·</span><span class="ce-adv-desc">情境 / 说话风格 / 伴学守则 / 在场的样子</span></span>
-        <svg class="ce-adv-chev" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
-      </button>
-      <div class="ce-adv-body">
-        <div class="ce-grid ce-adv-grid">
           ${field('情境', 'scenario', card?.scenario ?? '')}
           ${field('说话风格', 'style', card?.style ?? '')}
           ${field('伴学守则', 'rules', card?.rules ?? '')}
@@ -169,7 +171,7 @@ export async function mountCardEditor(): Promise<boolean> {
         </div>
       </div>
     </div>
-    <div class="ce-status" data-ce-status aria-live="polite"></div>
+
   `
 
   const identity = [...host.querySelectorAll('section.panel')].find((el) =>
@@ -179,13 +181,15 @@ export async function mountCardEditor(): Promise<boolean> {
   else host.appendChild(section)
 
   const status = section.querySelector<HTMLElement>('[data-ce-status]')
+  const retry = section.querySelector<HTMLButtonElement>('[data-ce-retry]')!
   const setStatus = (text: string, dirty = false, saved = false): void => {
     if (!status) return
+    retry.hidden = true
     status.textContent = text
     status.toggleAttribute('data-dirty', dirty)
     status.toggleAttribute('data-saved', !dirty && saved)
   }
-  setStatus(card ? '已载入「' + card.name + '」 · 修改会自动保存' : '还没有角色卡，点「新建角色」开始')
+  setStatus(card ? '已保存' : '修改后自动保存')
 
   if (card) {
     const select = section.querySelector<HTMLSelectElement>('[data-ce="ageRating"]')
@@ -228,7 +232,7 @@ export async function mountCardEditor(): Promise<boolean> {
     const failed = (detail: string): false => {
       if (savingRevision === revision) {
         isDirty = true
-        if (section.isConnected) setStatus(detail, true)
+        if (section.isConnected) { setStatus(detail, true); retry.hidden = false }
       }
       return false
     }
@@ -253,7 +257,7 @@ export async function mountCardEditor(): Promise<boolean> {
             const railName = railCard?.querySelector<HTMLElement>('.card-name')
             if (railName && railName.textContent !== nextName) railName.textContent = nextName
           }
-          setStatus(manual ? '已保存' : '已自动保存', false, true)
+          setStatus('已保存', false, true)
           if (manual && !quiet) window.__toast?.('角色已保存')
         }
         return true
@@ -267,10 +271,10 @@ export async function mountCardEditor(): Promise<boolean> {
   }
 
   const scheduleAutoSave = (delay = 450): void => {
-    if (window.__ceHydrating || document.documentElement.dataset.platform === 'web') return
+    if (window.__ceHydrating) return
     revision += 1
     isDirty = true
-    setStatus('正在自动保存…', true)
+    setStatus('保存中…', true)
     if (autoTimer) window.clearTimeout(autoTimer)
     autoTimer = window.setTimeout(() => {
       autoTimer = 0
@@ -432,7 +436,8 @@ export async function mountCardEditor(): Promise<boolean> {
     })
   }
 
-  section.querySelector('[data-ce-act="save"]')?.addEventListener('click', () => {
+  retry.addEventListener('click', () => {
+    setStatus('保存中…', true)
     void (async () => {
       const ok = await saveNow({ manual: true })
       if (ok) await syncPreviewReplyName()
@@ -450,9 +455,7 @@ export async function mountCardEditor(): Promise<boolean> {
     { once: true, signal: ac.signal },
   )
 
-  if (window.costudy?.rolePromptPreview) {
-    host.dispatchEvent(new Event('costudy:role-fields-loaded', { bubbles: true }))
-  }
+  host.dispatchEvent(new Event('costudy:role-fields-loaded', { bubbles: true }))
 
   return true
 }

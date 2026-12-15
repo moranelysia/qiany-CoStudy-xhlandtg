@@ -52,6 +52,11 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const payload = JSON.parse(body) as { messages: Array<{ role: string; content: string }>; stream?: boolean; tools?: Array<{ function: { name: string } }> }
       const prompt = payload.messages.at(-1)?.content ?? ''
       const guide = payload.messages[0].content
+      if (guide.includes('以学习搭子的身份简短试讲')) {
+        res.writeHead(200, { 'Content-Type':'application/json' })
+        res.end(JSON.stringify({choices:[{message:{content:'试答验证：' + prompt}}]}))
+        return
+      }
       if (prompt === '测试' && guide.includes('连接正常')) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ choices: [{ message: { content: '连接正常' } }] }))
@@ -651,7 +656,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         const labels = [...panel.querySelectorAll('.mh-card-name')].map(b => b.textContent.trim())
         // The card viewer shares .mh-entry styling with New Role.
         return [...document.querySelectorAll('.v-studio button')].filter(b => b.textContent.includes('新建角色')).length === 1 &&
-          !document.querySelector('.v-studio [data-ce-act]:not([data-ce-act="save"])') &&
+          !document.querySelector('.v-studio [data-ce-act], [data-web-save-role]') &&
           !document.querySelector('.v-studio .tpl-entry, .v-studio [data-template], .v-studio [data-templates]') &&
           !document.querySelector('.v-studio').textContent.includes('模板起步') &&
           actions.length === 3 && actions.filter(b => b.matches('[data-mh-close]')).length === 1 &&
@@ -829,8 +834,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await wait('original studio layout and role hydration', () => host(`Boolean(
       !document.querySelector('.v-studio [data-templates], .v-studio [data-template]') &&
       !document.querySelector('.v-studio')?.textContent.includes('模板起步') &&
-      document.querySelectorAll('.v-studio [data-ce-act]').length === 1 &&
-      document.querySelector('.v-studio [data-ce-act="save"]') &&
+      document.querySelector('.v-studio [data-ce-status]') &&
+      document.querySelector('.v-studio [data-ce-retry][hidden]') &&
+      document.querySelector('.ce-adv [data-ce="ageRating"]') &&
+      document.querySelector('.ce-adv [data-ce="description"]') &&
       document.querySelector('.v-studio [data-card-del]') &&
       document.querySelector('.v-studio .rail .mh-entry-top')?.getBoundingClientRect().width > 0 &&
       [...document.querySelectorAll('.v-studio button')].filter(b => b.textContent.includes('新建角色')).length === 1 &&
@@ -846,6 +853,11 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await host('document.querySelectorAll(".mh-mask .mh-card")[1].click()')
     await wait('AI editor opens', () => host('!!document.querySelector(".m3-mask [data-m3-input]")'))
     await host('document.querySelector("[data-m3-close]").click()')
+    await wait('shared teaching choices', () => host('document.querySelectorAll(".pl-teaching [data-pl-id]").length===3'))
+    check(await host('Array.from(document.querySelectorAll(".proto-picker-item"),b=>b.textContent.trim()).join("|")==="角色工坊|伴学"'), 'Unexpected primary navigation')
+    await screenshot('studio54.png')
+    await host('document.querySelector("[data-ask-idx=\\"1\\"]").click();document.querySelector("[data-test-role]").click()')
+    await wait('role model reply', () => host('document.querySelector("[data-replytext]").textContent.includes("试答验证")'))
     await host(`(() => {
       const name = document.querySelector('.v-studio [data-in="name"]')
       name.value = '回归测试甲自动保存'
@@ -855,6 +867,12 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       window.costudy.cards.get(${JSON.stringify(roles.firstId)}),
       window.costudy.cards.get(${JSON.stringify(roles.secondId)})
     ]).then(([first, second]) => first?.name === '回归测试甲自动保存' && second?.name === '回归测试乙')`))
+    await host('document.querySelector("[data-acc-trigger]").click()')
+    await wait('permission settings', () => host('!!document.querySelector("[data-acc-act=permissions]")'))
+    await host('document.querySelector("[data-acc-act=permissions]").click()')
+    await wait('permission controls', () => host('document.querySelectorAll(".pl-wrap .pl-switch").length===4'))
+    check(await host('[...document.querySelectorAll(".pl-row")].every(r=>r.querySelectorAll(".pl-badge").length<=1)'), 'Contradictory tool states')
+    await screenshot('permissions54.png')
     surface = web
     await host('window.__costudySetActive(0)')
     await wait('Web workshop', () => host('!!document.querySelector(".v-studio .mh-entry-top")'))
