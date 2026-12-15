@@ -112,10 +112,8 @@ export function bindSlider(root, key, onChange) {
     paintSlider(row, Number(input.value));
   };
   show(false);
-  input.addEventListener('pointerdown', event => {
-    show(true);
-    if (event.isTrusted) input.setPointerCapture(event.pointerId);
-  });
+  // Let Chromium's native range thumb own the drag.
+  input.addEventListener('pointerdown', () => show(true));
   for (const event of ['pointerup','pointercancel','lostpointercapture','blur','keyup']) {
     input.addEventListener(event, () => show(false));
   }

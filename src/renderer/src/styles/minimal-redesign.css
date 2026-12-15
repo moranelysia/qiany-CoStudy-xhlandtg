@@ -37,7 +37,19 @@ body {
   padding-inline-start: var(--app-inline-gutter);
 }
 
-html:not([data-platform="web"]) .app-titlebar { -webkit-app-region: drag; }
+/* Keep the native hit region outside each page's scrolling/animated layers. */
+html:not([data-platform="web"]) .app-header { height:var(--app-header-height); }
+html:not([data-platform="web"]) .app-titlebar {
+  position:fixed;
+  inset:0 0 auto;
+  background:#f5f4f0;
+  -webkit-app-region:drag;
+}
+.app-titlebar :is(button, input, a, select, .proto-picker, .wincontrols, [role="button"]) {
+  -webkit-app-region:no-drag;
+}
+html:not([data-platform="web"]) body { height:auto; }
+html:not([data-platform="web"]) .v-studio .ice-input { touch-action:pan-y; }
 html[data-platform="web"] .app-titlebar { padding-inline-end: var(--app-inline-gutter); }
 
 .app-titlebar-status {
@@ -441,7 +453,8 @@ body:has(#stage .v-studio.studio-editor) {
   background-color: #f5f4f0;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor {
-  max-width: none;
+  max-width: 1920px;
+  align-content: start;
   width: 100%;
   min-height: var(--app-content-height);
   background: #f5f4f0;
@@ -1045,10 +1058,22 @@ body:has(#stage .v-studio.studio-editor) {
   gap: 9px;
 }
 
-/* 右栏预览与底部按钮整体隐藏（API Key 已独立移至顶部「学习者画像」左侧） */
+/* The preview follows the editor in the same scroll flow. */
 :is(#stage, .page-ghost) .v-studio.studio-editor > aside.preview {
-  display: none !important;
+  position: static;
+  min-width: 0;
+  margin-top: 12px;
+  background: white;
+  border: 1px solid #e6ecf2;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
 }
+:is(#stage, .page-ghost) .v-studio.studio-editor .preview .footer-bar { display: none; }
+#stage .studio-editor .preview .prev-head { justify-content: space-between; }
+#stage .studio-editor .preview .prev-title { display: block; font-size: 18px; font-weight: 700; color: #191917; }
+#stage .studio-editor .preview .ask-picker { flex-direction: row; flex-wrap: wrap; }
+#stage .studio-editor .preview .ask-chip { max-width: 100%; white-space: normal; }
+#stage .studio-editor .preview .web-model-preview { margin-top: 12px; }
 :is(#stage, .page-ghost) .v-studio.studio-editor .prev-tabs {
   order: 0;
   flex: none;
@@ -1091,10 +1116,10 @@ body:has(#stage .v-studio.studio-editor) {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .prev-head .prev-title {
-  display: none;
+  display: block;
 }
 :is(#stage, .page-ghost) .v-studio.studio-editor .ask-wrap {
   order: 2;
@@ -1314,23 +1339,6 @@ body:has(#stage .v-studio.studio-editor) {
   color: #fff;
 }
 
-/* ---------- 无边框窗口的可拖拽区域 ---------- */
-/* 标题栏没了之后，用户没法移动窗口。这里把顶栏与学习界面的头部
-   声明为拖拽区，再把里面的交互控件排除掉。 */
-.nav,
-.v-comp .learn-top {
-  -webkit-app-region: drag;
-}
-
-.nav button,
-.nav input,
-.nav select,
-.nav .proto-picker,
-.v-comp .learn-top button,
-.proto-picker,
-.win-btn {
-  -webkit-app-region: no-drag;
-}
 /* ==========================================================
    窗口控制条（右上角常驻）
    做成 fixed 而不是挂进导航栏：学习界面没有 .nav，
@@ -1350,53 +1358,6 @@ body:has(#stage .v-studio.studio-editor) {
   -webkit-backdrop-filter: blur(14px) saturate(170%);
   backdrop-filter: blur(14px) saturate(170%);
   box-shadow: 0 1px 3px rgba(92, 118, 152, 0.16);
-  -webkit-app-region: no-drag;
-}
-
-/* ==========================================================
-   整窗可拖动（2026-10-23）
-   窗口是 frame:false，没有系统标题栏。原来只声明了
-   .nav 与 .v-comp .learn-top 两处拖拽区 —— 结果「问答」那一屏
-   和几块面板完全没有可拖的地方，窗口挪不动。
-
-   做法：body 整体可拖，再把**需要点击/输入/选中文字**的元素
-   逐个排除（no-drag）。这样空白处、面板留白、栏间间隙都能拖，
-   而按钮、输入框、滑条、可选文字仍然正常。
-   ========================================================== */
-body {
-  -webkit-app-region: no-drag;
-}
-
-button,
-input,
-textarea,
-select,
-a,
-label,
-summary,
-[contenteditable],
-[data-winbar],
-.proto-picker,
-.win-btn,
-.thread,
-.msg,
-.bubble,
-.bubble-ask,
-.reply,
-.compiled-text,
-.learn-thread,
-.learn-bubble,
-.dock,
-.dim,
-.teach-grid,
-.ice-range,
-.ice-input,
-.switch,
-details,
-pre,
-code,
-kbd,
-::selection {
   -webkit-app-region: no-drag;
 }
 

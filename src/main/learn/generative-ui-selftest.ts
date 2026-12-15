@@ -855,6 +855,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await host('document.querySelector("[data-m3-close]").click()')
     await wait('shared teaching choices', () => host('document.querySelectorAll(".pl-teaching [data-pl-id]").length===3'))
     check(await host('Array.from(document.querySelectorAll(".proto-picker-item"),b=>b.textContent.trim()).join("|")==="角色工坊|伴学"'), 'Unexpected primary navigation')
+    check(await host('document.querySelector("#stage [data-test-role]").offsetWidth > 0'), 'Role preview is hidden')
     await screenshot('studio54.png')
     await host('document.querySelector("[data-ask-idx=\\"1\\"]").click();document.querySelector("[data-test-role]").click()')
     await host('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')

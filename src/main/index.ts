@@ -4793,16 +4793,50 @@ if (isCardViewTest) {
                   const field = key => root.querySelector('[data-ce=' + key + ']')
                   const boxes = ['ageRating', 'opening', 'personality', 'description'].map(key => field(key).getBoundingClientRect())
                   const heights = boxes.map(r => Math.round(r.height))
+                  root.style.minHeight = 'max(1400px, 100dvh)'
                   const rail = root.querySelector('.rail').getBoundingClientRect()
+                  const gap = root.querySelector('main').getBoundingClientRect().top - rail.bottom
+                  root.style.removeProperty('min-height')
                   const header = document.querySelector('.app-header').getBoundingClientRect()
                   const teaching = root.querySelector('.teach-grid').getBoundingClientRect()
                   const compact = heights[0] === 0 && heights[3] === 0 && heights.slice(1, 3).every(h => h > 0 && h <= 56)
                   const within = boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1) && rail.top >= header.bottom - 1
-                  return { compact, within, heights, teachingInView: teaching.bottom <= innerHeight, teachingBottom: Math.round(teaching.bottom) }
+                  return { compact: compact && gap >= -1 && gap <= 16, gap, within, heights, teachingInView: teaching.bottom <= innerHeight, teachingBottom: Math.round(teaching.bottom) }
                 })()`) as { compact: boolean; within: boolean; heights: number[]; teachingInView: boolean }
                 check('角色工坊长文本保持紧凑 ' + width + 'px', measures.compact && measures.within, measures)
                 if (width === 1600) check('宽屏首屏可见教学取向', measures.teachingInView, measures)
               }
+              const slider = await run(`(() => {
+                const input = document.querySelector('#stage .v-studio [data-slider]')
+                input.scrollIntoView({ block:'center', behavior:'instant' })
+                const r = input.getBoundingClientRect()
+                return { x:Math.round(r.left+r.width*.2), end:Math.round(r.left+r.width*.8), y:Math.round(r.top+r.height/2) }
+              })()`) as {x:number; end:number; y:number}
+              await wait(100)
+              const mouse = { button:'left' as const, y:slider.y, clickCount:1 }
+              win.webContents.sendInputEvent({ type:'mouseDown', ...mouse, x:slider.x })
+              await wait(40)
+              const readSlider = () => run("Number(document.querySelector('#stage .v-studio [data-slider]').value)")
+              const low = Number(await readSlider())
+              for (let i=1; i<=6; i++) {
+                win.webContents.sendInputEvent({ type:'mouseMove', ...mouse, modifiers:['leftbuttondown'], x:Math.round(slider.x+(slider.end-slider.x)*i/6) })
+                await wait(20)
+              }
+              const high = Number(await readSlider())
+              win.webContents.sendInputEvent({ type:'mouseUp', ...mouse, x:slider.end })
+              check('按住鼠标拖动滑块能连续改变数值', low < 30 && high > 70, {low,high})
+              const canScroll = await run(`(async () => {
+                const test = document.querySelector('#stage [data-test-role]')
+                test.scrollIntoView({block:'center',behavior:'instant'})
+                await new Promise(r => requestAnimationFrame(r))
+                const b = test.getBoundingClientRect()
+                const title = document.querySelector('.app-titlebar').getBoundingClientRect()
+                const ok = b.width > 0 && b.top >= title.bottom && b.bottom <= innerHeight && title.top === 0 &&
+                  document.elementFromPoint(b.left+b.width/2,b.top+b.height/2) === test
+                window.scrollTo({top:0,behavior:'instant'})
+                return ok
+              })()`)
+              check('滚动到工坊试答按钮后仍可点击，标题栏固定', !!canScroll)
               check('高级设定可展开适龄和背景', !!await run(`(() => {
                 const toggle = document.querySelector('.v-studio [data-ce-adv-toggle]')
                 toggle.click()
@@ -6030,7 +6064,18 @@ if (isCardViewTest) {
             return
           }
 
+          const checkDrag = async (page: string): Promise<void> => {
+            const valid = await run(`(() => {
+              const region = el => getComputedStyle(el).getPropertyValue('-webkit-app-region')
+              const bar = document.querySelector('.app-titlebar')
+              return region(bar) === 'drag' && bar.getBoundingClientRect().top === 0 &&
+                ['.home-pill','.proto-picker','.wincontrols','.acc-trigger'].every(sel => region(bar.querySelector(sel)) === 'no-drag')
+            })()`)
+            check(page + ' 顶栏可拖动且控件独立', !!valid)
+          }
+          await checkDrag('首页')
           const toStudio = await move(0)
+          await checkDrag('工坊')
           check('首页 → 角色工坊：新页从右进（起点 x>0）', toStudio.startX > 1, { startX: toStudio.startX })
           check('首页 → 角色工坊：进入动画透明度 0 → 1', toStudio.from === 0 && toStudio.to === 1, { from: toStudio.from, to: toStudio.to })
           check('转场中旧页面存于 .page-ghost', toStudio.ghost)
@@ -6043,6 +6088,7 @@ if (isCardViewTest) {
           check('角色工坊 → 能力与权限：仍是从右进（起点 x>0）', toPlugins.startX > 1, { startX: toPlugins.startX })
 
           const toStudy = await move(2)
+          await checkDrag('伴学')
           check('插件 → 伴学：从右进（起点 x>0）', toStudy.startX > 1, { startX: toStudy.startX })
 
           // 返回：伴学 → 插件，应当从左进（起点 x<0）

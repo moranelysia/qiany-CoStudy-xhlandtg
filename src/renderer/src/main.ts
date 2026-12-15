@@ -75,10 +75,11 @@ function installAppHeader(stage: HTMLElement): void {
   header.append(titlebar)
   stage.before(header)
   const measure = (): void => {
-    document.documentElement.style.setProperty('--app-header-height', header.offsetHeight + 'px')
+    const height = document.documentElement.dataset.platform === 'web' ? header.offsetHeight : titlebar.offsetHeight + 2
+    document.documentElement.style.setProperty('--app-header-height', height + 'px')
   }
   measure()
-  new ResizeObserver(measure).observe(header)
+  new ResizeObserver(measure).observe(document.documentElement.dataset.platform === 'web' ? header : titlebar)
 }
 
 /** 原型里的提示条依赖 window.__toast，这里补一个最小实现。 */
