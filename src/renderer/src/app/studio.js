@@ -624,7 +624,10 @@ function renderEditor(root) {
   function refreshPreview() {
     previewRevision += 1;
     if (previewFrame) return;
-    previewFrame = requestAnimationFrame(() => {
+    previewFrame = requestAnimationFrame(paintExample);
+  }
+
+  function paintExample() {
       previewFrame = 0;
       if (!studio.closest('#stage')) return;
       const text = pickReply();
@@ -636,7 +639,6 @@ function renderEditor(root) {
         if (status.textContent) status.textContent = '';
       }
       refreshCompiled();
-    });
   }
 
   function paintAll() {
@@ -767,6 +769,11 @@ function renderEditor(root) {
     test.addEventListener('click', async () => {
       const api = window.costudy;
       if (!api?.rolePreviewReply) return;
+      // Flush a pending question change before a fast model reply can arrive.
+      if (previewFrame) {
+        cancelAnimationFrame(previewFrame);
+        paintExample();
+      }
       const revision = previewRevision;
       test.disabled = true;
       status.textContent = '正在请模型试答…';

@@ -857,6 +857,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(await host('Array.from(document.querySelectorAll(".proto-picker-item"),b=>b.textContent.trim()).join("|")==="角色工坊|伴学"'), 'Unexpected primary navigation')
     await screenshot('studio54.png')
     await host('document.querySelector("[data-ask-idx=\\"1\\"]").click();document.querySelector("[data-test-role]").click()')
+    await host('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
     await wait('role model reply', () => host('document.querySelector("[data-replytext]").textContent.includes("试答验证")'))
     await host(`(() => {
       const name = document.querySelector('.v-studio [data-in="name"]')

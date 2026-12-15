@@ -33294,7 +33294,7 @@ async function openWizardPanel() {
 	document.addEventListener("keydown", onKey);
 	window.addEventListener("costudy:card-changed", close);
 	const { mount } = await __vitePreload(async () => {
-		const { mount } = await import("./wizard-BaPmyGdp.js");
+		const { mount } = await import("./wizard-DzGiDcoT.js");
 		return { mount };
 	}, [], import.meta.url);
 	mount(host);
@@ -41745,19 +41745,20 @@ function renderEditor(root) {
 	function refreshPreview() {
 		previewRevision += 1;
 		if (previewFrame) return;
-		previewFrame = requestAnimationFrame(() => {
-			previewFrame = 0;
-			if (!studio.closest("#stage")) return;
-			const text = pickReply();
-			if (replyText.textContent !== text) replyText.textContent = text;
-			{
-				const source = studio.querySelector("[data-preview-source]");
-				const status = studio.querySelector("[data-role-status]");
-				if (source.textContent !== "示例文案") source.textContent = "示例文案";
-				if (status.textContent) status.textContent = "";
-			}
-			refreshCompiled();
-		});
+		previewFrame = requestAnimationFrame(paintExample);
+	}
+	function paintExample() {
+		previewFrame = 0;
+		if (!studio.closest("#stage")) return;
+		const text = pickReply();
+		if (replyText.textContent !== text) replyText.textContent = text;
+		{
+			const source = studio.querySelector("[data-preview-source]");
+			const status = studio.querySelector("[data-role-status]");
+			if (source.textContent !== "示例文案") source.textContent = "示例文案";
+			if (status.textContent) status.textContent = "";
+		}
+		refreshCompiled();
 	}
 	function paintAll() {
 		root.querySelector("[data-cardtitle]")?.replaceChildren(state$1.name);
@@ -41865,6 +41866,10 @@ function renderEditor(root) {
 		test.addEventListener("click", async () => {
 			const api = window.costudy;
 			if (!api?.rolePreviewReply) return;
+			if (previewFrame) {
+				cancelAnimationFrame(previewFrame);
+				paintExample();
+			}
 			const revision = previewRevision;
 			test.disabled = true;
 			status.textContent = "正在请模型试答…";
