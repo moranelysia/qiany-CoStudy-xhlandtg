@@ -1923,6 +1923,7 @@ function advanceLearnState(session: SessionMeta, state: SessionState, nextPhase:
 ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: QuizSubmission) => {
   const session = currentSession(config.dataDir)
   if (!session || session.id !== sessionId || typeof submission?.quizId !== 'string' ||
+      (submission.mode !== undefined && !['独立作答','看过提示','猜测'].includes(submission.mode)) ||
       !Number.isInteger(submission.optionIndex)) return { ok: false, error: '这道题已不在当前对话中。' }
 
   const history = loadMessages(config.dataDir, session.id)
@@ -1947,10 +1948,10 @@ ipcMain.handle('learn:quiz-answer', (_event, sessionId: string, submission: Quiz
   let recorded = false
   try {
     recorded = recordPractice(config.dataDir, {
-      sessionId: session.id, cardId: quiz.id, source: '单题', point: latest?.observed?.seen[0] || session.point || quiz.question.slice(0, 60), plan: latest?.studyPlan,
+      sessionId: session.id, cardId: quiz.id, mode: submission.mode, source: '单题', point: latest?.observed?.seen[0] || session.point || quiz.question.slice(0, 60), plan: latest?.studyPlan,
     }, [quiz], [submission.optionIndex])
   } catch { diagAppend({ stage: 'quiz-record-failed' }) }
-  if (session.phase === 'check') {
+  if (session.phase === 'check' && (!submission.mode || submission.mode === '独立作答' || submission.optionIndex !== quiz.correctIndex)) {
     try {
       const state = loadSessionState(config.dataDir, session, config.stage)
       const graded = applyLearnAssessment(session, state, quiz.question, answer, { correct: submission.optionIndex === quiz.correctIndex }, true)
@@ -1969,14 +1970,14 @@ ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, ac
     return { ok: false, error: '无法访问交互记录。' }
   }
   const meta = listSessions(config.dataDir).find((item) => item.id === sessionId)
-  if (!meta || !action || !['read', 'start', 'save', 'pause', 'pin', 'offer', 'finish'].includes(action.type)) {
+  if (!meta || !action || !['read', 'start', 'save', 'pause', 'pin', 'offer', 'finish', 'reflect'].includes(action.type)) {
     return { ok: false, error: '交互记录已不可用。' }
   }
   const message = loadMessages(config.dataDir, meta.id).find((message) =>
     message.role === 'assistant' && message.generated?.status === 'ready' && message.generated.module.id === moduleId,
   )
   const activity = message?.generated
-  if (activity?.status !== 'ready' || (['pin', 'offer', 'finish'].includes(action.type) && currentSession(config.dataDir)?.id !== sessionId)) {
+  if (activity?.status !== 'ready' || (['pin', 'offer', 'finish', 'reflect'].includes(action.type) && currentSession(config.dataDir)?.id !== sessionId)) {
     return { ok: false, error: '交互演示已不在当前会话。' }
   }
   try {
@@ -2560,6 +2561,8 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     }
     progress?.('saving')
     const saved = appendMessage(config.dataDir, session.id, 'assistant', clean, toolsUsed.map((t) => t.name), { quiz, generated, material: material.length ? material : undefined, explains: quizFollowup || undefined,
+      teaching: guide && decision && !explicitQuiz && (!intent.review || quizFollowup)
+        ? {label: decision.move.label, reason: decision.move.reason} : undefined,
       adaptiveStep: guide && !explicitQuiz && (!intent.review || quizFollowup) ? decision?.move.step : undefined,
       adaptivePoint: guide ? decision?.move.point : undefined, studyPlan: planRef, observed: observed.seen.length || observed.taught.length ? observed : undefined })
     if (!saved.ok) return { ok: false, sessionId: session.id, error: saved.error ?? '回复未能保存。' }
@@ -4644,7 +4647,7 @@ if (isCardViewTest) {
               const elements = [...document.querySelectorAll('.hm-title, .hm-hero-r button')]
               const boxes = elements.map(el => el.getBoundingClientRect())
               const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-              const ok = boxes.length === 3 && boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1)
+              const ok = boxes.length === 4 && boxes.every(r => r.left >= -1 && r.right <= innerWidth + 1)
                 && boxes.every((a, i) => boxes.slice(i + 1).every(b => !overlaps(a, b)))
               return { ok, boxes: boxes.map(r => [r.left, r.top, r.right, r.bottom].map(Math.round)) }
             })()`) as { ok: boolean; boxes: number[][] }

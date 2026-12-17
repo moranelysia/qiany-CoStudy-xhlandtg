@@ -27,7 +27,7 @@ export interface ReportInput {
   generatedAt?: string
 }
 
-import { learningTrail } from '../../shared/practice'
+import { learningTrail, evidenceLabel, evidenceDetails } from '../../shared/practice'
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -68,7 +68,7 @@ function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
       (p.lesson.question ? '<p>当时的问题 · ' + esc(p.lesson.question) + '</p>' : '') + '<p>' + esc(p.lesson.text) + '</p>' +
       (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
         '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('') + '</article>' : ''
-    const proof = lesson + (p.notes ?? []).map(n => '<article>待订正记录 · ' + esc(new Date(n.at).toLocaleString('zh-CN')) +
+    const proof = evidenceDetails(p, esc) + lesson + (p.notes ?? []).map(n => '<article>待订正记录 · ' + esc(new Date(n.at).toLocaleString('zh-CN')) +
       '<p>' + esc(n.text) + '</p></article>').join('') + p.attempts.map(a => {
       const steps = (a.history ?? []).map(h => '<li>' + esc(new Date(h.at).toLocaleString('zh-CN')) + ' · ' + esc(h.kind) + (h.verified ? ' · 本地核验' : ' · 模型参考') +
         (h.variant ? ' · 变式 ' + esc(h.variant) : '') + ' · ' + esc(h.answer) +
@@ -76,15 +76,15 @@ function evidenceTable(points: NonNullable<ReportInput['evidence']>): string {
       const sources = (a.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) +
         '</summary><blockquote>' + esc(m.text) + '</blockquote></details>').join('')
       return '<article><b>' + esc(a.question) + '</b><p>' + esc(new Date(a.at).toLocaleString('zh-CN')) +
-        ' · ' + (a.verified ? '本地核验' : '模型参考') + ' · 首答 ' + esc(a.answer) + (a.correct ? ' ✓' : ' ✗') +
+        ' · ' + (a.verified ? '本地核验' : '模型参考') + ' · ' + esc(a.mode ?? '方式未标注') + ' · 首答 ' + esc(a.answer) + (a.correct ? ' ✓' : ' ✗') +
         '</p>' + (a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : '') +
         (a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : '') +
         (steps ? '<ol>' + steps + '</ol>' : '') + sources + '</article>'
     }).join('')
     return '<tr id="proof-' + i + '"><td>' + (proof ? '<details><summary>' + esc(p.name) + '</summary>' + proof + '</details>' : esc(p.name)) +
-      '</td><td>' + t.first + '</td><td>' + t.correction + '</td><td>' + t.retest + '</td><td>' + t.status + '</td></tr>'
+      '</td><td>' + t.first + '</td><td>' + t.correction + '</td><td>' + t.retest + '</td><td>' + t.status + '<br><small>' + esc(evidenceLabel(p)) + '</small></td></tr>'
   }).join('')
-  return '<p>展开知识点查看依据。各列为答对题数 / 参与题数，同一题各环节取最后一次。模型参考结果仅供自测。</p>' +
+  return '<p>展开知识点查看依据。各列为答对题数 / 参与题数，同一题各环节取最后一次。模型参考结果仅供自测。题目难度与提示情况未校准，正确率不代表掌握度。</p>' +
     '<table class="pts trail"><thead><tr><th>知识点</th><th>首答</th><th>订正</th><th>独立复测</th><th>当前状态</th></tr></thead><tbody>' + rows + '</tbody></table>'
 }
 

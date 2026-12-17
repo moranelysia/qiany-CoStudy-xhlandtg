@@ -19,7 +19,7 @@ export interface Entry extends Omit<PracticeRow, 'options' | 'history' | 'versio
   options: string[]
   correctIndex: number
   variant?: Item
-  attempts: Array<{ variant?: Item; option: number; kind: '首答' | '订正' | '复测'; at: string }>
+  attempts: Array<{ mode?: import('../../shared/learn-quiz').AnswerMode; variant?: Item; option: number; kind: '首答' | '订正' | '复测'; at: string }>
 }
 
 const file = (dir: string) => join(dir, '测验记录.json')
@@ -52,7 +52,7 @@ export function groupId(sessionId: string, cardId: string): string {
 
 // Record one immutable first attempt per session, card and question. Resets are visual practice.
 export function recordPractice(dir: string, context: {
-  sessionId: string; cardId: string; source: Entry['source']; point: string; plan?: StudyPlanRef
+  mode?: import('../../shared/learn-quiz').AnswerMode; sessionId: string; cardId: string; source: Entry['source']; point: string; plan?: StudyPlanRef
 }, items: Item[], answers: number[]): boolean {
   if (context.source === '本地核验') return false
   if (!items.length || items.length > 20 || answers.length !== items.length) return false
@@ -81,13 +81,13 @@ export function recordPractice(dir: string, context: {
       id: group + '-' + i, sessionId: context.sessionId, point, plan: context.plan,
       source: proof ? '本地核验' : context.source, question: q.question, options: q.options, correctIndex: q.correctIndex,
       explanation: proof?.explanation ?? q.explanation, stage: option === q.correctIndex ? 'correct' : 'correcting',
-      attempts: [{ option, at, kind: '首答' }],
+      attempts: [{ option, at, mode:context.mode, kind: '首答' }],
     })
   }
   save(dir, entries)
   // Only independent local keys can update mastery. Replays, corrections and model keys cannot.
   for (const row of entries.slice(-items.length)) {
-    if (!verifiedSource(row.source)) continue
+    if (!verifiedSource(row.source) || (context.mode && context.mode !== '独立作答')) continue
     const correct = row.attempts[0].option === row.correctIndex
     const prev = listPoints(dir).find(p => p.name === row.point)?.mastery ?? 0
     upsertPoint(dir, { name: row.point, source: context.sessionId, mastery: nextMastery(prev, correct) })

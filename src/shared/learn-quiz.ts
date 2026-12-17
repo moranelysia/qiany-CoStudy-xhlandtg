@@ -8,7 +8,9 @@ export interface LearnQuiz {
   explanation: string
 }
 
+export type AnswerMode = '独立作答' | '看过提示' | '猜测'
 export interface QuizSubmission {
+  mode?: AnswerMode
   quizId: string
   optionIndex: number
 }

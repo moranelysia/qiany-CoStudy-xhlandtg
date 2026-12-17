@@ -373,6 +373,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const actions = [...document.querySelectorAll('.learn-actions button')]
       const desktop = document.documentElement.dataset.platform !== 'web'
       if (desktop) {
+        const labels = ['计划','联网搜索','语音','传图','公式','上下文']
+        if (!labels.every(t => document.querySelector('.dock').textContent.includes(t))) errors.push('composer label missing')
+        if (innerWidth >= 900 && (header.height > 64 || input.width < 200)) errors.push('compact layout too narrow')
         const modeBox = actions[0]?.getBoundingClientRect()
         if (actions.length !== 1 || !actions[0].hasAttribute('data-mode-toggle') || !within(modeBox)
           || modeBox.bottom > goals.top + 1 || overlaps(title, modeBox)) errors.push('lesson mode alignment')
@@ -553,6 +556,10 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     await widget('second curve', 'document.querySelector("#a")?.value === "-2" && document.querySelector("#info")?.textContent.includes("开口向下")')
     await pickButton('保存 B')
     await wait('compare parameter changes', () => host('(' + card + ').querySelector(".generated-compare").textContent.includes("0 → -2")'))
+    await host('(' + card + ').querySelector("textarea[aria-label=实验观察]").value="开口方向随 a 改变"')
+    await host('(' + card + ').querySelector("textarea[aria-label=实验观察]").closest("details").open=true')
+    await pickButton('保存观察')
+    await wait('experiment evidence', () => host('window.costudy.learnOverview("current").then(o=>o.evidence.some(p=>p.experiments?.some(e=>e.note==="开口方向随 a 改变" && e.controls.includes("B · "))))'))
     await pickButton('切回 A')
     await widget('restore A', 'document.querySelector("#info")?.textContent.includes("a = 0") && document.querySelector("#b").value==="2"')
     await stop()
@@ -640,6 +647,9 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     console.log('[GENUITEST] PASS diagram fallback, disabled plugin boundary and sandboxed math plot')
     await verifyInclineRetry()
     await verifyResponsiveLayout(900, 640, false)
+    await verifyResponsiveLayout(1000, 690, true)
+    await screenshot('compact56.png')
+    await verifyResponsiveLayout(1280, 720, true)
     await verifyResponsiveLayout(1180, 800, true)
     await verifyResponsiveLayout(1650, 960, true)
     await screenshot('genui-desktop-layout.png')

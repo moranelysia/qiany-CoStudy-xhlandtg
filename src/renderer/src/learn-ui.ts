@@ -685,7 +685,7 @@ function bubble(role: 'user' | 'assistant', text: string, attachments?: WebAttac
   if (attachments?.length) renderAttachmentList(wrap, attachments)
   if (activity) {
     const { quiz, origin, open, saved } = activity
-    const submit = open ? (optionIndex: number) => submitQuiz(origin, { quizId: quiz.id, optionIndex }) : undefined
+    const submit = open ? (optionIndex: number, mode?: QuizSubmission['mode']) => submitQuiz(origin, { quizId: quiz.id, optionIndex, mode }) : undefined
     wrap.appendChild(renderLearnQuiz(quiz, submit, saved))
   }
   const redraw = generated ? isVisualRedraw(generated.request) : false
@@ -1335,11 +1335,12 @@ export function installLearnSession(): void {
   )
 
   // 上下文占用圆环（放在输入框右边的「题」按钮旁边）：像 codex 那样一眼看出用了多少
-  const ctxRing = document.createElement('div')
+  const ctxRing = document.createElement('button')
+  ctxRing.type = 'button'
   ctxRing.className = 'ctx-ring'
   ctxRing.title = '上下文占用（估算）'
   ctxRing.innerHTML =
-    '<svg viewBox="0 0 36 36" aria-hidden="true">' +
+    '<span>上下文</span><svg viewBox="0 0 36 36" aria-hidden="true">' +
     '<circle cx="18" cy="18" r="15" fill="none" stroke="rgba(120,148,178,.28)" stroke-width="4"/>' +
     '<circle class="ctx-arc" cx="18" cy="18" r="15" fill="none" stroke="#0a7ae6" stroke-width="4" ' +
     'stroke-linecap="round" stroke-dasharray="0 94.25" transform="rotate(-90 18 18)"/>' +
@@ -1364,7 +1365,7 @@ export function installLearnSession(): void {
       '会话 ' + s.messages + ' 条，已压缩 ' + s.compressed + ' 条' + (s.hasSummary ? '（有摘要）' : '') +
       '\n压缩按 token 触发：未压缩部分超窗口 60% 才压，压到最近部分 ≤25%'
   }
-  ctxRing.addEventListener('click', () => void refreshCtx())
+  ctxRing.addEventListener('click', () => { void refreshCtx().then(() => window.__toast?.(ctxRing.title.split('\n')[0])) })
   // 真实学习时长：在伴学页里每 20 秒记一次，窗口不在前台就不记
   window.setInterval(() => {
     const apiTick = (window.costudy as unknown as { studyTick?: (s: number) => Promise<number> } | undefined)?.studyTick
@@ -1387,7 +1388,8 @@ export function installLearnSession(): void {
   mathBtn.type = 'button'
   mathBtn.className = 'math-key'
   mathBtn.title = '数学键盘'
-  mathBtn.textContent = '∑'
+  mathBtn.textContent = '公式'
+  mathBtn.setAttribute('aria-label','公式键盘')
   const mathPad = document.createElement('div')
   mathPad.className = 'math-pad'
   mathPad.hidden = true
@@ -1476,7 +1478,8 @@ export function installLearnSession(): void {
       const input = document.querySelector<HTMLInputElement>('.v-comp .dock input.input')
       const paint = (on: boolean): void => {
         mic.toggleAttribute('data-on', on)
-        mic.textContent = on ? '听…' : '说'
+        mic.setAttribute('aria-label', on ? '停止录音' : '语音输入')
+        mic.textContent = on ? '停止' : '语音'
         if (!on) mic.style.boxShadow = ''
       }
       // 「说完自动发」：默认开，可在本机设置里关掉（存 localStorage）

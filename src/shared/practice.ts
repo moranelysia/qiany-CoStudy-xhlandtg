@@ -9,13 +9,16 @@ export interface TeachingMove {
 export interface MaterialExcerpt { location: string; text: string }
 export interface TopicEvidence {
   name: string
+  related?: string[]
+  strategies?: Array<{ sessionId:string; at: string; label: string; reason: string; excerpt: string }>
+  experiments?: Array<{ title: string; controls: string; note?: string; completed: boolean }>
   lesson?: { text: string; material?: MaterialExcerpt[]; at?: string; question?: string }
   notes?: Array<{at: string; text: string}>
   move?: TeachingMove
   mastery?: number
   seen: boolean
   taught: boolean
-  attempts: Array<{ history?: PracticeRow['history']; material?: MaterialExcerpt[]; explanation?: string; tutor?: string; question: string; answer: string; correct: boolean; verified: boolean; at: string }>
+  attempts: Array<{ sessionId?:string; mode?:import('./learn-quiz').AnswerMode; history?: PracticeRow['history']; material?: MaterialExcerpt[]; explanation?: string; tutor?: string; question: string; answer: string; correct: boolean; verified: boolean; at: string }>
   pending: number
   corrected: number
   passed: number
@@ -58,4 +61,38 @@ export interface PracticeView { unavailable?: boolean; verified: number; total: 
 
 export function verifiedSource(source: PracticeRow['source']): boolean {
   return source === '核验词库' || source === '本地核验'
+}
+
+/** Descriptive evidence only. Difficulty, hints and guessing cannot be inferred from a click. */
+export function evidenceLabel(p: TopicEvidence): string {
+  const distinct = new Map<string,boolean>()
+  for (const a of [...p.attempts].sort((a,b) => a.at.localeCompare(b.at))) {
+    const key = a.question.trim().replace(/\s+/g, ' ')
+    if (a.verified && (!a.mode || a.mode === '独立作答') && key && !distinct.has(key)) distinct.set(key,a.correct)
+  }
+  if (!distinct.size) return p.attempts.some(a=>a.verified) ? '待独立验证' : p.attempts.length ? '仅有模型参考作答' : '尚未测评'
+  const count = [...distinct.values()].filter(Boolean).length
+  const retests = p.attempts.filter(a => a.history?.some(h => h.kind === '复测' && h.verified && h.correct && h.variant && h.variant !== a.question))
+  return '核验首答（去重，排除自报提示与猜测） ' + count + '/' + distinct.size +
+    (distinct.size < 3 ? ' · 样本较少' : '') +
+    (retests.length ? ' · 核验变式通过 ' + retests.length + ' 题' : '')
+}
+
+export function evidenceDetails(p: TopicEvidence, esc: (value: string) => string): string {
+  const strategies = (p.strategies ?? []).map(s => {
+    const after = p.attempts.filter(a=>a.sessionId === s.sessionId).flatMap(a => [
+      {at:a.at, correct:a.correct, verified:a.verified, kind:'首答'},
+      ...(a.history ?? []),
+    ]).filter(a => a.at > s.at).sort((a,b) => a.at.localeCompare(b.at))[0]
+    const outcome = after ? '随后' + after.kind + (after.correct ? '答对' : '答错') +
+      (after.verified ? '（本地核验）' : '（模型参考）') : '尚无后续作答'
+    return '<p><b>' + esc(s.label) + '</b> · ' + esc(s.reason) + '</p><p>' + esc(s.excerpt) + '</p><p>' + esc(outcome) + '</p>'
+  }).join('')
+  const experiments = (p.experiments ?? []).map(e =>
+    '<p><b>' + esc(e.title) + '</b> · ' + (e.completed ? '已结束演示' : '已操作') + '</p>' +
+    (e.controls ? '<p>' + esc(e.controls) + '</p>' : '') +
+    '<p>' + (e.note ? '我的观察 · ' + esc(e.note) : '尚未记录观察') + '</p>'
+  ).join('')
+  return (strategies ? '<details><summary>教学调整与后续作答</summary>' + strategies + '</details>' : '') +
+    (experiments ? '<details><summary>实验记录 · 不计入成绩</summary>' + experiments + '</details>' : '')
 }

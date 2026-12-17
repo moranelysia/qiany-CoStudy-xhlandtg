@@ -56,6 +56,7 @@ export function observations(values: unknown): ControlTrace[] {
 }
 
 export interface ActivityRecord {
+  reflection?: { text:string; controls:string }
   samples?: ControlTrace[]
   snapshots?: Partial<Record<ExperimentSlot, Snapshot>>
   control?: ControlTrace
@@ -71,7 +72,16 @@ export interface ActivityRecord {
   score?: number
 }
 
+export function describeExperiment(record: ActivityRecord): string {
+  const describe = (items?: ControlTrace[]) => observations(items).map(item =>
+    item.action + (item.to !== undefined ? ' ' + item.from + ' → ' + item.to : ' × ' + item.clicks)).join('，')
+  const { A, B } = record.snapshots ?? {}
+  return [A && 'A · ' + describe(A.samples), B && 'B · ' + describe(B.samples), describe(record.samples)]
+    .filter(Boolean).join(' / ')
+}
+
 export type ActivityAction =
+  | { type:'reflect'; text:string }
   | { type: 'read' | 'pause' }
   | { type: 'pin'; slot: ExperimentSlot }
   | { type: 'start'; restart?: boolean; restore?: ExperimentSlot }
@@ -131,6 +141,12 @@ export function transitionActivity(
     record.snapshots = snapshots
   }
   if (action.type === 'read') return { record, activeSince }
+  if (action.type === 'reflect') {
+    if (!demo || !record.attempts || typeof action.text !== 'string' || !action.text.trim() || action.text.length > 300)
+      throw Error('请填写实验观察')
+    record.reflection = { text:action.text.trim(), controls:describeExperiment(record) }
+    return { record, activeSince }
+  }
   if (action.type === 'pin' || (action.type === 'start' && action.restore !== undefined)) {
     const slot = action.type === 'pin' ? action.slot : action.restore
     if (!demo || !record.attempts || !record.snapshots || (slot !== 'A' && slot !== 'B')) throw Error('不能保存这组实验')

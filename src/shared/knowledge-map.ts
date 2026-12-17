@@ -11,7 +11,20 @@ const prerequisites = [
 
 export function knowledgeMap(points: TopicEvidence[], esc: (value: string) => string, interactive = false) {
   if (!points.length) return '<p class="km-empty">本范围还没有知识点。讲解或提交练习后可查看关联。</p>'
+  const aliases = new Map([
+    ['求导','导数'], ['求导法','导数'], ['二次方程（一元）','一元二次方程'],
+    ['分解因式','因式分解'], ['选择排序法','选择排序'], ['牛顿运动第二定律','牛顿第二定律'],
+    ['伏安法测量电阻','伏安法测电阻'], ['主谓一致性','主谓一致']
+  ])
+  const canonical = (s: string) => aliases.get(s.trim()) ?? s.trim()
   const names = new Map(points.map((p,i) => [p.name, i]))
+  const concepts = new Map<string,number[]>()
+  points.forEach((p,i) => {
+    const key = canonical(p.name)
+    const members = concepts.get(key) ?? []
+    members.push(i)
+    concepts.set(key,members)
+  })
   const sources = new Map<string, number[]>()
   const materials = points.map((p,i) => {
     const keys = new Map<string,string>()
@@ -50,12 +63,20 @@ export function knowledgeMap(points: TopicEvidence[], esc: (value: string) => st
     '待订正 ' + nodes.filter(n => n.priority === 0).length + ' 个知识点',
     '待复测 ' + nodes.filter(n => n.priority === 1).length + ' 个知识点',
   ].join('　·　')
+  const paths: string[] = []
+  const pairs = new Set<string>()
   const cards = order.map(({i,p,priority,status,proof}) => {
     const edges = new Map<number,string>()
+    const concept = canonical(p.name)
     for (const [start,end] of prerequisites) {
-      const target = names.get(start === p.name ? end : start)
-      if ((start === p.name || end === p.name) && target !== undefined)
-        edges.set(target, start === p.name ? '后续应用' : '建议先学')
+      if (start !== concept && end !== concept) continue
+      for (const target of concepts.get(start === concept ? end : start) ?? [])
+        edges.set(target, start === concept ? '后续应用' : '建议先学')
+    }
+    for (const other of concepts.get(concept) ?? []) if (other !== i) edges.set(other,'别名')
+    for (const name of p.related ?? []) {
+      const other = names.get(name)
+      if (other !== undefined && other !== i && !edges.has(other) && edges.size < 4) edges.set(other,'同次讲解')
     }
     for (const [key,location] of materials[i]) {
       for (const other of sources.get(key) ?? []) {
@@ -64,17 +85,29 @@ export function knowledgeMap(points: TopicEvidence[], esc: (value: string) => st
       }
       if (edges.size >= 4) break
     }
-    const related = [...edges].map(([j,why]) => '<div class="km-edge">'+esc(why)+' → '+link(j)+'</div>').join('')
+    for (const [j,why] of edges) {
+      const key = [i,j].sort().join('-')
+      if (pairs.has(key) || paths.length >= 5) continue
+      pairs.add(key)
+      const reverse = why === '建议先学'
+      const directed = reverse || why === '后续应用'
+      paths.push('<div class="km-path">'+link(reverse ? j : i)+'<span>'+
+        (directed ? '先修建议 →' : '— '+esc(why.split(' · ')[0])+' —')+'</span>'+link(reverse ? i : j)+'</div>')
+    }
+    const related = [...edges].map(([j,why]) => '<div class="km-edge">'+esc(why)+' · '+link(j)+'</div>').join('')
     return '<div class="km-node" data-level="'+priority+'"><strong>'+link(i)+'</strong><div>'+status+
       (p.pending ? ' '+p.pending+' 道' : '')+'</div><small>'+proof+'</small>'+related+'</div>'
   }).join('')
   return '<div class="km"><p>'+summary+'</p><div class="km-action"><b>下一步</b>　'+link(first.i)+' · '+first.next+
-    '</div><p>点知识点查看依据。每个知识点按最需要处理的环节归类。先修建议来自内置课程关系，同源表示引用同一教材片段。仅展示已有记录的知识点。</p><div class="km-grid">'+cards+'</div></div>'
+    '</div>'+paths.join('')+'<p>点知识点查看依据。先修为课程建议，同次讲解与同源仅表示关联。</p><div class="km-grid">'+cards+'</div></div>'
 }
 
 export const knowledgeStyles = `
 .km { min-width:0; overflow-wrap:anywhere; text-align:left; font-size:14px; line-height:1.6 }
 .km-action { padding:12px 14px; border-radius:12px; background:rgba(92,145,119,.12) }
+.km-path {display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; margin:8px 0; text-align:center}
+.km-path span {font-size:12px; color:#53695e}
+.km .km-path :is(button,a) {background:rgba(90,130,110,.09); border-radius:10px; padding:6px; text-decoration:none}
 .km-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,218px),1fr)); gap:12px; align-items:start }
 .km-node { padding:12px 14px; border:1px solid rgba(127,127,127,.25); border-top:3px solid #668576; border-radius:12px; break-inside:avoid }
 .km-node[data-level="0"] { border-top-color:#bb7744 }

@@ -1,3 +1,4 @@
+import { evidenceDetails, evidenceLabel } from '../../shared/practice'
 /**
  * 学习者画像面板（W2 的「学习者画像」按钮要打开的东西）。
  *
@@ -99,11 +100,11 @@ function renderTabBody(data: Overview, tab: OverviewTab): string {
   if (tab === 'weak') {
     if (!data.evidence.length) return '<li class="ov-empty">尚未测评。开始学习或提交一道题后，这里会显示学习记录。</li>'
     return data.evidence.map((p,i) => ({p,i})).sort((a,b) => b.p.pending - a.p.pending).map(({p,i}) => {
-      const status = [p.seen && '已接触', p.taught && '已讲解', p.mastery === undefined ? '掌握度尚未核验' : '掌握度估计 ' + pct(p.mastery), p.pending && p.pending + ' 道待订正',
+      const status = [p.seen && '已接触', p.taught && '已讲解', evidenceLabel(p), p.pending && p.pending + ' 道待订正',
         p.corrected && p.corrected + ' 道已订正', p.passed && p.passed + ' 道复测通过'].filter(Boolean).join(' · ')
       const result = p.attempts.length ? '首答正确 ' + p.attempts.filter(a => a.correct).length + ' / ' + p.attempts.length : '尚未测评'
       const trail = learningTrail(p)
-      const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '本地核验' : '模型参考'} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}
+      const history = p.attempts.map(a => `<div class="ov-proof">${esc(new Date(a.at).toLocaleDateString())} · ${a.verified ? '本地核验' : '模型参考'} · ${esc(a.mode ?? '方式未标注')} · ${a.correct ? '答对' : '答错'}<br>${renderInlineMarkdown(a.question)}<br>首答 · ${renderInlineMarkdown(a.answer)}
         ${a.explanation ? '<p>题目解析 · ' + esc(a.explanation) + '</p>' : ''}
         ${a.tutor ? '<p>当时的角色讲解 · ' + esc(a.tutor) + '</p>' : ''}
         ${(a.history ?? []).map(h => '<p>' + esc(new Date(h.at).toLocaleString()) + ' · ' + esc(h.kind) + (h.verified ? ' · 本地核验' : ' · 模型参考') + (h.variant ? ' · ' + esc(h.variant) : '') + ' · ' + esc(h.answer) + (h.correct ? ' ✓' : ' ✗') + '</p>').join('')}
@@ -113,8 +114,9 @@ function renderTabBody(data: Overview, tab: OverviewTab): string {
         ${(p.notes ?? []).map(n => '<p>待订正记录 · ' + esc(new Date(n.at).toLocaleString()) + ' · ' + esc(n.text) + '</p>').join('')}
         ${p.lesson ? '<details><summary>' + (p.taught ? '最近讲解摘录' : '相关对话摘录') + '</summary>' + (p.lesson.at ? esc(new Date(p.lesson.at).toLocaleString()) : '') + (p.lesson.question ? '<p>当时的问题 · ' + esc(p.lesson.question) + '</p>' : '') + '<p>' + esc(p.lesson.text) + '</p>' +
           (p.lesson.material ?? []).map(m => '<details><summary>教材摘录 · ' + esc(m.location) + '</summary><p>' + esc(m.text) + '</p></details>').join('') + '</details>' : ''}
-        ${p.move ? '<span class="ov-move">' + esc(p.move.label) + ' · ' + esc(p.move.reason) + '</span>' : ''}
-        ${history ? '<details><summary>' + result + ' · 订正 ' + trail.correction + ' · 复测 ' + trail.retest + ' · 查看依据</summary>' + (p.mastery === undefined ? '' : '<p class="ov-row-sub">掌握度仅按本地核验首答估算。答对补足剩余差距的 35%，答错保留原值的 55%。</p>') + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
+        ${evidenceDetails(p, esc)}
+        ${p.move ? '<span class="ov-move">' + '下一步 · ' + esc(p.move.label) + ' · ' + esc(p.move.reason) + '</span>' : ''}
+        ${history ? '<details><summary>' + result + ' · 订正 ' + trail.correction + ' · 复测 ' + trail.retest + ' · 查看依据</summary>' + '<p class="ov-row-sub">只统计作答记录。题目难度、猜测和提示使用情况未校准，正确率不代表掌握度。</p>' + history + '</details>' : '<span class="ov-row-sub">' + result + '</span>'}
       </div></li>`
     }).join('')
   }
@@ -182,9 +184,10 @@ function render(data: Overview, scope: 'current' | 'all', tab: OverviewTab = 'we
   return `
     <div class="ov-head">
       <div class="ov-head-l">
-        <span class="ov-title">学习者画像</span>
+        <span class="ov-title">学习成果</span>
         <p class="ov-sub">${esc(subParts.join(' · '))}</p>
       </div>
+      <button type="button" class="ov-report" data-ov-report>当前学习报告</button>
       <button class="ov-close" type="button" data-ov-close aria-label="关闭">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
       </button>
@@ -257,7 +260,8 @@ ${knowledgeStyles}
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
   margin-bottom: 18px;
 }
-.ov-head-l { min-width: 0; }
+.ov-head-l { min-width: 0; flex:1; }
+.ov-report { border:0; background:#eef3ef; color:#344e43; border-radius:999px; padding:8px 12px; font:inherit; font-size:14px; cursor:pointer }
 .ov-title {
   display: block;
   font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25;
@@ -438,7 +442,7 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
   const box = document.createElement('div')
   box.className = 'ov-panel'
   box.setAttribute('role', 'dialog')
-  box.setAttribute('aria-label', '学习者画像')
+  box.setAttribute('aria-label', '学习成果')
   box.innerHTML = render(data, scope)
   mask.appendChild(box)
   document.body.appendChild(mask)
@@ -453,6 +457,16 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
   }
 
   dismiss = close
+  const report = box.querySelector<HTMLButtonElement>('[data-ov-report]')!
+  report.hidden = !api.learnReportOpen || !data.session || scope !== 'current'
+  report.onclick = async () => {
+    report.disabled = true
+    try {
+      const result = await api.learnReportOpen()
+      if (!result.ok) window.__toast?.('当前学习报告暂不可用')
+    } catch { window.__toast?.('报告打开失败，请稍后重试') }
+    finally { report.disabled = false }
+  }
   box.querySelector('[data-ov-close]')?.addEventListener('click', close)
   mask.addEventListener('click', (e) => {
     if (e.target === mask) close()
@@ -482,6 +496,7 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
       }
       data = snapshot
       scope = next
+      report.hidden = !api.learnReportOpen || !data.session || scope !== 'current'
       listEl.scrollTop = 0
       scopes.forEach(control => {
         const selected = control === btn

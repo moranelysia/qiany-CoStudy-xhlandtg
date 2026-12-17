@@ -50,6 +50,9 @@ export function decide(point: string, entries: Entry[], now = new Date()): Decis
       else if (round.length >= 3 && ratio >= 0.5 && step === 'hint') step = 'visual'
       reason = round.length > 1 ? '这组 ' + round.length + ' 题中有 ' + failed.length + ' 题待巩固'
         : misses === 1 ? '刚才的选择与参考答案不同' : '连续 ' + misses + ' 次尝试未通过'
+    } else if (last.a.mode && last.a.mode !== '独立作答') {
+      step = 'retest'
+      reason = '刚才标记为' + last.a.mode + '，换一道题独立试试'
     } else if (last.a.kind === '订正') {
       step = 'retest'
       reason = '已经订正，试试不看提示能否做对'

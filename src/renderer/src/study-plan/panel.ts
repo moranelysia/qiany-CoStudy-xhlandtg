@@ -19,7 +19,7 @@ const CSS = `
   margin: 0 0 10px;
   -webkit-app-region: no-drag;
 }
-@media (min-width: 1000px) {
+@media (min-width: 1120px) and (min-height: 700px) {
   .v-comp .sp-rail-restore { display: inline-block; }
   #stage .app.v-comp.sp-rail-open:has(.learn-wrap) {
     flex-direction: row !important;

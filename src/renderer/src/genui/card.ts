@@ -135,6 +135,44 @@ export function renderGeneratedActivity(
       load.disabled = !saved
     }
   }
+  // Learner-authored observations live outside the generated frame and never award points.
+  const reflection = document.createElement('details')
+  const note = document.createElement('textarea')
+  const saveNote = button('保存观察')
+  const verify = button('请搭子验证')
+  const noteStatus = document.createElement('span')
+  if (experiment && document.documentElement.dataset.platform !== 'web') {
+    const summary = document.createElement('summary')
+    summary.textContent = '记录实验观察'
+    reflection.hidden = true
+    note.maxLength = 300
+    note.rows = 2
+    note.setAttribute('aria-label','实验观察')
+    note.placeholder = '改变了什么？观察到什么变化？为什么？'
+    note.style.cssText = 'display:block;width:100%;font:inherit;margin:8px 0;padding:8px;border-radius:10px;border:1px solid #d5dad6'
+    noteStatus.setAttribute('role','status')
+    verify.hidden = !continueLesson
+    reflection.append(summary,note,saveNote,verify,noteStatus)
+    actions.after(reflection)
+    note.oninput = () => { noteStatus.textContent = '' }
+    const saveObservation = async (ask:boolean) => {
+      const text = note.value.trim()
+      if (!text) { note.focus(); return }
+      saveNote.disabled = verify.disabled = true
+      try {
+        await flushActive?.()
+        if (inFlight || unsaved) { noteStatus.textContent = '请等参数保存后重试'; return }
+        const saved = await storage({type:'reflect', text})
+        if (!saved?.reflection || !card.isConnected) return
+        noteStatus.textContent = '已保存到学习成果'
+        if (ask) continueLesson?.('刚才的实验「' + module.title + '」，我的观察是：' + text +
+          '。操作记录：' + (saved.reflection.controls || '未记录参数') +
+          '。请检查我的解释，用一个改变条件的问题验证我是否理解，先不要给答案。')
+      } finally { saveNote.disabled = verify.disabled = false }
+    }
+    saveNote.onclick = () => void saveObservation(false)
+    verify.onclick = () => void saveObservation(true)
+  }
   let offering = false
   let token = 0
   let running = false
@@ -179,6 +217,11 @@ export function renderGeneratedActivity(
   function paintRecord(): void {
     if (!record) return
     paintSlots()
+    reflection.hidden = !record.attempts
+    if (!note.dataset.loaded) {
+      note.dataset.loaded = '1'
+      note.value = record.reflection?.text ?? ''
+    }
     restart.hidden = record.attempts === 0 || Boolean(repair)
     launch.textContent = record.attempts ? '继续演示' : '运行演示'
     finish.hidden = !running || Boolean(module.assessment || module.questionCount || record.completedAt)

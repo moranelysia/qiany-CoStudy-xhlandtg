@@ -98,6 +98,7 @@ export function mount(stage) {
             <h1 class="hm-title" data-hm-title data-hm-hi>欢迎回来，今天也一起进步</h1>
           </div>
           <div class="hm-hero-r">
+            ${web ? '' : '<button class="hm-material" type="button" data-hm-results>学习成果</button>'}
             ${web ? '<a class="hm-material" href="./trial.html">试学一道题</a>' : ''}
             ${window.costudy?.studyPlan ? `<button class="hm-material" type="button" data-add-material>${ICON.books}添加资料</button>` : ''}
             <button class="hm-cta" type="button" data-hm-start>开始学习${ICON.arrow}</button>
@@ -216,11 +217,7 @@ export function mount(stage) {
   })
   on('[data-add-material]', () => window.dispatchEvent(new Event('costudy:open-study-plan-dialog')))
   on('[data-hm-role]', () => setActiveIndex(0))
-  on('[data-hm-profile]', openOverview)
-  on('[data-hm-profile4]', openOverview)
-  on('[data-hm-profile5]', openOverview)
-  on('[data-hm-profile6]', openOverview)
-  on('[data-hm-profile7]', openOverview)
+  on('[data-hm-results]', openOverview)
 
   const lifecycle = new AbortController()
   const syncGreeting = () => {

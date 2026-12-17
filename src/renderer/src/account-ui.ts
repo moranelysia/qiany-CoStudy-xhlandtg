@@ -146,7 +146,7 @@ export function installAccountEntry(): void {
         <button type="button" class="acc-item" data-acc-act="profile">
           <span class="acc-item-ico acc-ico-blue"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13c1-2.1 2.7-3 5-3s4 .9 5 3"/></svg></span>
           <span class="acc-item-body">
-            <span class="acc-item-title">学习者画像</span>
+            <span class="acc-item-title">学习成果</span>
             <span class="acc-item-desc">查看学习进度、薄弱点与错题本</span>
           </span>
           <span class="acc-item-arr">→</span>
@@ -186,7 +186,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>
         ${typeof __COSTUDY_VERSION__ === 'string' ? `<details class="acc-item-desc" style="padding:12px"><summary style="cursor:pointer">CoStudy v${__COSTUDY_VERSION__} · ${__COSTUDY_REVISION__} · 更新记录</summary>
-          <p>伴学会根据作答给出分步提示、换一种演示方式或补讲基础。提交题组后可按建议继续，也可以在学习者画像查看下一步。</p></details>` : ''}
+          <p>伴学会根据作答给出分步提示、换一种演示方式或补讲基础。提交题组后可按建议继续，也可以在学习成果查看下一步。</p></details>` : ''}
       </div>`
 
     panel.querySelector<HTMLFormElement>('[data-acc-form]')?.addEventListener('submit', (ev) => {

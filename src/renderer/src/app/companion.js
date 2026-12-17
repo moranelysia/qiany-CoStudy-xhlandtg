@@ -853,12 +853,12 @@ function renderLearn(root) {
 
       ${web ? '<div class="web-attach-tray" data-attach-tray aria-label="待发送附件" hidden></div>' : ''}
       <div class="dock">
-        <button class="dock-btn" data-toggle-drawer aria-label="学习计划" aria-expanded="${state.drawerOpen}" title="学习计划">☰</button>
+        <button class="dock-btn" data-toggle-drawer aria-label="学习计划" aria-expanded="${state.drawerOpen}" title="学习计划">计划</button>
         ${web
           ? `<input type="file" data-attach-input aria-label="选择附件" multiple hidden>
              <button class="dock-btn" type="button" data-web-attach aria-label="添加附件" hidden>附件</button>`
-          : `<button class="dock-btn search-toggle" data-search-toggle aria-pressed="false">联网</button><button class="dock-btn" data-asr-mic>说</button>
-        <button class="dock-btn" data-photo title="发照片">图</button>`}
+          : `<button class="dock-btn search-toggle" data-search-toggle aria-pressed="false">联网搜索</button><button class="dock-btn" data-asr-mic aria-label="语音输入">语音</button>
+        <button class="dock-btn" data-photo aria-label="上传图片">传图</button>`}
         <input class="input" placeholder="说你的思路…" />
         <button class="dock-btn send" title="发送">↑</button>
       </div>

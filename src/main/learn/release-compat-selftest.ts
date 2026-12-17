@@ -276,6 +276,10 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.throws(() => change({type:'start',restore:'B'}))
   assert.throws(() => updateActivity(recovery, 'test', {...demo,questionCount:5}, {type:'pin',slot:'B'}))
   assert.throws(() => updateActivity(recovery, 'test', {...demo,questionCount:5}, {type:'start',restore:'A'}))
+  assert.throws(() => change({type:'reflect',text:' '.repeat(3)}))
+  assert.throws(() => change({type:'reflect',text:'x'.repeat(301)}))
+  const note = change({type:'reflect',text:'观察到 x 改变'})
+  assert(note.reflection?.controls.includes('A · x') && !note.score && !note.completedAt)
   const restored = change({type:'start',restore:'A'})
   assert.equal(restored.attempts,1)
   assert.equal(restored.state,'{"x":1}')
@@ -366,9 +370,13 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   appendMessage(root,roleA.id,'user','怎样分解这个式子？')
   appendMessage(root,roleA.id,'assistant','提取公因式 <script>测试</script>',undefined,
     {studyPlan:scope,observed:{seen:[],taught:['因式分解','一元二次方程']},material})
+  appendMessage(root,roleA.id,'assistant','比较两种新概念',undefined,
+    {studyPlan:scope,observed:{seen:[],taught:['新概念甲','新概念乙']},adaptivePoint:'新概念甲',
+      adaptiveStep:'visual',teaching:{label:'换种方式看',reason:'上次读图出现困难'}})
   const scoped = lessonEvidence(root,roleA.id,scope)
   const pdf = buildSessionReportHtml({session:newLesson('高中'), scopeLabel:'当前阶段', mixedSession:true,
     evidence:scoped.evidence,practice:scoped.practice})
+  assert(pdf.includes('同次讲解') && pdf.includes('上次读图出现困难') && pdf.includes('尚无后续作答'))
   assert(pdf.includes('怎样分解这个式子') && pdf.includes('建议先学') && pdf.includes('同源 · 测试教材'))
   assert(!pdf.includes('其他阶段原文') && !pdf.includes('<script>测试') && pdf.includes('暂无核验首答'))
   const targets = [...pdf.matchAll(/href="#proof-(\d+)"/g)]

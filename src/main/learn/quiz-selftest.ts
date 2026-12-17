@@ -282,7 +282,7 @@ export async function runQuizSelfTest(win: BrowserWindow): Promise<void> {
         if (!saved.newlyRecorded) return false
         const result = await api.learnReply({sessionId,text:'请讲解刚提交的答案。',quizFollowupId:quiz.id})
         const turn = (await api.sessionMessages(sessionId)).at(-1)
-        if (!turn.adaptivePoint || turn.adaptiveStep !== ['hint','visual','foundation'][i]) return false
+        if (!turn.teaching?.reason || !turn.teaching.label || !turn.adaptivePoint || turn.adaptiveStep !== ['hint','visual','foundation'][i]) return false
         if (i===1) visual = result.generated?.status === 'ready' && result.generated.module.title === '观察因式'
       }
       return visual
@@ -413,6 +413,7 @@ check(!(await api.learnQuizAnswer('wrong-session', { quizId: firstId, optionInde
 const byText = (form, label) => [...form.querySelectorAll('label')].find(row => row.textContent.includes(label)).querySelector('input');
 const wrong = Number(byText(first,'2 和 6').value);
 const right = Number(byText(first,'3 和 4').value);
+first.querySelector('select').value = '看过提示';
 byText(first,'2 和 6').click();
 first.querySelector('button').click();
 await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));
@@ -428,6 +429,7 @@ await wait(() => q('.learn-thread').textContent.includes('接着讲解刚才的�
 check((await api.sessionMessages(session.id)).filter(item => item.role === 'user').length === 2, 'Automatic explanation added a duplicate user turn');
 
 const overview = await api.learnOverview();
+check(overview.evidence.some(p=>p.attempts.some(a=>a.mode==='看过提示')), 'Missing self-report');
 check(overview.practice.total === 1 && overview.practice.rows.length === 1 && overview.profile.counts.openMistakes === 1, 'Duplicate or missing mistake');
 q('[data-acc-trigger]').click();
 (await wait(() => q('[data-acc-act=profile]'))).click();
@@ -486,6 +488,10 @@ q('.km-node [data-knowledge]').click();
 check(q('[data-proof] details[open] .ov-proof').textContent.includes('x^2-9x'), 'Missing retest variant');
 q('[data-ov-close]').click();
 await switchTo(3);
+(await wait(() => q('[data-hm-results]'))).click();
+await wait(() => q('.ov-panel'));
+check(q('[data-ov-report]').offsetWidth > 0 && q('[data-ov-tab=map]'), 'Results hub missing report or map');
+q('[data-ov-close]').click();
 await switchTo(2);
 const restored = await wait(() => q('.learn-quiz[data-quiz-state=wrong]'));
 check(byText(restored,'2 和 6').checked && restored.querySelector('fieldset').disabled, 'History did not restore answer');

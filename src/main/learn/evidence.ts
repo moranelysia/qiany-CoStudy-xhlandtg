@@ -1,3 +1,5 @@
+import { describeExperiment } from '../../shared/generative-ui'
+import { activityContext } from './activity-record'
 import { verifiedSource } from '../../shared/practice'
 import type { TopicEvidence } from '../../shared/practice'
 import type { StudyPlanRef } from '../../shared/study-plan'
@@ -24,10 +26,30 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
       const card = message.quiz?.id ?? (message.generated?.status === 'ready' ? message.generated.module.id : undefined)
       if (card && message.material?.length) sources.set(groupId(id, card), message.material)
       if (message.explains && message.role === 'assistant') explanations.set(groupId(id, message.explains), message.text)
+      if (message.role === 'assistant' && message.generated?.status === 'ready') {
+        const m = message.generated.module
+        if (!m.questionCount && !m.assessment && /^[a-f0-9-]{36}$/i.test(m.id)) {
+          const record = activityContext(dir, id, m)
+          if (record && (record.samples?.length || record.reflection || record.completedAt || record.snapshots?.A || record.snapshots?.B)) {
+            const p = get(m.topic || m.title)
+            p.experiments = [...(p.experiments ?? []), { title:m.title, completed:!!record.completedAt,
+              controls:record.reflection?.controls ?? describeExperiment(record), note:record.reflection?.text }].slice(-5)
+          }
+        }
+      }
+      if (message.role === 'assistant' && message.adaptivePoint && message.adaptiveStep && message.teaching) {
+        const point = get(message.adaptivePoint)
+        point.strategies = [...(point.strategies ?? []), { at:message.at, sessionId:id, label:message.teaching.label,
+          reason:message.teaching.reason, excerpt:message.text.slice(0,160) }].slice(-3)
+      }
       if (!message.observed) continue
       const taught = new Set(message.observed.taught)
       for (const name of new Set([...message.observed.seen, ...taught])) {
         const topic = get(name)
+        // Associate concepts only inside this scoped turn. Co-occurrence has no direction.
+        if (taught.has(name) && taught.size > 1) {
+          topic.related = [...new Set([...(topic.related ?? []), ...[...taught].filter(n => n !== name)])].slice(-8)
+        }
         topic.seen ||= message.observed.seen.includes(name)
         const prefer = taught.has(name) && !topic.taught
         if (message.role === 'assistant' && message.text && !card && !message.explains &&
@@ -49,7 +71,7 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
     const p = get(entry.point)
     const first = entry.attempts[0]
     const group = entry.id.split('-')[0]
-    p.attempts.push({ material: sources.get(group), tutor: explanations.get(group), explanation: entry.explanation,
+    p.attempts.push({ mode:first.mode, sessionId:entry.sessionId, material: sources.get(group), tutor: explanations.get(group), explanation: entry.explanation,
       history: entry.attempts.slice(1).map(a => ({ kind: a.kind, variant: a.variant?.question, at: a.at,
         verified: a.variant ? !!a.variant.verified : verifiedSource(entry.source),
         answer: (a.variant ?? entry).options[a.option], correct: a.option === (a.variant ?? entry).correctIndex })),
@@ -77,7 +99,7 @@ export function lessonEvidence(dir: string, sessionId?: string, plan?: StudyPlan
   }
   const weakPoints = evidence.filter(p => p.pending > 0).map(p => ({ name: p.name, pending: p.pending }))
   const due = evidence.flatMap(p => {
-    const verified = p.attempts.filter(a => a.verified)
+    const verified = p.attempts.filter(a => a.verified && (!a.mode || a.mode === '独立作答'))
     if (!verified.length) {
       if (p.move?.step !== 'review' || !p.attempts.length) return []
       const last = new Date(reviewTimes.get(p.name)!)
