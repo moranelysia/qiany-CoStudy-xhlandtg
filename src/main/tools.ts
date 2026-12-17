@@ -254,7 +254,7 @@ export function setNoteDataDir(dataDir: string): void {
 const saveNote: ToolDef = {
   name: 'save_note',
   description:
-    '把一段学习笔记写进工作区（记忆/笔记/ 下的 markdown 文件）。用户说"记下来""帮我整理成笔记"时用。标题会成为文件名。',
+    '把一段学习笔记保存至学习目录（学习/笔记/ 下的 markdown 文件）。用户说"记下来""帮我整理成笔记"时用。标题会成为文件名。',
   parameters: {
     type: 'object',
     properties: {
@@ -269,17 +269,10 @@ const saveNote: ToolDef = {
     const content = typeof args.content === 'string' ? args.content : ''
     if (!title) return '缺少笔记标题'
     if (!content.trim()) return '笔记正文是空的'
-    // 文件名安全化：去掉路径分隔符和 Windows 非法字符
-    const safe = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
-    const dir = path.join(noteDataDir, '笔记')
-    const file = path.join(dir, safe + '.md')
-    try {
-      fs.mkdirSync(dir, { recursive: true })
-      fs.writeFileSync(file, content, 'utf8')
-      return '已写入笔记：笔记/' + safe + '.md（' + content.length + ' 字）'
-    } catch (err) {
-      return '写笔记失败：' + (err instanceof Error ? err.message : String(err))
-    }
+    const file = noteTarget(title)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content, { encoding: 'utf8', flag: 'wx' })
+    return '已保存笔记 · ' + path.basename(file).replace(/[\[\]<>]/g, '')
   },
 }
 
@@ -1153,32 +1146,27 @@ export function toolSchemas(allow: ToolPermission[] = ['read']): Array<{
     }))
 }
 
-/**
- * 执行一个工具调用；返回给模型看的字符串结果。
- *
- * 【2026-11-02 修】`allow` 必须由调用方按当前模式传进来。
- * 这里原来写的是 `if (tool.permission !== 'read') return 拒绝` ——
- * 不看模式、也没有模式可看，结果 write/exec 一律被拒：
- * 模型在「工作模式」下看得见 run_code（schema 层是按模式过滤的），
- * 调下来却永远拿到「这个工具需要更高权限」—— 权限是假的。
- * 现在 schema 层和执行层用同一份 `allow`，两处口径不会再分叉。
- */
+export type ActionPreview = { kind: 'note' | 'code'; target: string; body: string }
+export type ApproveAction = (preview: ActionPreview) => Promise<boolean>
+function noteTarget(title: string): string {
+  if (!noteDataDir) throw new Error('未设置学习目录')
+  const safe = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 60)
+  const base = path.join(noteDataDir, '笔记', safe)
+  for (let n = 1; n <= 999; n++) {
+    const file = base + (n === 1 ? '' : ' (' + n + ')') + '.md'
+    if (!fs.existsSync(file)) return file
+  }
+  throw new Error('同名笔记过多，请换个标题')
+}
 export async function runTool(
   name: string,
   rawArgs: string,
   allow: ToolPermission[] = ['read'],
+  approve?: ApproveAction,
 ): Promise<{ ok: boolean; content: string }> {
   const tool = findTool(name)
   if (!tool) return { ok: false, content: '没有这个工具：' + name }
-  if (!allow.includes(tool.permission)) {
-    return {
-      ok: false,
-      content:
-        '当前是聊天模式（只读），' +
-        (tool.permission === 'write' ? '写笔记' : tool.permission === 'exec' ? '跑代码' : '这个工具') +
-        '需要先切到工作模式',
-    }
-  }
+  if (!allow.includes(tool.permission)) return { ok: false, content: '未授权本次操作。' }
   // 能力插件的开关是真的：插件页关掉它，这里就拒绝执行
   if (tool.pluginId && chartDataDir && !pluginUsable(chartDataDir, tool.pluginId)) {
     return { ok: false, content: '这个能力插件被关掉了（在插件页可以重新打开）' }
@@ -1190,9 +1178,24 @@ export async function runTool(
     return { ok: false, content: '参数不是合法 JSON' }
   }
   try {
+    // Schema visibility never grants write or execution rights.
+    if (tool.permission !== 'read') {
+      const note = name === 'save_note'
+      const body = note ? args.content : args.code
+      if (typeof body !== 'string' || !body.trim()) return { ok: false, content: note ? '缺少笔记内容' : '缺少要运行的代码' }
+      if (body.length > 50000) return { ok: false, content: '内容过长，未执行。' }
+      const title = typeof args.title === 'string' ? args.title.trim() : ''
+      if (note && !title) return { ok: false, content: '缺少笔记标题' }
+      const target = note ? noteTarget(title) : codeWorkspace
+      if ((!note && name !== 'run_code') || !target || !approve || !await approve({ kind: note ? 'note' : 'code', target, body }))
+        return { ok: false, content: note ? '未授权，笔记未保存。' : '未授权，代码未运行。' }
+      if (target !== (note ? noteTarget(title) : codeWorkspace)) return { ok: false, content: '目标已变化，未执行。' }
+      if (tool.pluginId && chartDataDir && !pluginUsable(chartDataDir, tool.pluginId)) return { ok: false, content: '代码执行已关闭。' }
+    }
     const content = await tool.run(args)
     return { ok: true, content: String(content) }
   } catch (err) {
+    if (name === 'save_note') return { ok: false, content: '笔记未保存，请检查学习目录是否可写。' }
     return { ok: false, content: '工具执行失败：' + (err instanceof Error ? err.message : String(err)) }
   }
 }

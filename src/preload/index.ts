@@ -1,3 +1,4 @@
+import './action-approval'
 import type { LearnProgressEvent, QueuedLearnMessage } from '../shared/learn-progress'
 import type { BillingMutationResult, BillingRateInput, BillingSummary } from '../shared/billing'
 import type { RoleSwitchInfo, RoleSwitchMode, RoleSwitchResult } from '../shared/role-switch'
@@ -230,8 +231,6 @@ const api = {
   profileState: (): Promise<unknown> => ipcRenderer.invoke('profile:state'),
   profileSetEnabled: (enabled: boolean): Promise<unknown> => ipcRenderer.invoke('profile:set-enabled', enabled),
   profileUndo: (): Promise<unknown> => ipcRenderer.invoke('profile:undo'),
-  modeGet: (): Promise<unknown> => ipcRenderer.invoke('mode:get'),
-  modeSet: (mode: string): Promise<unknown> => ipcRenderer.invoke('mode:set', mode),
   /** 代码工作区：范围之外的写入会弹窗要人点头 */
   workspaceGet: (): Promise<unknown> => ipcRenderer.invoke('workspace:get'),
   workspaceSet: (root: string): Promise<unknown> => ipcRenderer.invoke('workspace:set', root),

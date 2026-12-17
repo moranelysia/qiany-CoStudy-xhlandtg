@@ -110,9 +110,6 @@ const STYLE = `/* Companion · 布局层 */
 .v-comp .learn-identity .avatar { flex: none; }
 .v-comp .learn-title { min-width: 0; overflow-wrap: anywhere; }
 .v-comp .learn-top h1 { font-size: var(--fs-title2); letter-spacing: -0.018em; }
-.v-comp .learn-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
-.v-comp .learn-actions button { white-space: nowrap; }
-.v-comp .learn-actions:empty { display: none; }
 .v-comp .goal-mini { padding: 11px 14px; border-radius: var(--r-md); background: var(--blue-tint); font-size: var(--fs-subhead); margin-bottom: 18px; }
 .v-comp .goal-mini b { color: var(--blue); font-weight: 600; }
 .v-comp .learn-thread { display: grid; gap: 11px; padding-bottom: 64px; }
@@ -795,7 +792,6 @@ function renderLearn(root) {
             <div class="small muted" data-learn-name>${esc(state.name)}${topic.stage ? ' · ' + esc(topic.stage) : ''}</div>
           </div>
         </div>
-        <div class="learn-actions"></div>
       </div>
 
       <div class="goal-mini"><b>今天的目标</b> <span data-learn-goal>${esc(goalText())}</span></div>

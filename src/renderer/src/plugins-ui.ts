@@ -7,12 +7,7 @@
  * 为什么教法开关也放这儿：它们本质上就是"换一种教法"的插件，
  * 放同一栏才好讲"这个应用的能力都是可插拔的"。
  *
- * 【2026-11-02】页面顶部加权限模式条。原来"插件开着但跑不了代码"的死结在于：
- * 用户在**这一页**打开「代码执行」，却没有任何地方提示它还需要「工作模式」，
- * 而唯一的模式开关藏在伴学页右上角。现在开关就在能力列表上方，
- * 并且在聊天模式下给可执行插件挂一条「需切到工作模式」的提示。
  */
-import { getMode, mountModeBar } from './mode-ui'
 import { mountLabPreview } from './lab-preview-ui'
 const STYLE_ID = 'plugins-ui-style'
 
@@ -141,7 +136,7 @@ export function mountPlugins(stage: HTMLElement, teaching = false): void {
     ? '<details class="pl-teaching"><summary>通用教法 · 所有角色</summary><div data-pl-list></div></details>'
     : '<div class="app v-plugins" style="display:block"><div class="pl-wrap">' +
       '<div class="pl-head"><h1 class="pl-title">能力与权限</h1></div>' +
-      '<div data-mode-slot></div><div data-pl-list></div>' +
+      '<div data-pl-list></div>' +
       (preview ? LAB_DIALOG : '') + '</div></div>'
 
   const host = stage.querySelector<HTMLElement>('[data-pl-list]')
@@ -149,11 +144,8 @@ export function mountPlugins(stage: HTMLElement, teaching = false): void {
   const labDialog = stage.querySelector<HTMLDialogElement>('.lab-preview')
   const openLab = labDialog && preview ? mountLabPreview(labDialog, preview) : undefined
 
-  let last: PluginItem[] = []
 
   const paint = (list: PluginItem[]): void => {
-    last = list
-    const mode = getMode()
     const groups = [{ title: teaching ? '' : '学习工具', items: list.filter(p => p.kind === (teaching ? 'teaching' : 'capability')) }]
     host.innerHTML = groups
       .map(
@@ -168,8 +160,8 @@ export function mountPlugins(stage: HTMLElement, teaching = false): void {
                 '<div class="pl-main"><div class="pl-name">' +
                 esc(labels[p.id]?.[0] ?? p.name) +
                 (p.installed === false ? '<span class="pl-badge off">暂不可用</span>' :
-                  p.enabled && p.permission === 'exec' && mode === 'chat'
-                    ? '<span class="pl-badge need">需要工作模式</span>' : '') +
+                  p.enabled && p.permission === 'exec'
+                    ? '<span class="pl-badge need">运行前确认</span>' : '') +
                 '</div><div class="pl-desc">' +
                 esc(labels[p.id]?.[1] ?? p.desc) +
                 '</div></div>' +
@@ -193,9 +185,6 @@ export function mountPlugins(stage: HTMLElement, teaching = false): void {
       .join('')
   }
 
-  // 权限条挂在能力列表正上方：用户在这一页打开「代码执行」，就得在这一页看见它还缺什么
-  const modeSlot = stage.querySelector<HTMLElement>('[data-mode-slot]')
-  if (modeSlot && !web) mountModeBar(modeSlot, () => { if (last.length) paint(last) })
 
   const load = async (): Promise<void> => {
     if (!api?.pluginsGet) {

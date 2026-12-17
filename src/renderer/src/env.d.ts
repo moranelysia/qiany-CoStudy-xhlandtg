@@ -166,8 +166,6 @@ declare global {
       profileState: () => Promise<{ enabled: boolean; lastAt: string; lastCount: number; history: number }>
       profileSetEnabled: (enabled: boolean) => Promise<unknown>
       profileUndo: () => Promise<{ ok: boolean; at?: string; error?: string }>
-      modeGet: () => Promise<{ mode: 'chat' | 'work'; allowed: string[] }>
-      modeSet: (mode: string) => Promise<{ mode: 'chat' | 'work'; allowed: string[] }>
       /** 代码工作区：范围之外的写入会弹窗要人点头 */
       workspaceGet: () => Promise<{ root: string; fallback: string }>
       workspaceSet: (root: string) => Promise<{ root: string }>

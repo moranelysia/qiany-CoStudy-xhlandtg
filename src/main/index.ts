@@ -137,7 +137,8 @@ import { withRetry } from './retry'
 import { formatRecall, searchSessions } from './learn/retrieval'
 import { buildAnalysisPrompt, historyCount, mergeProfile, parseAnalysis, readAgentState, undoLastMerge, writeAgentState } from './learn/profile-auto'
 import { runTool, setChartDataDir, setCodeWorkspace, currentCodeWorkspace, setNoteDataDir, toolNames, toolSchemas } from './tools'
-import { allowedPermissions, readMode, setMode } from './mode'
+import { approvalFor } from './action-approval'
+import type { ToolPermission } from './tools'
 import { readWorkspace, setWorkspace } from './workspace'
 import { activateProfile, describeModels, removeProfile, upsertProfile } from './models'
 import { pushAsrAudio, startAsr, stopAsr } from './asr/costudy-service'
@@ -257,7 +258,7 @@ app.setName(config.appName)
 if (process.platform === 'win32') app.setAppUserModelId(config.appId)
   setBillingDataDir(config.dataDir)
   setChartDataDir(config.dataDir)
-  setNoteDataDir(config.dataDir)
+  setNoteDataDir(config.learningDir)
   // 代码工作区：写操作只在这个目录里免审批，外面一律弹窗问人
   setCodeWorkspace(readWorkspace(config.dataDir, config.codeWorkspaceDir))
 
@@ -1101,13 +1102,6 @@ ipcMain.handle('outbox:drop', (_e, id: string) => removeOutbox(config.dataDir, S
 ipcMain.handle('outbox:clear', () => {
   clearOutbox(config.dataDir)
   return []
-})
-
-/* ---------- IPC：模式（chat / work） ---------- */
-ipcMain.handle('mode:get', () => ({ mode: readMode(config.dataDir), allowed: allowedPermissions(readMode(config.dataDir)) }))
-ipcMain.handle('mode:set', (_e, mode: string) => {
-  const next = setMode(config.dataDir, mode === 'work' ? 'work' : 'chat')
-  return { mode: next, allowed: allowedPermissions(next) }
 })
 
 /* ---------- IPC：代码工作区 ---------- */
@@ -2235,7 +2229,8 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
   )
   diagAppend({ stage: 'recall', chars: recallBlock.length })
   const topic = readTopic(config.dataDir)
-  const permissions = allowedPermissions(readMode(config.dataDir))
+  const permissions: ToolPermission[] = ['read', 'write', 'exec']
+  const approval = approvalFor(sender)
   const clockRequested = asksForCurrentTime(text)
   const enabledTools = toolSchemas(permissions).map(({ function: schema }) => schema.name)
     .filter((name) => name !== 'get_current_time' || clockRequested)
@@ -2259,7 +2254,9 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     !repair && !revise && !payload.interactive && !/不要|不用|只讲|纯文字|只要代码|源代码/.test(text) &&
     /排序|二次函数|抛物线|斜面|单摆|电路|折射|导数|定积分/.test(text) &&
     /一步步|每一步|逐步|演示|模拟|拖动|调节|改变|变化过程|怎么变|如何变化/.test(text)
-  const availableTools = explore ? [] : revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
+  const saveRequested = /(?:保存|写入|存下|记下|整理成|写一份).{0,12}笔记|笔记.{0,8}(?:保存|写入|存下)/.test(text)
+  const runRequested = /(?:执行|运行|跑一下).{0,10}(?:代码|脚本|javascript|js)/i.test(text)
+  const availableTools = !revise && !quizFollowup && (saveRequested || runRequested) ? enabledTools : explore ? [] : revise || standaloneDiagram || quizFollowup || guide && decision?.move.step === 'visual' ? [] : enabledTools
   const material: import('../shared/practice').MaterialExcerpt[] = []
   const system = [
     buildSystemPrompt({
@@ -2277,6 +2274,8 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     // 工具路由：放在最前面，明确「什么时候必须动手」
     QUIET_LEARN_GUIDE,
     buildToolRouterGuide(availableTools),
+    saveRequested && availableTools.includes('save_note') ? '本轮请把笔记标题和完整正文交给 save_note 预览，等待确认。' : '',
+    runRequested && availableTools.includes('run_code') ? '请将实际 JavaScript 交给 run_code 供用户检查，不能模拟输出。' : '',
     VISUAL_FALLBACK_GUIDE,
     // 记忆第三层：从以往会话里召回相关片段（BM25，零依赖、不发网络请求）
   MEMORY_MARKER_GUIDE,
@@ -2331,7 +2330,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     const learnModel = thinking ? { ...llmCfg, timeoutMs: Math.max(llmCfg.timeoutMs, 45000) } : llmCfg
     const completion = { maxTokens: revise || thinking || payload.interactive || expectedQuestions ? 8192 : 4096, temperature: 0.6, thinking }
     const client = createClient(learnModel)
-    const stream = progress && !revise && !expectedQuestions ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
+    const stream = progress && !revise && !expectedQuestions && !saveRequested && !runRequested ? createLearnStreamPreview((text) => progress('answering', text)) : undefined
     const failedReply = (reason: string) => {
       if (quizFollowup) return { ok: false, sessionId: session.id, error: '作答已保存，自动讲解暂时失败。' }
       const interrupted = Boolean(stream?.hasText)
@@ -2349,6 +2348,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     const withTools = await completeWithTools(learnModel, [{ role: 'system', content: system }, ...history], {
       ...completion,
       allow: permissions,
+      approve: approval.approve,
       availableTools,
       onRound: progress ? () => progress('answering') : undefined,
       onTool: progress ? (name) => progress(/^(draw_|plot_|render_experiment$)/.test(name) ? 'drawing' : 'tool') : undefined,
@@ -2359,6 +2359,7 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
       quiz = withTools.quiz
       generated = withTools.generated
       toolsUsed = withTools.used
+      if (toolsUsed.some(t => t.name === 'save_note' && t.result.startsWith('已保存笔记 · '))) approval.saved()
       if (toolsUsed.length) {
         console.log('[TOOLS] used: ' + toolsUsed.map((t) => t.name).join(','))
         diagAppend({ stage: 'tools', used: toolsUsed.map((t) => t.name).join(',') })
@@ -2463,7 +2464,12 @@ async function completeLearnReply(sender: Electron.WebContents, payload: LearnRe
     // 先把模型写成正文的 [画图:{...}] 救成真图（救不回来就删掉，不让协议文本露出来）
     if (reply.includes('[画图:')) progress?.('drawing')
     const rescued = await renderLeakedDiagram(reply.trim())
-    const raw = ensureChartMarkers(stripTextCalls(rescued, toolNames()), toolsUsed)
+    const savedNote = toolsUsed.some(t => t.name === 'save_note')
+    const ranCode = toolsUsed.some(t => t.name === 'run_code')
+    const unverifiedSave = !savedNote && (/\[写[:：]/.test(rescued) || /(?:已经?|成功)(?:帮你)?(?:保存|写入|存好).{0,15}(?:笔记|\.md)|笔记.{0,6}已(?:保存|写入)/.test(rescued))
+    const unverifiedRun = !ranCode && (/\[跑[:：]/.test(rescued) || runRequested && /已(?:经)?(?:帮你)?(?:执行|运行|跑完)/.test(rescued))
+    const raw = unverifiedSave ? '本次没有保存笔记。确认保存后才会创建文件。' : unverifiedRun ? '本次没有运行代码。' :
+      ensureChartMarkers(stripTextCalls(rescued, toolNames()), toolsUsed)
     if (!raw && !quiz && !generated && !payload.interactive) {
       // 以前这里直接 return，用户看到的就是"它不理我"——一句解释都没有。
       // 现在写一条落盘的消息，说清楚发生了什么，并给一个可执行的下一步。
@@ -3443,30 +3449,26 @@ if (isCardViewTest || isChatWorkTest) {
     /* ---------- MCP 宿主自检：起 echo 服务，列工具、调工具 ---------- */
     /* ---------- 保障层自检：重试策略 + 未发送队列（不依赖网络，确定性） ---------- */
     /* ---------- 跨对话检索自检 ---------- */
-    /* ---------- chat / work 权限自检 ---------- */
+    /* ---------- 逐次授权自检 ---------- */
     if (isPermTest) {
       app.whenReady().then(async () => {
         const checks: Array<{ name: string; ok: boolean; detail?: string }> = []
         const names = (allow: Array<'read' | 'write' | 'exec'>): string[] =>
           toolSchemas(allow).map((t) => t.function.name)
 
-        const chatTools = names(allowedPermissions('chat'))
-        const workTools = names(allowedPermissions('work'))
-        checks.push({ name: 'chat 模式看不到 write 工具', ok: !chatTools.includes('save_note'), detail: chatTools.join(',') })
-        checks.push({ name: 'work 模式能看到 write 工具', ok: workTools.includes('save_note'), detail: workTools.join(',') })
-        checks.push({ name: 'chat 模式看不到 exec 工具', ok: !chatTools.includes('run_code') && workTools.includes('run_code'), detail: 'chat=' + chatTools.length + ' work=' + workTools.length })
-        checks.push({ name: 'chat 工具数少于 work', ok: chatTools.length < workTools.length, detail: chatTools.length + ' vs ' + workTools.length })
+        const chatTools = names(['read'])
+        const workTools = names(['read','write','exec'])
+        checks.push({ name: '只读范围看不到 write 工具', ok: !chatTools.includes('save_note'), detail: chatTools.join(',') })
+        checks.push({ name: '可申请范围能看到 write 工具', ok: workTools.includes('save_note'), detail: workTools.join(',') })
+        checks.push({ name: '只读范围看不到 exec 工具', ok: !chatTools.includes('run_code') && workTools.includes('run_code'), detail: 'chat=' + chatTools.length + ' work=' + workTools.length })
+        checks.push({ name: '只读范围不含写入与执行', ok: chatTools.length < workTools.length, detail: chatTools.length + ' vs ' + workTools.length })
 
-        /* ---- 执行层：schema 层说"看得见"就必须"调得动"，两处不能分叉 ----
-         * 原来 runTool 写死 `permission !== 'read' 一律拒`，work 模式下照样拒，
-         * 而这里只测了"被拒"（拒绝的理由还是那行写死逻辑）—— 假阳性。
-         * 现在两个方向都要断言。 */
-        const chatDeny = await runTool('save_note', JSON.stringify({ title: 't', content: 'x' }), allowedPermissions('chat'))
-        checks.push({ name: 'chat 模式硬调 write 被拒', ok: !chatDeny.ok, detail: chatDeny.content.slice(0, 24) })
-        const chatDenyExec = await runTool('run_code', JSON.stringify({ code: '1' }), allowedPermissions('chat'))
+        const chatDeny = await runTool('save_note', JSON.stringify({ title: 't', content: 'x' }), ['read'])
+        checks.push({ name: '只读范围硬调 write 被拒', ok: !chatDeny.ok, detail: chatDeny.content.slice(0, 24) })
+        const chatDenyExec = await runTool('run_code', JSON.stringify({ code: '1' }), ['read'])
         checks.push({
-          name: 'chat 模式硬调 exec 被拒',
-          ok: !chatDenyExec.ok && chatDenyExec.content.includes('工作模式'),
+          name: '只读范围硬调 exec 被拒',
+          ok: !chatDenyExec.ok && chatDenyExec.content.includes('未授权'),
           detail: chatDenyExec.content.slice(0, 40),
         })
 
@@ -3475,9 +3477,9 @@ if (isCardViewTest || isChatWorkTest) {
         const realExecDir = config.dataDir
         try {
           setChartDataDir(execDir)
-          const workRun = await runTool('run_code', JSON.stringify({ code: 'console.log(6*7)' }), allowedPermissions('work'))
+          const workRun = await runTool('run_code', JSON.stringify({ code: 'console.log(6*7)' }), ['read','write','exec'], async () => true)
           checks.push({
-            name: 'work 模式硬调 exec 被放行且真的跑出结果',
+            name: '单次许可后执行并返回结果',
             ok: workRun.ok && /(^|[^\d])42([^\d]|$)/.test(workRun.content),
             detail: workRun.content.replace(/\s+/g, ' ').slice(0, 40),
           })
@@ -3486,25 +3488,42 @@ if (isCardViewTest || isChatWorkTest) {
           rmSync(execDir, { recursive: true, force: true })
         }
 
-        /* ---- 模式持久化：**临时目录**，不许写用户真实的 记忆/模式.json ----
-         * 原来这里直接 setMode(config.dataDir, …)，跑一次 check-all 就把用户
-         * 自己选的模式无声重置成 chat（用户切到工作模式后代码又跑不了）。 */
-        const modeBefore = readMode(config.dataDir)
-        const modeDir = mkdtempSync(join(app.getPath('temp'), 'permtest-mode-'))
+        const noteDir = mkdtempSync(join(app.getPath('temp'), 'note-approval-'))
         try {
-          setMode(modeDir, 'work')
-          checks.push({ name: '模式持久化', ok: readMode(modeDir) === 'work' })
-          setMode(modeDir, 'chat')
-          checks.push({ name: '能切回 chat', ok: readMode(modeDir) === 'chat' })
+          setNoteDataDir(noteDir)
+          const args = JSON.stringify({ title: '示例', content: '测试正文' })
+          const save = (yes: boolean) => runTool('save_note', args, ['write'], async p => yes && p.body === '测试正文')
+          const denied = await save(false)
+          checks.push({ name: '取消不写文件', ok: !denied.ok && !existsSync(join(noteDir, '笔记')) })
+          const one = await save(true)
+          const again = await runTool('save_note', args, ['write'])
+          const two = await save(true)
+          checks.push({ name: '确认仅一次且不覆盖', ok: one.ok && !again.ok && two.ok && existsSync(join(noteDir, '笔记', '示例 (2).md')) })
+          const blocked = await runTool('run_code', JSON.stringify({ code: 'console.log(1)' }), ['exec'], async () => false)
+          checks.push({ name: '拒绝运行', ok: !blocked.ok && blocked.content.includes('未授权') })
+          checks.push({ name: '旧指令不展示', ok: stripTextCalls('[写:测试内容]') === '' })
         } finally {
-          rmSync(modeDir, { recursive: true, force: true })
+          setNoteDataDir(config.learningDir)
+          rmSync(noteDir, { recursive: true, force: true })
         }
-        checks.push({
-          name: '自检没有改动真实模式',
-          ok: readMode(config.dataDir) === modeBefore,
-          detail: modeBefore + ' -> ' + readMode(config.dataDir),
-        })
-
+        const win = new BrowserWindow({ show: false, webPreferences: { preload: join(__dirnameEsm, '../preload/index.js'), contextIsolation: true, sandbox: false } })
+        try {
+          await win.loadURL('data:text/html,<body></body>')
+          const wc = win.webContents
+          for (const yes of [false, true]) {
+            const gate = approvalFor(wc)
+            const preview = { kind: yes ? 'note' as const : 'code' as const, target: 'test', body: '<b>preview</b>' }
+            const pending = gate.approve(preview)
+            await new Promise(r => setTimeout(r, 180))
+            const pos = await wc.executeJavaScript("(() => { const box = document.querySelector('dialog.action-confirm:modal'); if (box?.querySelector('pre')?.textContent !== '<b>preview</b>' || box.querySelector('b')) return null; const r = box.querySelectorAll('button')[" + Number(yes) + "].getBoundingClientRect(); return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)} })()")
+            if (!pos) throw new Error('Missing safe action preview')
+            wc.debugger.attach()
+            for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
+            wc.debugger.detach()
+            const result = await Promise.race([pending, new Promise<null>(resolve => setTimeout(() => resolve(null), 1500))])
+            checks.push({ name: '单次确认 ' + yes, ok: result === yes && !await gate.approve(preview) })
+          }
+        } finally { win.destroy() }
         const failed = checks.filter((c) => !c.ok).length
         for (const c of checks) console.log('[PERMTEST] ' + (c.ok ? 'ok  ' : 'FAIL') + '  ' + c.name + (c.detail ? '  (' + c.detail + ')' : ''))
         console.log('[PERMTEST] result: ' + (failed === 0 ? 'PASS' : 'FAIL (' + failed + ')'))
@@ -5558,13 +5577,13 @@ if (isCardViewTest || isChatWorkTest) {
 
           // 2) 模型层：每种模式发给模型的工具清单
           for (const mode of ['chat', 'work'] as const) {
-            const names = toolSchemas(allowedPermissions(mode)).map((t) => t.function.name)
+            const names = toolSchemas(mode === 'chat' ? ['read'] : ['read','write','exec']).map((t) => t.function.name)
             console.log('[PROBE] ' + mode + ' 模式可用工具(' + names.length + ')：' + names.join(', '))
             push(mode + ' 模式看得到作图/实验/英语工具',
               ['plot_function', 'plot_geometry', 'render_experiment', 'draw_diagram', 'diagram_spec', 'check_english_answer']
                 .every((n) => names.includes(n)))
-            if (mode === 'work') push('work 模式额外看得到 run_code', names.includes('run_code'))
-            else push('chat 模式看不到 run_code', !names.includes('run_code'))
+            if (mode === 'work') push('可申请范围额外看得到 run_code', names.includes('run_code'))
+            else push('只读范围看不到 run_code', !names.includes('run_code'))
           }
 
           // 3) 执行层：真的调一遍（runTool 就是模型调用走的路）
@@ -5605,7 +5624,7 @@ if (isCardViewTest || isChatWorkTest) {
           ].join('\n')
           const replayCalls = parseTextCalls(dsmlSample, toolNames())
           const replay = replayCalls[0]
-            ? await runTool(replayCalls[0].name, replayCalls[0].args, allowedPermissions('chat'))
+            ? await runTool(replayCalls[0].name, replayCalls[0].args, ['read'])
             : { ok: false, content: '（没解析出任何工具调用）' }
           push(
             '真实 DSML 正文能一路画成图',
@@ -5616,7 +5635,7 @@ if (isCardViewTest || isChatWorkTest) {
           // 4) 开关层：关掉「数学作图」→ 工具消失、调用被拒；再打开恢复
           setPlugin(config.dataDir, 'mcp-jsxgraph', false)
           try {
-            const namesOff = toolSchemas(allowedPermissions('chat')).map((t) => t.function.name)
+            const namesOff = toolSchemas(['read']).map((t) => t.function.name)
             const denied = await runTool('plot_function', JSON.stringify({ expr: 'x*x' }))
             console.log('[PROBE] 关掉数学作图后 工具清单含 plot_function=' + String(namesOff.includes('plot_function')) + ' 调用 ok=' + String(denied.ok))
             push('关掉插件后工具不再发给模型', !namesOff.includes('plot_function') && !namesOff.includes('plot_geometry'))
@@ -6177,26 +6196,26 @@ if (isCardViewTest || isChatWorkTest) {
         const realDir = config.dataDir
         try {
           setChartDataDir(dir)
-          const work = allowedPermissions('work')
-          const chat = allowedPermissions('chat')
+          const work: ToolPermission[] = ['read','write','exec']
+          const chat: ToolPermission[] = ['read']
 
           const t0 = Date.now()
-          const okRun = await runTool('run_code', JSON.stringify({ code: 'console.log(1 + 2)\nconsole.log([3,1,2].sort((a,b)=>a-b).join(","))' }), work)
+          const okRun = await runTool('run_code', JSON.stringify({ code: 'console.log(1 + 2)\nconsole.log([3,1,2].sort((a,b)=>a-b).join(","))' }), work, async () => true)
           const cost = Date.now() - t0
           checks.push({ name: '跑一段 JS 拿到 stdout', ok: okRun.ok && okRun.content.includes('3') && okRun.content.includes('1,2,3'), detail: okRun.content.replace(/\s+/g, ' ').slice(0, 60) })
           checks.push({ name: '3 秒内返回', ok: cost < 3000, detail: cost + 'ms' })
 
-          const cn = await runTool('run_code', JSON.stringify({ code: 'console.log("正弦定理 a/sinA = 2R")' }), work)
+          const cn = await runTool('run_code', JSON.stringify({ code: 'console.log("正弦定理 a/sinA = 2R")' }), work, async () => true)
           checks.push({ name: '中文输出不乱码', ok: cn.ok && cn.content.includes('正弦定理'), detail: cn.content.slice(0, 30) })
 
           // 注意：runTool 的 ok 说的是"工具跑没跑"，代码自己抛错是放在正文里的（给模型读）
-          const bad = await runTool('run_code', JSON.stringify({ code: 'throw new Error("boom")' }), work)
+          const bad = await runTool('run_code', JSON.stringify({ code: 'throw new Error("boom")' }), work, async () => true)
           checks.push({ name: '抛异常时正文带错误信息', ok: bad.content.includes('有错误') && bad.content.includes('boom'), detail: bad.content.replace(/\s+/g, ' ').slice(0, 50) })
 
           const chatCall = await runTool('run_code', JSON.stringify({ code: 'console.log(1)' }), chat)
-          checks.push({ name: '聊天模式下调 exec 被拒', ok: !chatCall.ok && chatCall.content.includes('工作模式'), detail: chatCall.content.slice(0, 40) })
+          checks.push({ name: '未授权时拒绝执行', ok: !chatCall.ok && chatCall.content.includes('未授权'), detail: chatCall.content.slice(0, 40) })
 
-          const noCode = await runTool('run_code', JSON.stringify({ code: '   ' }), work)
+          const noCode = await runTool('run_code', JSON.stringify({ code: '   ' }), work, async () => true)
           checks.push({ name: '空代码给提示而不是崩', ok: noCode.content.includes('缺少'), detail: noCode.content.slice(0, 20) })
 
           // 跑完不该在沙箱里留临时文件
@@ -6228,7 +6247,7 @@ if (isCardViewTest || isChatWorkTest) {
         const outside = mkdtempSync(join(app.getPath('temp'), 'wstest-out-'))
         const realWs = currentCodeWorkspace()
         const prevAuto = process.env['COSTUDY_APPROVE']
-        const work = allowedPermissions('work')
+        const work: ToolPermission[] = ['read','write','exec']
         const writeCode = (file: string): string =>
           "import fs from 'node:fs'\nfs.writeFileSync(" + JSON.stringify(file) + ", 'x')\nconsole.log('written')\n"
         try {
@@ -6238,29 +6257,29 @@ if (isCardViewTest || isChatWorkTest) {
           const inWs = await runTool(
             'run_code',
             JSON.stringify({ code: "import fs from 'node:fs'\nfs.writeFileSync('rel.txt','hi')\nconsole.log('ok-rel')" }),
-            work,
+            work, async () => true,
           )
           push('工作区内相对路径直接放行', inWs.content.includes('ok-rel') && existsSync(join(ws, 'rel.txt')), inWs.content.replace(/\s+/g, ' ').slice(0, 40))
 
-          const denyOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'deny.txt')) }), work)
+          const denyOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'deny.txt')) }), work, async () => true)
           push('工作区外写入被拒且文件真没生成', denyOut.content.includes('已被拒绝') && !existsSync(join(outside, 'deny.txt')), denyOut.content.replace(/\s+/g, ' ').slice(0, 46))
 
           process.env['COSTUDY_APPROVE'] = 'allow'
-          const allowOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'allow.txt')) }), work)
+          const allowOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'allow.txt')) }), work, async () => true)
           push('批准后能写到工作区外', existsSync(join(outside, 'allow.txt')), allowOut.content.replace(/\s+/g, ' ').slice(0, 40))
 
           process.env['COSTUDY_APPROVE'] = 'deny'
           const readOut = await runTool(
             'run_code',
             JSON.stringify({ code: "import fs from 'node:fs'\nconsole.log('read:' + fs.readFileSync(" + JSON.stringify(join(outside, 'allow.txt')) + ", 'utf8'))" }),
-            work,
+            work, async () => true,
           )
           push('工作区外读取不受限', readOut.content.includes('read:x'), readOut.content.replace(/\s+/g, ' ').slice(0, 30))
 
           const cmd = await runTool(
             'run_code',
             JSON.stringify({ code: "import cp from 'node:child_process'\nconsole.log(cp.execSync('echo hi').toString())" }),
-            work,
+            work, async () => true,
           )
           push('起外部程序也要审批（默认拒）', cmd.content.includes('已被拒绝'), cmd.content.replace(/\s+/g, ' ').slice(0, 40))
         } catch (err) {

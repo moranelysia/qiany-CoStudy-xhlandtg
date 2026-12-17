@@ -54,7 +54,7 @@ try {
 
     if ($verified) {
         # Check shipped renderer assets too: CSS-hidden controls still exist in the DOM.
-        $retired = @('data-toggle-drawer','data-learn-plan','data-learn-tools','data-golearn','.rail-foot','.footer-bar','.pf-entry','.pol-entry','.m3-entry','.cv-entry','模板起步','填一张卡','>忆<')
+        $retired = @('data-mode-toggle','data-mode-choice','data-mode-slot','工作模式','data-toggle-drawer','data-learn-plan','data-learn-tools','data-golearn','.rail-foot','.footer-bar','.pf-entry','.pol-entry','.m3-entry','.cv-entry','模板起步','填一张卡','>忆<')
         foreach ($asset in Get-ChildItem -Path 'out/renderer/assets/*' -Include '*.js','*.css' -File) {
             $content = [IO.File]::ReadAllText($asset.FullName)
             foreach ($selector in $retired) {

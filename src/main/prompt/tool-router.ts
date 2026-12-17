@@ -41,7 +41,7 @@ const ROUTES: Route[] = [
   },
   {
     tools: ['run_code'],
-    when: '需要跑一遍代码验证结果、演示算法或数值 —— 用 run_code（仅工作模式）',
+    when: '需要跑一遍代码验证结果、演示算法或数值 —— 用 run_code（需本次确认）',
   },
   {
     tools: ['get_current_time'],

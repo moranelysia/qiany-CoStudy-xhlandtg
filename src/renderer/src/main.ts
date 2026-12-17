@@ -10,7 +10,6 @@ import { installWindowControls } from './window-controls'
 import { disableNativeTooltips } from './tooltip'
 import { motionAllowed, pageTransition, type Dir } from './page-transition'
 import { installHealthBanner } from './health-ui'
-import { installModePill } from './mode-ui'
 import { installChartZoom } from './chart-zoom'
 import { installStudyPlanUi } from './study-plan'
 import { mountPlugins } from './plugins-ui'
@@ -449,7 +448,6 @@ function boot(): void {
   installScrollShade()
 disableNativeTooltips()
 installHealthBanner()
-installModePill()
 // 文字框的 WebGL 液态玻璃：自动扫描 .input / .textarea，给它们套一层画布宿主
 if (document.documentElement.dataset.platform !== 'web') {
   void import('./liquid-input').then(({ installLiquidFields }) => installLiquidFields())

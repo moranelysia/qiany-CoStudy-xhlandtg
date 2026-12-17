@@ -376,10 +376,8 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
         const labels = ['联网搜索','语音','传图','公式','上下文']
         if (!labels.every(t => document.querySelector('.dock').textContent.includes(t))) errors.push('composer label missing')
         if (innerWidth >= 900 && (header.height > 64 || input.width < 200)) errors.push('compact layout too narrow')
-        const modeBox = actions[0]?.getBoundingClientRect()
-        if (actions.length !== 1 || !actions[0].hasAttribute('data-mode-toggle') || !within(modeBox)
-          || modeBox.bottom > goals.top + 1 || overlaps(title, modeBox)) errors.push('lesson mode alignment')
-      } else if (actions.length) errors.push('unexpected Web lesson header actions')
+      }
+      if (actions.length || document.querySelector('[data-mode-toggle], [data-mode-choice]')) errors.push('retired mode control')
       if (document.querySelector('[data-drawer], [data-toggle-drawer], [data-learn-plan], [data-learn-tools], [data-topic-edit], [data-clear-thread], [data-learn-model], [data-learn-report], .learn-wrap [data-add-material]')
         || document.querySelectorAll('.v-comp [data-learn-goal]').length !== 1
         || document.querySelector('.dock').textContent.includes('计划')) errors.push('retired lesson controls returned')

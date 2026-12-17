@@ -142,7 +142,7 @@ export function stripTextCalls(text: string, knownNames: string[] = []): string 
   out = out.replace(DSML_CALLS_RE, '')
   out = out.replace(DSML_OPEN_ONLY_RE, '')
   out = out.replace(DSML_LEFTOVER_RE, '')
-  out = out.replace(placeholder, '')
+  out = out.replace(placeholder, '').replace(/^[ \t]*\[ *(?:写|跑)[:：][^\n]*\][ \t]*$/gm, '')
   if (knownNames.length) out = out.replace(bracketCallRe(knownNames), '')
   return out.replace(/\n{3,}/g, '\n\n').trim()
 }
@@ -236,6 +236,7 @@ export async function completeWithTools(
     thinking?: CompleteOptions['thinking']
     temperature?: number
     allow?: ToolPermission[]
+    approve?: import("../tools").ApproveAction
     availableTools?: string[]
     onRound?: () => void
     onTool?: (name: string) => void
@@ -252,7 +253,7 @@ export async function completeWithTools(
   const tools = toolSchemas(allow).filter(({ function: schema }) => options.availableTools?.includes(schema.name) ?? true)
   const offered = new Set(tools.map(({ function: schema }) => schema.name))
   const executeTool = (name: string, args: string) => offered.has(name)
-    ? runTool(name, args, allow)
+    ? runTool(name, args, allow, options.approve)
     : { ok: false, content: '这轮不能使用该能力。请继续回答当前问题。' }
   if (!tools.length) {
     return { ok: false, reply: '', used, error: '没有可用工具' }
@@ -351,6 +352,7 @@ export async function completeWithTools(
           options.onTool?.(call.name)
           const result = await executeTool(call.name, call.args)
           used.push({ name: call.name, args: call.args, result: result.content })
+          if (call.name === 'save_note' || (call.name === 'run_code' && !result.ok)) return { ok: true, reply: result.content, used }
           // 用 user 而不是 tool：这条链路本来就没有 tool_call_id，塞 role:'tool' 会被服务端拒
           convo.push({ role: 'user', content: '[工具结果] ' + call.name + '\n' + result.content })
         }
@@ -378,6 +380,7 @@ export async function completeWithTools(
       options.onTool?.(name)
       const result = await executeTool(name, args)
       used.push({ name, args, result: result.content })
+      if (name === 'save_note' || (name === 'run_code' && !result.ok)) return { ok: true, reply: result.content, used }
       convo.push({
         role: 'tool',
         tool_call_id: call.id ?? name,

@@ -1039,12 +1039,6 @@
       S.plugins.forEach(function (p) { if (p.id === id && p.kind === 'teaching') p.enabled = Boolean(on) })
       save(); return S.plugins
     },
-    modeGet: async function () {
-      return { mode: 'chat', allowed: ['read'] }
-    },
-    modeSet: async function () {
-      return { mode: 'chat', allowed: ['read'] }
-    },
     workspaceGet: async function () {
       return { root: '（浏览器版没有本地工作区）', fallback: '（不可用）' }
     },
