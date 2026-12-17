@@ -40,7 +40,15 @@ const CSS = `
   }
 }
 
-.v-comp [data-learn-plan] [data-sp-collapse] { display: none; }
+@media (width < 1120px), (height < 700px) {
+  .v-comp .sp-rail-restore { display: inline-block; }
+  #stage .app.v-comp.sp-rail-open { position: relative; }
+  #stage .app.v-comp.sp-rail-open .sp-rail {
+    position: absolute; inset: 6px 10px 8px auto; z-index: 10;
+    display: flex !important; flex-direction: column; min-height: 0;
+    width: min(340px, calc(100% - 20px));
+  }
+}
 
 .sp-rail {
   display: none;
@@ -307,6 +315,10 @@ const kpProgressVal = practiceProgress
 
 let cachedPlan: StudyPlan | null = null
 let railCollapsed = false
+let compactOpen = false
+function isCollapsed(): boolean {
+  return widePlan.matches ? railCollapsed : !compactOpen
+}
 const expandedUpcoming = new Set<string>()
 let completingStageId = ''
 
@@ -766,7 +778,8 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
   container.querySelectorAll('[data-sp-collapse]').forEach((b) =>
     b.addEventListener('click', () => {
       const comp = container.closest('.v-comp')
-      railCollapsed = true
+      if (widePlan.matches) railCollapsed = true
+      else compactOpen = false
       paintAll()
       comp?.querySelector<HTMLElement>('[data-toggle-sp-rail]')?.focus()
     }),
@@ -824,7 +837,7 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
 
 function paintRailRestore(comp: Element): void {
   let planBtn = comp.querySelector<HTMLButtonElement>('[data-toggle-sp-rail]')
-  if (!cachedPlan || !railCollapsed) {
+  if (!cachedPlan || !isCollapsed()) {
     planBtn?.remove()
     return
   }
@@ -838,7 +851,8 @@ function paintRailRestore(comp: Element): void {
     planBtn.setAttribute('aria-controls', RAIL_ID)
     planBtn.setAttribute('aria-expanded', 'false')
     planBtn.addEventListener('click', () => {
-      railCollapsed = false
+      if (widePlan.matches) railCollapsed = false
+      else compactOpen = true
       paintAll()
       comp.querySelector<HTMLElement>('.sp-rail [data-sp-collapse]')?.focus()
     })
@@ -846,6 +860,8 @@ function paintRailRestore(comp: Element): void {
   }
   planBtn.textContent = '展开学习计划'
 }
+
+const widePlan = window.matchMedia('(min-width: 1120px) and (min-height: 700px)')
 
 function paintAll(): void {
   ensureStyle()
@@ -862,7 +878,7 @@ function paintAll(): void {
     rail.setAttribute('aria-label', '教材学习计划与进度')
     comp.appendChild(rail)
   }
-  const shouldOpenRail = Boolean(cachedPlan) && !railCollapsed
+  const shouldOpenRail = Boolean(cachedPlan) && !isCollapsed()
   comp.classList.toggle('sp-rail-open', shouldOpenRail)
   if (shouldOpenRail) {
     const body = rail.querySelector<HTMLElement>('.sp-rail-body')
@@ -875,17 +891,6 @@ function paintAll(): void {
     rail.replaceChildren()
   }
 
-  const drawerPlan = comp.querySelector<HTMLElement>('[data-learn-plan]')
-  if (!drawerPlan) return
-  if (cachedPlan) {
-    drawerPlan.setAttribute('data-study-plan-active', '')
-    drawerPlan.innerHTML = buildPlanHtml(cachedPlan)
-    bindPlanEvents(drawerPlan, cachedPlan)
-  } else if (drawerPlan.hasAttribute('data-study-plan-active')) {
-    drawerPlan.removeAttribute('data-study-plan-active')
-    drawerPlan.textContent = '正在读取学习计划…'
-    drawerPlan.dispatchEvent(new Event('costudy:study-plan-detached'))
-  }
 }
 
 export async function refreshActivePlan(): Promise<void> {
@@ -916,15 +921,20 @@ export function installStudyPlanUi(): void {
     mountView()
   }
 
+  widePlan.addEventListener('change', () => { compactOpen = false; paintAll() })
   window.addEventListener('costudy:plan-changed', (e) => {
     const detail = (e as CustomEvent<StudyPlan | null>).detail
-    if (cachedPlan?.id !== detail?.id) railCollapsed = false
+    if (cachedPlan?.id !== detail?.id) {
+      railCollapsed = false
+      compactOpen = false
+    }
     cachedPlan = detail ?? null
     paintAll()
   })
 
   window.addEventListener('costudy:resume-plan', () => {
-    railCollapsed = false
+    if (widePlan.matches) railCollapsed = false
+    else compactOpen = true
     paintAll()
   })
   window.addEventListener('costudy:open-study-plan-dialog', () => {

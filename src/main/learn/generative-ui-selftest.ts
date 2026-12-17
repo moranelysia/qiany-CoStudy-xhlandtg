@@ -373,17 +373,16 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       const actions = [...document.querySelectorAll('.learn-actions button')]
       const desktop = document.documentElement.dataset.platform !== 'web'
       if (desktop) {
-        const labels = ['计划','联网搜索','语音','传图','公式','上下文']
+        const labels = ['联网搜索','语音','传图','公式','上下文']
         if (!labels.every(t => document.querySelector('.dock').textContent.includes(t))) errors.push('composer label missing')
         if (innerWidth >= 900 && (header.height > 64 || input.width < 200)) errors.push('compact layout too narrow')
         const modeBox = actions[0]?.getBoundingClientRect()
         if (actions.length !== 1 || !actions[0].hasAttribute('data-mode-toggle') || !within(modeBox)
           || modeBox.bottom > goals.top + 1 || overlaps(title, modeBox)) errors.push('lesson mode alignment')
       } else if (actions.length) errors.push('unexpected Web lesson header actions')
-      const tools = ['data-topic-edit', 'data-clear-thread', 'data-learn-model']
-      if (desktop) tools.push('data-learn-report')
-      if (!tools.every(key => document.querySelector('[data-learn-tools] [' + key + ']'))
-        || document.querySelector('.learn-wrap [data-add-material]')) errors.push('lesson tools in wrong location')
+      if (document.querySelector('[data-drawer], [data-toggle-drawer], [data-learn-plan], [data-learn-tools], [data-topic-edit], [data-clear-thread], [data-learn-model], [data-learn-report], .learn-wrap [data-add-material]')
+        || document.querySelectorAll('.v-comp [data-learn-goal]').length !== 1
+        || document.querySelector('.dock').textContent.includes('计划')) errors.push('retired lesson controls returned')
       if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('horizontal overflow')
       if (${pairedCharts !== undefined}) {
         const charts = [...document.querySelectorAll('.chart-list')].at(-1)?.querySelectorAll('.chart-box')
@@ -793,6 +792,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     if (!progress || !progress.stages[0].keyPoints[0].done) throw new Error('Study plan progress was not saved')
     studyPlan = progress
     await host('document.querySelector(".sp-rail [data-sp-collapse]").click()')
+    check(await host('!document.querySelector("[data-drawer] [data-sp-kp]")'), 'Duplicate plan in wide drawer')
     await wait('standalone expand control after collapse', () => host('!(' + railVisible + ') && ' + expandVisible))
     check(await host(`(() => {
       const button = document.querySelector('[data-toggle-sp-rail]')
@@ -806,11 +806,12 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
     check(await host('!(' + railVisible + ') && ' + expandVisible), 'Updating the same plan reopened the collapsed sidebar')
     win.setContentSize(900, 720)
     await wait('study plan narrow viewport', () => host('innerWidth === 900'))
-    check(await host('!(' + expandVisible + ')'), 'Desktop restore control shown in narrow layout')
-    await host('document.querySelector("[data-toggle-drawer][aria-expanded=false]")?.click()')
-    await wait('narrow learning drawer still displays the plan',
-      () => host('!!document.querySelector("[data-drawer]:not(.hidden) [data-study-plan-active] [data-sp-kp]:checked")'))
-    await host('document.querySelector("[data-drawer] [data-close]").click()')
+    await wait('same sidebar available on narrow screens', () => host(expandVisible))
+    await host('document.querySelector("[data-toggle-sp-rail]").click()')
+    await wait('single sidebar retained progress on narrow screens', () => host(
+      'document.querySelectorAll(".sp-rail-body").length === 1 && !!document.querySelector(".sp-rail [data-sp-kp]:checked") && document.querySelector(".sp-rail").offsetWidth > 0 && !document.querySelector("[data-drawer], [data-toggle-sp-rail]")'))
+    await host('document.querySelector(".sp-rail [data-sp-collapse]").click()')
+    await wait('collapsed narrow sidebar', () => host(expandVisible))
     win.setContentSize(1180, 800)
     await wait('expand control returns after widening', () => host(expandVisible))
     await host('document.querySelector("[data-toggle-sp-rail]").click()')
@@ -853,6 +854,7 @@ export async function runGeneratedUiSelfTest(win: BrowserWindow): Promise<void> 
       [...document.querySelectorAll('.v-studio button')].filter(b => b.textContent.includes('新建角色')).length === 1 &&
       document.querySelector('.v-studio [data-in="name"]')?.value === '回归测试甲'
     )`))
+    check(await host('!document.querySelector(".v-studio .footer-bar, .v-studio .rail-foot, .v-studio [data-ai], .v-studio [data-golearn], .pf-entry, .pol-entry, .m3-entry, .cv-entry")'), 'Retired workshop buttons recreated')
     await host('document.querySelector(".v-studio .mh-entry-top").click()')
     await checkChooser()
     await screenshot('role-choices.png')

@@ -4,40 +4,6 @@ import { showOnboarding } from './onboarding'
 const STYLE_ID = 'settings-ui-style'
 
 const CSS = `
-.set-entry-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: #2f4d41;
-  background: #edf3f0;
-  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    background-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-.set-entry-btn:hover { background: #e1ece6; }
-.set-entry-btn:active { transform: scale(0.96); }
-.footer-pair { display: inline-flex; align-items: center; gap: 8px; flex: none; }
-.set-entry-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #d70015;
-  box-shadow: 0 0 0 2px rgba(215, 0, 21, 0.14);
-}
-.set-entry-dot[data-on] { background: #4f6e61; box-shadow: 0 0 0 2px rgba(79, 110, 97, 0.18); }
-.set-entry-note {
-  font-size: 11px;
-  font-weight: 400;
-  color: #78736c;
-}
-
 .set-mask {
   position: fixed;
   inset: 0;
@@ -503,49 +469,4 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
   }
   testButton.addEventListener('click', () => void connect(false))
   saveButton.addEventListener('click', () => void connect(true))
-}
-
-/**
- * 入口按钮：放在 Studio 预览栏底部的「去学习 →」右边。
- *
- * 为什么不做成角落里的齿轮：齿轮太隐蔽，用户根本不知道有设置。
- * 这里明确写「API Key」，并用一个红/绿点表示"配没配"，
- * 让人一眼看见、一眼知道状态。
- *
- * 变体重建 DOM 会把它冲掉，所以用 MutationObserver 补挂。
- */
-export function installSettingsEntry(): void {
-  ensureStyle()
-
-  const paint = (): void => {
-    const foot = document.querySelector<HTMLElement>('.v-studio .rail-foot')
-    if (!foot) return
-    if (foot.querySelector('.set-entry-btn')) return
-
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'set-entry-btn'
-    btn.dataset.apiEntry = ''
-    btn.title = '配置模型 API Key'
-    btn.innerHTML = '<span class="set-entry-dot"></span>API Key'
-
-    btn.addEventListener('click', () => void openSettings())
-    const prof = foot.querySelector('[data-profile]')
-    if (prof) foot.insertBefore(btn, prof)
-    else foot.appendChild(btn)
-
-    // 顺手把状态点刷成真实的"配没配"
-    void (async () => {
-      const info = await window.costudy?.settingsGet?.()
-      const dot = btn.querySelector<HTMLElement>('.set-entry-dot')
-      if (dot) dot.toggleAttribute('data-on', Boolean(info?.hasKey))
-      btn.title = info?.hasKey ? 'API Key 已配置，点这里修改' : '还没有配置 API Key，点这里设置'
-    })()
-  }
-
-  window.setTimeout(() => {
-    paint()
-    const observer = new MutationObserver(() => paint())
-    observer.observe(document.body, { childList: true, subtree: true })
-  }, 350)
 }

@@ -2654,66 +2654,16 @@ ipcMain.handle('draft:get', (_e, id: string) => readDraft(config.dataDir, String
 ipcMain.handle('draft:drop', (_e, id: string) => ({ ok: dropDraft(config.dataDir, String(id ?? '')) }))
 /* ---------- 启动 ---------- */
 
-if (isCardViewTest) {
+if (isCardViewTest || isChatWorkTest) {
   app.whenReady().then(() => {
     const win = createWindow()
     win.webContents.once("did-finish-load", () => {
       setTimeout(async () => {
-        const r = await win.webContents.executeJavaScript(`(async () => {
-          const btn = document.querySelector(".cv-entry")
-          if (!btn) return { error: "no entry" }
-          btn.click()
-          await new Promise((r) => setTimeout(r, 800))
-          const panel = document.querySelector(".cv-panel")
-          if (!panel) return { error: "no panel" }
-          const secs = [...panel.querySelectorAll("[data-sec]")].map((s) => s.getAttribute("data-sec"))
-          const editBtn = panel.querySelector('[data-edit="catchphrase"]')
-          if (!editBtn) return { error: "no edit btn", secs }
-          editBtn.click()
-          await new Promise((r) => setTimeout(r, 300))
-          const ta = panel.querySelector("[data-edit-input]")
-          if (!ta) return { error: "no textarea", secs }
-          ta.value = "先定第一步，不贪多"
-          panel.querySelector("[data-save]").click()
-          await new Promise((r) => setTimeout(r, 900))
-          const shown = [...panel.querySelectorAll(".cv-text")].map((t) => t.textContent.trim()).filter(Boolean)
-          const list2 = await window.costudy.cards.list()
-          const act = list2.find((c) => c.isActive) || list2[0]
-          const g = act ? await window.costudy.cards.get(act.id) : null
-          const shape = {
-            top: g ? Object.keys(g) : null,
-            cosplay: g && g.cosplay ? Object.keys(g.cosplay) : null,
-            cp: g ? (g.catchphrase || (g.cosplay && g.cosplay.catchphrase) || null) : null,
-          }
-          return { secs, shape, savedText: shown.find((t) => t.includes("先定第一步")) || null }
-        })()`)
-        console.log("[CARDVIEW] " + JSON.stringify(r, null, 1))
-        app.exit(0)
-      }, 2200)
-    })
-  })
-} else if (isChatWorkTest) {
-  // 验证底部操作与顶部唯一的新建入口
-  app.whenReady().then(() => {
-    const win = createWindow()
-    win.webContents.once("did-finish-load", () => {
-      setTimeout(async () => {
-        const r = await win.webContents.executeJavaScript(`(() => {
-          const f = document.querySelector(".v-studio .footer-bar")
-          if (!f) return { error: "no footer" }
-          const all = [...f.querySelectorAll("button")]
-          const visible = all.filter((b) => {
-            const s = getComputedStyle(b)
-            return s.display !== "none" && s.visibility !== "hidden"
-          })
-          return {
-            visible: visible.map((b) => b.textContent.trim()),
-            hiddenCount: all.length - visible.length,
-            hasEntry: document.querySelectorAll(".v-studio .mh-entry-top").length === 1,
-          }
-        })()`)
-        console.log("[MODE] " + JSON.stringify(r, null, 1))
-        app.exit(0)
+        await win.webContents.executeJavaScript("window.__costudySetActive(0)")
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const ok = await win.webContents.executeJavaScript("document.querySelectorAll('.v-studio .mh-entry-top').length === 1 && !!document.querySelector('.v-studio [data-in=catchphrase]') && !document.querySelector('.v-studio .rail-foot, .v-studio .footer-bar')")
+        console.log(isCardViewTest ? '[CARDVIEW]' : '[MODETEST]', ok)
+        app.exit(ok ? 0 : 1)
       }, 2000)
     })
   })
@@ -3421,8 +3371,8 @@ if (isCardViewTest) {
           }))()`))
 
           /* ---------- 死按钮是否接上真实行为 ---------- */
-          // 1) 学习者画像：Studio 的画像面板头可点（data-profile），点开浮层
-          await run("document.querySelector('[data-profile]')?.click()")
+          // 学习成果已集中到首页。
+          await run("window.__costudyOpenOverview()")
           await new Promise((r) => setTimeout(r, 700))
           const ov = (await run(`(() => {
             const mask = document.querySelector('.ov-mask')
@@ -4280,7 +4230,7 @@ if (isCardViewTest) {
      *   存储层 —— 在**临时目录**里造会话（完全不碰用户真实记录）：
      *             5 条 → 清空 → 归零、备份落在 已删除/、别的会话不受影响
      *   界面层 —— 在真实数据目录建一条 CLEARTEST 会话（跑完删掉）：
-     *             头部按钮在、真实鼠标点两次、线程回到开场白、存储归零
+     *             旧入口不存在，调用会话 API 后存储归零
      */
     if (isClearTest) {
       setTimeout(async () => {
@@ -4325,9 +4275,7 @@ if (isCardViewTest) {
             await new Promise((r) => setTimeout(r, 1200))
             await run('window.__costudyEnterLearn && window.__costudyEnterLearn()')
             await new Promise((r) => setTimeout(r, 4500))
-            // 首次启动的「连接模型」引导是一层全屏遮罩（.ob-mask），
-            // 它会吞掉所有真实鼠标点击 —— 之前这里量到 elementFromPoint 命中 ob-mask，
-            // 点两次都没反应。先按「先跳过」把它收掉，再测真实点击。
+            // 在隔离环境中跳过首启引导。
             const obState = (await run(`(() => {
               const mask = document.querySelector('.ob-mask')
               const flag = (() => { try { return localStorage.getItem('costudy.onboarding') } catch { return 'throw' } })()
@@ -4338,49 +4286,9 @@ if (isCardViewTest) {
             console.log('[CLEARTEST] 引导遮罩 ' + JSON.stringify(obState))
             await new Promise((r) => setTimeout(r, 600))
             check('引导遮罩已收起', (await run("!document.querySelector('.ob-mask')")) === true)
-            await run("document.querySelector('[data-toggle-drawer][aria-expanded=false]')?.click()")
-            check('学习计划抽屉出现清空按钮', (await run("!!document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')")) === true)
+            check('旧抽屉和清空按钮已移除', await run("!document.querySelector('[data-drawer], [data-clear-thread]')") === true)
             check('清空前线程里有 2 条', (await run("document.querySelectorAll('.v-comp .learn-msg').length")) === 2)
-            // 真实鼠标点两次：第一次只是上膛，第二次才真清
-            for (let i = 0; i < 2; i += 1) {
-              const rect = (await run(`(() => {
-                const b = document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')
-                if (!b) return null
-                const r = b.getBoundingClientRect()
-                return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
-              })()`)) as { x: number; y: number } | null
-              if (!rect) {
-                check('按钮量不到位置', false)
-                break
-              }
-              win.webContents.sendInputEvent({ type: 'mouseMove', x: rect.x, y: rect.y })
-              win.webContents.sendInputEvent({ type: 'mouseDown', x: rect.x, y: rect.y, button: 'left', clickCount: 1 })
-              win.webContents.sendInputEvent({ type: 'mouseUp', x: rect.x, y: rect.y, button: 'left', clickCount: 1 })
-              await new Promise((r) => setTimeout(r, 700))
-              // 点完立刻回读按钮状态：命中测试/上膛状态一旦不对，这里能直接看出来
-              const dbg = (await run(`(() => {
-                const b = document.querySelector('.v-comp [data-learn-tools] [data-clear-thread]')
-                if (!b) return { found: false, count: document.querySelectorAll('[data-clear-thread]').length }
-                const r = b.getBoundingClientRect()
-                const cx = Math.round(r.x + r.width / 2)
-                const cy = Math.round(r.y + r.height / 2)
-                const hit = document.elementFromPoint(cx, cy)
-                return {
-                  found: true,
-                  text: b.textContent,
-                  armed: b.hasAttribute('data-armed'),
-                  disabled: b.disabled,
-                  rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
-                  inView: cx > 0 && cy > 0 && cx < innerWidth && cy < innerHeight,
-                  hit: hit ? String(hit.className || hit.tagName) : null,
-                  hitIsBtn: hit === b,
-                  msgs: document.querySelectorAll('.v-comp .learn-msg').length,
-                }
-              })()`)) as unknown
-              console.log('[CLEARTEST] 第 ' + (i + 1) + ' 次点击后 ' + JSON.stringify(dbg))
-            }
-            await new Promise((r) => setTimeout(r, 900))
-            check('清空后界面只剩开场白', (await run("document.querySelectorAll('.v-comp .learn-msg').length")) === 1)
+            check('测试会话清空成功', await run('window.costudy.sessionClear(' + JSON.stringify(ui.id) + ').then(r => r.ok && r.removed === 2)') === true)
             check('清空后存储里 0 条', loadMessages(config.dataDir, ui.id).length === 0)
           } finally {
             removeSession(config.dataDir, ui.id)

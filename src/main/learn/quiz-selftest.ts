@@ -16,13 +16,13 @@ async function verifyRangeDrag(win: BrowserWindow) {
     const frame = wc.mainFrame.frames.find(f => f.url === 'about:srcdoc')
     if (!frame || !(await frame.executeJavaScript('!!document.getElementById("reading")'))) continue
     await wait(700)
+    await wc.executeJavaScript("document.querySelector('.learn-generated iframe').scrollIntoView({block:'center',behavior:'instant'})")
+    await wait(150)
     const box = await wc.executeJavaScript(`(() => {
       const f=document.querySelector('.learn-generated iframe')
-      if (f.getBoundingClientRect().top < 0) f.scrollIntoView({block:'center',behavior:'instant'})
       const r=f.getBoundingClientRect()
       return {x:r.x+f.clientLeft,y:r.y+f.clientTop}
     })()`)
-    await wait(150)
     const rect = await frame.executeJavaScript(`(() => {
       const r=document.querySelector('input[type=range]').getBoundingClientRect()
       return {x:r.x,y:r.y+r.height/2,w:r.width}

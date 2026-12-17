@@ -10,11 +10,6 @@ import { openM3Chat } from './m3-ui'
 const STYLE_ID = 'mode-home-style'
 
 const CSS = `
-/* 新建角色只在顶部角色栏显示。 */
-.v-studio .footer-bar .pf-entry,
-.v-studio .footer-bar .pol-entry,
-.v-studio .footer-bar [data-ai] { display: none !important; }
-
 .mh-entry {
   display: inline-flex; align-items: center; gap: 6px;
   height: 36px; padding: 0 16px; border: 0; border-radius: 999px;

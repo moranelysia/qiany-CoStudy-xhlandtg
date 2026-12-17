@@ -427,26 +427,3 @@ export function openM3Chat({ create = false }: { create?: boolean } = {}): void 
     }
   })
 }
-
-/** footer 与首启引导共用这个入口 */
-export function installM3Entry(): void {
-  ensureStyle()
-  const paint = (): void => {
-    const footer = document.querySelector<HTMLElement>('.v-studio .footer-bar')
-    if (!footer || footer.querySelector('.m3-entry')) return
-    const anchor = footer.querySelector('.pf-entry') ?? footer.querySelector('[data-ai]')
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'm3-entry pf-entry'
-    btn.title = '一句话描述你想要谁，AI 写设定并演示一段讲课'
-    btn.textContent = '聊出来'
-    btn.addEventListener('click', () => openM3Chat())
-    if (anchor?.parentElement === footer) anchor.after(btn)
-    else footer.appendChild(btn)
-  }
-  window.setTimeout(() => {
-    paint()
-    const observer = new MutationObserver(() => paint())
-    observer.observe(document.body, { childList: true, subtree: true })
-  }, 460)
-}

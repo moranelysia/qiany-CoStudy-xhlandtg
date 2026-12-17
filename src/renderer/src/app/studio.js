@@ -28,7 +28,6 @@ const STYLE = `/* Studio · 布局层（原子样式来自 tokens.css） */
 /* 左栏 */
 .v-studio .rail { position: sticky; top: 68px; }
 .v-studio .rail-title { font-size: var(--fs-footnote); font-weight: 500; color: var(--label-2); margin: 0 0 7px 6px; }
-.v-studio .rail-foot { margin-top: 20px; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .v-studio .card-item {
   display: flex; align-items: center; gap: 12px; width: 100%;
   padding: 9px 11px; border: 0; border-radius: var(--r-md);
@@ -105,8 +104,6 @@ const STYLE = `/* Studio · 布局层（原子样式来自 tokens.css） */
   background: var(--fill-1); border: 0; border-radius: var(--r-sm);
   padding: 10px 11px; max-height: 168px; overflow: auto; white-space: pre-wrap;
 }
-.v-studio .footer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); }
-.v-studio .footer-bar .grow { flex: 1 0 100%; order: -1; height: 0; }
 
 /* 学习界面 */
 .v-studio .learn-msg-row { display: flex; justify-content: flex-end; }
@@ -417,8 +414,6 @@ function renderEditor(root) {
         <span class="rail-title">我的角色</span>
       </div>
       <div data-cards></div>
-      <div class="rail-foot">
-      </div>
     </aside>
 
     <main>
@@ -513,11 +508,6 @@ function renderEditor(root) {
         <div class="compiled-text" data-compiled></div>
       </details>
 
-      <div class="footer-bar">
-        <span class="grow"></span>
-        <button class="btn" data-ai>AI 帮我写</button>
-        <button class="btn" data-golearn>去学习 →</button>
-      </div>
     </aside>
   </div>`;
 
@@ -794,13 +784,6 @@ function renderEditor(root) {
       }
     });
   }
-  root.querySelector('[data-ai]')?.addEventListener('click', () => window.__toast?.('AI 写卡：给三个关键词就能生成整张卡'));
-  root.querySelector('[data-discard]')?.addEventListener('click', () => window.__toast?.('已放弃本次修改'));
-  root.querySelector('[data-golearn]').addEventListener('click', () => {
-    state.view = 'learn';
-    paint(root);
-  });
-
   paintAll();
 }
 

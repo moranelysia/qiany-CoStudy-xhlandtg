@@ -276,7 +276,18 @@ function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
     button.className = 'btn ghost'
     button.dataset.wrapReport = ''
     button.textContent = '查看学习报告 →'
-    button.onclick = () => t.closest('.v-comp')?.querySelector<HTMLButtonElement>('[data-learn-report]')?.click()
+    const openReport = window.costudy.learnReportOpen
+    button.onclick = async () => {
+      button.disabled = true
+      try {
+        const result = await openReport(sessionId || undefined)
+        window.__toast?.(result.ok ? '学习报告已生成' : result.error || '生成失败')
+      } catch {
+        window.__toast?.('暂时无法生成学习报告，请重试。')
+      } finally {
+        button.disabled = false
+      }
+    }
     row.append(button)
   }
 }
@@ -770,8 +781,6 @@ async function loadOpening(): Promise<string | null> {
 let lastSig = ''
 /** 上一次把内容画进的那个 thread 元素；变体重建后它会换一个新的，必须重画 */
 let renderedEl: HTMLElement | null = null
-/** 上一次画进界面的消息条数（清空按钮上要显示"清空 N 条"） */
-let lastMsgCount = 0
 
 window.__costudyResetCompanionView = () => {
   lastSig = ''
@@ -823,7 +832,6 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
       (messages.at(-1)?.text ?? '') +
       '|' +
       pending.map((item) => item.id).join(',')
-    lastMsgCount = messages.length
     if (sig === lastSig && t === renderedEl) return
 
     const resumeId = resumeModule?.session === meta.id ? resumeModule.id : undefined
@@ -891,130 +899,6 @@ async function renderHistory(openLatestGenerated = false): Promise<void> {
   }
 }
 
-/* ==========================================================
-   清空聊天记录
-   ==========================================================
-   入口放在学习页头部（「联网查一下 / 改所学内容」旁边），**不放进 dock**：
-   dock 里全是"发送"这类高频正向动作，把不可撤销的删除摆在发送键旁边，
-   手一滑就是整段清零。
-
-   两次点击才算确认：第一次按钮变红字「再点一次，清空 N 条」，4 秒不点自动收回。
-   不用 window.confirm —— 阻塞式原生弹窗脚本自检点不了（--uitest 吃过这个亏），
-   风格也和整屏玻璃对不上。
-
-   数据侧：主进程把原 jsonl 挪进 记忆/会话/已删除/（可捞回来），
-   索引归零回到「开场」。retrieval 只扫 会话/*.jsonl，备份不会被召回。
-   ========================================================== */
-let clearTimer = 0
-
-function paintClearButton(btn: HTMLButtonElement, armed: boolean): void {
-  btn.toggleAttribute('data-armed', armed)
-  btn.textContent = armed ? (lastMsgCount > 0 ? '再点一次，清空 ' + lastMsgCount + ' 条' : '再点一次') : '清空对话'
-  btn.style.cssText = armed ? 'flex:none;color:#c0392b;background:rgba(255,69,58,.12)' : 'flex:none'
-}
-
-async function doClearMessages(btn: HTMLButtonElement): Promise<void> {
-  const api = window.costudy
-  window.clearTimeout(clearTimer)
-  if (!api?.sessionClear) return
-  btn.disabled = true
-  btn.textContent = '清空中…'
-  try {
-    const res = await api.sessionClear(sessionId)
-    if (!res?.ok) {
-      window.__toast?.('没清掉：' + (res?.error ?? '未知错误'))
-      return
-    }
-    // 指纹和已画元素都清掉，强制 renderHistory 重画（否则会被"内容没变"挡回去）
-    lastSig = ''
-    renderedEl = null
-    lastMsgCount = 0
-    await renderHistory()
-    window.__toast?.(res.removed > 0 ? '已清空 ' + res.removed + ' 条聊天记录' : '本来就没有记录')
-  } catch (e) {
-    window.__toast?.('清空失败：' + String((e as Error)?.message ?? e))
-  } finally {
-    btn.disabled = false
-    paintClearButton(btn, false)
-  }
-}
-
-function ensureClearButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
-  if (!top || top.querySelector('[data-clear-thread]')) return
-  const btn = document.createElement('button')
-  btn.type = 'button'
-  btn.className = 'btn ghost'
-  btn.setAttribute('data-clear-thread', '')
-  btn.title = document.documentElement.dataset.platform === 'web'
-    ? '清空此浏览器的当前对话记录'
-    : '删除这个会话的聊天记录（原记录备份在 记忆/会话/已删除/）'
-  paintClearButton(btn, false)
-  btn.addEventListener('click', (ev) => {
-    ev.preventDefault()
-    ev.stopPropagation()
-    if (busy) {
-      window.__toast?.('这条回复还没回来，等一下再清')
-      return
-    }
-    if (btn.hasAttribute('data-armed')) {
-      void doClearMessages(btn)
-      return
-    }
-    paintClearButton(btn, true)
-    window.clearTimeout(clearTimer)
-    clearTimer = window.setTimeout(() => paintClearButton(btn, false), 4000)
-  })
-  top.appendChild(btn)
-}
-
-function ensureLearnSettingsButton(): void {
-  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
-  if (!top || top.querySelector('[data-learn-model]')) return
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'btn ghost'
-  button.dataset.learnModel = ''
-  button.textContent = '模型设置'
-  button.addEventListener('click', () => void openSettings())
-  top.appendChild(button)
-}
-
-/**
- * 学习计划抽屉中的「学习报告」按钮：把当前会话导出成一份可打印的 HTML。
- *
- * 为什么用导出而不是在页面上画图表：报告能截图、能打印、能直接贴进比赛材料，
- * 而且不用碰原型 UI 的渲染逻辑（那里动一下容易连锁坏）。
- */
-function ensureReportButton(): void {
-  // 浏览器体验版没有 learnReportOpen（报告要读主进程的会话状态），不挂一个点不动的按钮
-  if (!window.costudy?.learnReportOpen) return
-  const top = document.querySelector<HTMLElement>('.v-comp [data-learn-tools]')
-  if (!top || top.querySelector('[data-learn-report]')) return
-  const btn = document.createElement('button')
-  btn.type = 'button'
-  btn.className = 'btn ghost'
-  btn.setAttribute('data-learn-report', '')
-  btn.textContent = '学习报告'
-  btn.title = '导出本节课的七阶段进度、知识点掌握度、检验结果与错题'
-  btn.addEventListener('click', async (ev) => {
-    ev.preventDefault()
-    ev.stopPropagation()
-    const api = window.costudy
-    if (!api?.learnReportOpen) return
-    btn.disabled = true
-    try {
-      const result = await api.learnReportOpen(sessionId || undefined)
-      window.__toast?.(result.ok ? '学习报告已生成' : result.error || '生成失败')
-    } catch {
-      window.__toast?.('暂时无法生成学习报告，请重试。')
-    } finally {
-      btn.disabled = false
-    }
-  })
-  top.appendChild(btn)
-}
-
 async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok: boolean; error?: string; warning?: string }> {
   const api = window.costudy
   const t = thread()
@@ -1027,7 +911,6 @@ async function submitQuiz(origin: string, answer: QuizSubmission): Promise<{ ok:
     if (result.ok) {
       autoContinue = isDesktop() && result.newlyRecorded === true
       if (thread() === t && sessionId === origin) {
-        lastMsgCount += 1
         void api.sessionEnsure().then((data) => {
           const meta = data as SessionMeta | null
           if (meta?.id === origin && thread() === t && sessionId === origin) paintLearningPhase(t, meta.progress)
@@ -1165,7 +1048,6 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     const follow = nearThreadBottom(t)
     if (!result.ok) {
       if (result.queued) {
-        if (stillHere()) lastMsgCount += 1
       }
       if (quizFollowupId) window.__toast?.(result.error ?? '作答已保存，自动讲解暂时失败。')
       else showSendError(result.error ?? '未知错误', result.queued, result.requiresModel, result.outboxId, result.busy)
@@ -1238,7 +1120,6 @@ async function send(text: string, input?: HTMLInputElement, interactive = false,
     void speak(quiz ? [result.reply, quizQuestionText(quiz)].filter(Boolean).join('\n') : result.reply ?? '')
     if (!isDesktop() && result.sessionId) sessionId = result.sessionId
     if (thread() === t) {
-      lastMsgCount += quizFollowupId ? 1 : 2
       window.dispatchEvent(new Event('costudy:turn-complete'))
       if (isDesktop()) {
         void api.sessionEnsure().then((data) => {
@@ -1455,9 +1336,6 @@ export function installLearnSession(): void {
     mathBtn.removeAttribute('data-on')
     dock?.append(ctxRing, mathBtn)
     comp?.appendChild(mathPad)
-    ensureClearButton()
-    ensureLearnSettingsButton()
-    ensureReportButton()
     paintSearchToggle()
     void refreshCtx()
     void renderHistory()

@@ -3,19 +3,17 @@
    Axis: CONVERSATIONAL AUTHORING.
    You never touch a slider unless you want to. The AI interviews you
    and writes the card. Learning is a warm chat with a floating dock;
-   the plan lives in a collapsible drawer so it never crowds the chat.
+   the plan lives in the study sidebar so it never crowds the chat.
    Motion story: messages rise in; dock popover scales from its trigger.
    ========================================================== */
 import { esc, sliderRow, toggleRow, segmented, avatar, bindSlider, blurSwap } from './ui.js';
 import { DIMS, TEACHING, TEMPLATES, PRESETS, PREVIEW_PROMPTS } from './data.js';
-import { openTopicDialog } from '../topic-ui';
 
 /**
  * 当前学习主题（学段 / 科目 / 今天的目标），来自 记忆/学习主题.json。
  */
 let topic = { stage: '', course: '', goal: '' };
 let topicRoot = null;
-let planRequest = 0;
 
 function courseText() {
   return topic.course || '伴学对话';
@@ -46,30 +44,6 @@ function paintLearnHeader(root) {
     root.querySelectorAll(selector).forEach((node) => {
       if (node.textContent !== value) node.textContent = value;
     });
-  }
-}
-
-async function refreshLearnPlan(root) {
-  const panel = root?.querySelector('[data-learn-plan]');
-  if (!panel || !state.drawerOpen || panel.hasAttribute('data-study-plan-active')) return;
-  const request = ++planRequest;
-  const current = () => request === planRequest && root === topicRoot && panel.isConnected && !panel.hasAttribute('data-study-plan-active');
-  try {
-    const data = await window.costudy?.learnOverview?.();
-    if (!data) throw new Error('学习计划不可用');
-    if (!current()) return;
-    const { counts } = data.profile;
-    const total = data.session?.total ?? 0;
-    const progress = total > 0 ? '本节已学 ' + data.session.taught + '/' + total + ' 个知识点' : '';
-    const summary = [progress, '知识点 ' + counts.points + ' 个', '待复习 ' + counts.dueToday + ' 条'].filter(Boolean);
-    const due = data.due.slice(0, 5);
-    panel.innerHTML =
-      '<div class="small">' + esc(summary.join(' · ')) + '</div>' +
-      (due.length
-        ? '<ul class="plan-due">' + due.map((point) => '<li>' + esc(point.name) + '</li>').join('') + '</ul>'
-        : '<p class="small muted">今天暂无到期待复习内容。</p>');
-  } catch {
-    if (current()) panel.textContent = '暂时无法读取学习计划。收起后重新打开可重试。';
   }
 }
 
@@ -453,11 +427,6 @@ const STYLE = `/* Companion · 布局层 */
 .v-comp .dock-btn.send { background: var(--blue); color: #fff; }
 .v-comp .dock-btn.send:hover { background: var(--blue-press); }
 
-.v-comp .drawer { margin-top: 16px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--bg-elevated); }
-.v-comp .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.v-comp .learn-drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.v-comp .learn-drawer-actions .btn { white-space: nowrap; }
-.v-comp .plan-due { margin: 8px 0 0; padding-left: 20px; font-size: var(--fs-subhead); }
 .v-comp .hidden { display: none; }
 
 /* 伴学对话占用顶栏余下的高度。窗口很矮时由舞台承接滚动，输入条仍可到达。 */
@@ -507,7 +476,9 @@ body:has(#stage .v-comp .learn-wrap) {
 
 /* 顶部两块不参与滚动 */
 .v-comp .learn-top,
-.v-comp .goal-mini { flex: 0 0 auto; }
+.v-comp .goal-mini { flex: 0 0 auto; display:flex; align-items:center; gap:8px; }
+.v-comp .goal-mini b { flex:none; }
+.v-comp .goal-mini [data-learn-goal] { min-width:0; overflow-wrap:anywhere; }
 
 .v-comp .learn-chart { min-width: 0 !important; }
 
@@ -606,7 +577,6 @@ body:has(#stage .v-comp .learn-wrap) {
 }
 
 /* 抽屉展开时不要挤压消息区到不可用 */
-.v-comp .drawer { flex: 0 0 auto; max-height: 38vh; overflow-y: auto; }
 `;
 
 const INTERVIEW = [
@@ -630,7 +600,6 @@ let state = {
   nickname: '同学',
   dims: JSON.parse(JSON.stringify(DIMS)),
   teaching: JSON.parse(JSON.stringify(TEACHING)),
-  drawerOpen: false,
   messages: [],
   input: '',
 };
@@ -837,23 +806,8 @@ function renderLearn(root) {
 
       <div class="learn-thread" data-thread></div>
 
-      <div class="drawer ${state.drawerOpen ? '' : 'hidden'}" data-drawer>
-        <div class="drawer-head">
-          <span style="font-size:12.5px;font-weight:600">学习计划</span>
-          <button class="btn ghost" style="height:22px;padding:0 7px;font-size:11px" data-close>收起</button>
-        </div>
-        <div class="learn-drawer-actions" data-learn-tools role="group" aria-label="会话操作">
-          <button class="btn ghost" type="button" data-topic-edit>改所学内容</button>
-        </div>
-        ${web
-          ? `<div class="small">当前学习目标：<span data-learn-goal>${esc(goalText())}</span></div>
-             <div class="small muted" style="margin-top:8px">掌握度、复习计划和正式学习报告可在桌面版使用。<a href="./trial.html">查看试学示例</a></div>`
-          : '<div data-learn-plan role="status" class="small muted">正在读取学习计划…</div>'}
-      </div>
-
       ${web ? '<div class="web-attach-tray" data-attach-tray aria-label="待发送附件" hidden></div>' : ''}
       <div class="dock">
-        <button class="dock-btn" data-toggle-drawer aria-label="学习计划" aria-expanded="${state.drawerOpen}" title="学习计划">计划</button>
         ${web
           ? `<input type="file" data-attach-input aria-label="选择附件" multiple hidden>
              <button class="dock-btn" type="button" data-web-attach aria-label="添加附件" hidden>附件</button>`
@@ -870,21 +824,7 @@ function renderLearn(root) {
     state.mode = 'interview';
     renderInterview(root);
   });
-  // 改所学内容：改完弹窗会派发 costudy:topic-changed，mount 里的监听负责重渲染
-  root.querySelector('[data-topic-edit]')?.addEventListener('click', () => {
-    void openTopicDialog();
-  });
-  root.querySelector('[data-learn-plan]')?.addEventListener('costudy:study-plan-detached', () => void refreshLearnPlan(root));
-  const planToggle = root.querySelector('[data-toggle-drawer]');
-  const setDrawerOpen = (open) => {
-    state.drawerOpen = open;
-    planToggle.setAttribute('aria-expanded', String(open));
-    root.querySelector('[data-drawer]').classList.toggle('hidden', !open);
-    if (open) void refreshLearnPlan(root);
-  };
-  planToggle.addEventListener('click', () => setDrawerOpen(!state.drawerOpen));
-  root.querySelector('[data-close]')?.addEventListener('click', () => setDrawerOpen(false));
-  root.querySelectorAll('.dock-btn:not([data-toggle-drawer], [data-web-attach])').forEach((b) =>
+  root.querySelectorAll('.dock-btn:not([data-web-attach])').forEach((b) =>
     b.addEventListener('click', () => window.__toast?.(b.title || '操作'))
   );
 }
@@ -904,9 +844,6 @@ export function mount(root) {
   loadTopic(root)
   if (!mount.listening) {
     mount.listening = true
-    for (const event of ['costudy:turn-complete', 'costudy:session-updated']) {
-      window.addEventListener(event, () => void refreshLearnPlan(topicRoot))
-    }
     window.addEventListener('costudy:topic-changed', (e) => {
       const next = e.detail
       if (next && typeof next === 'object') topic = next
@@ -927,7 +864,6 @@ export function mount(root) {
     nickname: '同学',
     dims: JSON.parse(JSON.stringify(DIMS)),
     teaching: JSON.parse(JSON.stringify(TEACHING)),
-    drawerOpen: false,
     messages: [],
     input: '',
   };

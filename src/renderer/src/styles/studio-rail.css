@@ -25,10 +25,3 @@
   padding: 0 12px !important;
   font-size: 13px !important;
 }
-
-
-/* ---- 学习者画像入口：interactions.ts 里写死了 28px / 12px ---- */
-.v-studio .rail-foot [data-profile] {
-  height: 34px !important;
-  font-size: 13px !important;
-}

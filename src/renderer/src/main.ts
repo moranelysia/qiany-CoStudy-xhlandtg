@@ -1,19 +1,13 @@
 import { installInteractions } from './interactions'
-import { installSettingsEntry } from './settings-ui'
 import { installAccountEntry } from './account-ui'
 import { openOverview } from './overview'
 import { showOnboarding } from './onboarding'
-import { installPolishEntry } from './polish-ui'
-import { installProfileEntry } from './profile-ui'
-import { installM3Entry } from './m3-ui'
 import { installModeHomeEntry } from './mode-home'
-import { installCardViewEntry } from './card-view'
 import { installLearnSession } from './learn-ui'
 import { installRoleSwitch } from './role-switch-ui'
 import { installParamsToggle } from './params-ui'
 import { installWindowControls } from './window-controls'
 import { disableNativeTooltips } from './tooltip'
-import { installVoiceEntry } from './voice-entry'
 import { motionAllowed, pageTransition, type Dir } from './page-transition'
 import { installHealthBanner } from './health-ui'
 import { installModePill } from './mode-ui'
@@ -441,13 +435,8 @@ function boot(): void {
   installAppHeader(stage)
 
   ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = (ids?: string[]) => void openOverview('current', ids)
-  installSettingsEntry()
   installAccountEntry()
-  installPolishEntry()
-  installProfileEntry()
-  installM3Entry()
   installModeHomeEntry()
-  installCardViewEntry()
   installLearnSession()
   installRoleSwitch()
   installParamsToggle()
@@ -459,7 +448,6 @@ function boot(): void {
   installInteractions()
   installScrollShade()
 disableNativeTooltips()
-installVoiceEntry()
 installHealthBanner()
 installModePill()
 // 文字框的 WebGL 液态玻璃：自动扫描 .input / .textarea，给它们套一层画布宿主
