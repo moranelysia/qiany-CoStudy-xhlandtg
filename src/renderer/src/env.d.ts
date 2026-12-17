@@ -344,8 +344,6 @@ declare global {
         session: { phase: string; goal: string; taught: number; total: number } | null
       }>
 
-      /** 生成并打开本节课的学习报告（自包含 HTML，可打印/截图） */
-      learnReportOpen: (sessionId?: string) => Promise<{ ok: boolean; path?: string; error?: string }>
       activeCard: () => Promise<{
         name: string
         emoji: string
@@ -371,7 +369,7 @@ declare global {
         remove: (planId: string) => Promise<boolean>
         togglePoint: (payload: { planId: string; stageId: string; pointId: string; done?: boolean }) => Promise<StudyPlan | null>
         setStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlan | null>
-        completeStage: (payload: { planId: string; stageId: string; reportOnly?: boolean }) => Promise<StudyPlanCompleteResult>
+        completeStage: (payload: { planId: string; stageId: string }) => Promise<StudyPlanCompleteResult>
         sourcePreview: (payload: { planId: string; stageId: string }) => Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null>
       }
 

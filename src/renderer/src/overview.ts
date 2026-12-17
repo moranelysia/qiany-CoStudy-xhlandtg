@@ -187,7 +187,6 @@ function render(data: Overview, scope: 'current' | 'all', tab: OverviewTab = 'we
         <span class="ov-title">学习成果</span>
         <p class="ov-sub">${esc(subParts.join(' · '))}</p>
       </div>
-      <button type="button" class="ov-report" data-ov-report>当前学习报告</button>
       <button class="ov-close" type="button" data-ov-close aria-label="关闭">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
       </button>
@@ -261,7 +260,6 @@ ${knowledgeStyles}
   margin-bottom: 18px;
 }
 .ov-head-l { min-width: 0; flex:1; }
-.ov-report { border:0; background:#eef3ef; color:#344e43; border-radius:999px; padding:8px 12px; font:inherit; font-size:14px; cursor:pointer }
 .ov-title {
   display: block;
   font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25;
@@ -457,16 +455,6 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
   }
 
   dismiss = close
-  const report = box.querySelector<HTMLButtonElement>('[data-ov-report]')!
-  report.hidden = !api.learnReportOpen || !data.session || scope !== 'current'
-  report.onclick = async () => {
-    report.disabled = true
-    try {
-      const result = await api.learnReportOpen()
-      if (!result.ok) window.__toast?.('当前学习报告暂不可用')
-    } catch { window.__toast?.('报告打开失败，请稍后重试') }
-    finally { report.disabled = false }
-  }
   box.querySelector('[data-ov-close]')?.addEventListener('click', close)
   mask.addEventListener('click', (e) => {
     if (e.target === mask) close()
@@ -496,7 +484,6 @@ export async function openOverview(scope: 'current' | 'all' = 'current', yesterd
       }
       data = snapshot
       scope = next
-      report.hidden = !api.learnReportOpen || !data.session || scope !== 'current'
       listEl.scrollTop = 0
       scopes.forEach(control => {
         const selected = control === btn

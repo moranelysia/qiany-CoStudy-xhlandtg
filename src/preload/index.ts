@@ -385,9 +385,6 @@ const api = {
   practiceVariant: (id: string, version: number): Promise<boolean> => ipcRenderer.invoke('learn:practice-variant', id, version),
   reviewPractice: (answer: import('../shared/practice').PracticeAnswer): Promise<boolean> => ipcRenderer.invoke('learn:review-practice', answer),
   learnOverview: (scope?: 'current' | 'all' | 'home'): Promise<OverviewPayload> => ipcRenderer.invoke('learn:overview', scope),
-  /** 生成并打开本节课的学习报告（自包含 HTML） */
-  learnReportOpen: (sessionId?: string): Promise<{ ok: boolean; path?: string; error?: string }> =>
-    ipcRenderer.invoke('learn:report', sessionId),
 
   /** 当前学习主题：学段 / 课程 / 今天的目标（可改，存 记忆/学习主题.json） */
   learnTopic: (): Promise<{ stage: string; course: string; goal: string; updatedAt: string }> =>
@@ -423,7 +420,7 @@ const api = {
       ipcRenderer.invoke('plan:toggle-point', payload),
     setStage: (payload: { planId: string; stageId: string }): Promise<StudyPlan | null> =>
       ipcRenderer.invoke('plan:set-stage', payload),
-    completeStage: (payload: { planId: string; stageId: string; reportOnly?: boolean }): Promise<StudyPlanCompleteResult> =>
+    completeStage: (payload: { planId: string; stageId: string }): Promise<StudyPlanCompleteResult> =>
       ipcRenderer.invoke('plan:complete-stage', payload),
     sourcePreview: (payload: { planId: string; stageId: string }): Promise<{ title: string; refs: string[]; chunks: MaterialChunk[] } | null> =>
       ipcRenderer.invoke('plan:source-preview', payload),

@@ -268,28 +268,6 @@ function paintLearningPhase(t: HTMLElement, phase?: LearnPhaseStatus): void {
     if (label.textContent !== text) label.textContent = text
   }
   row.hidden = false
-  const link = row.querySelector('[data-wrap-report]')
-  if (phase.phase !== 'wrap') link?.remove()
-  else if (!link && window.costudy?.learnReportOpen) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'btn ghost'
-    button.dataset.wrapReport = ''
-    button.textContent = '查看学习报告 →'
-    const openReport = window.costudy.learnReportOpen
-    button.onclick = async () => {
-      button.disabled = true
-      try {
-        const result = await openReport(sessionId || undefined)
-        window.__toast?.(result.ok ? '学习报告已生成' : result.error || '生成失败')
-      } catch {
-        window.__toast?.('暂时无法生成学习报告，请重试。')
-      } finally {
-        button.disabled = false
-      }
-    }
-    row.append(button)
-  }
 }
 
 function nearThreadBottom(t: HTMLElement): boolean {

@@ -69,12 +69,6 @@ function reviewPoint(point) {
   openLearn()
 }
 
-function openOverview() {
-  const open = window.__costudyOpenOverview
-  if (typeof open === 'function') open()
-  else window.__toast?.('学情浮层还没就绪')
-}
-
 function readAccountNickname() {
   try {
     const raw = window.localStorage.getItem('costudy.account.v1')
@@ -98,7 +92,6 @@ export function mount(stage) {
             <h1 class="hm-title" data-hm-title data-hm-hi>欢迎回来，今天也一起进步</h1>
           </div>
           <div class="hm-hero-r">
-            ${web ? '' : '<button class="hm-material" type="button" data-hm-results>学习成果</button>'}
             ${web ? '<a class="hm-material" href="./trial.html">试学一道题</a>' : ''}
             ${window.costudy?.studyPlan ? `<button class="hm-material" type="button" data-add-material>${ICON.books}添加资料</button>` : ''}
             <button class="hm-cta" type="button" data-hm-start>开始学习${ICON.arrow}</button>
@@ -203,12 +196,6 @@ export function mount(stage) {
   on('[data-hm-start]', () => {
     const start = stage.querySelector('[data-hm-start]')
     if (start?.dataset.action === 'correction') return window.__costudyOpenOverview?.([start.dataset.practice])
-    if (start?.dataset.action === 'report') {
-      void window.costudy.learnReportOpen(start.dataset.session).then(r => {
-        if (!r.ok) window.__toast?.('报告暂时无法打开')
-      }).catch(() => window.__toast?.('报告暂时无法打开'))
-      return
-    }
     if (start?.dataset.action === 'review') return reviewPoint(start.dataset.point)
     if (start?.dataset.session || start?.dataset.plan) window.dispatchEvent(new Event('costudy:resume-plan'))
     if (start?.dataset.module) window.dispatchEvent(new CustomEvent('costudy:resume-module',
@@ -217,7 +204,6 @@ export function mount(stage) {
   })
   on('[data-add-material]', () => window.dispatchEvent(new Event('costudy:open-study-plan-dialog')))
   on('[data-hm-role]', () => setActiveIndex(0))
-  on('[data-hm-results]', openOverview)
 
   const lifecycle = new AbortController()
   const syncGreeting = () => {
@@ -515,9 +501,6 @@ async function fill(stage, signal) {
         label = '开始复习'
         start.dataset.action = 'review'
         start.dataset.point = due[0].name
-      } else if (resume && phase === 'wrap' && api.learnReportOpen) {
-        label = '查看学习报告'
-        start.dataset.action = 'report'
       } else if (resume) label = '继续学习'
       start.innerHTML = label + ICON.arrow
     }

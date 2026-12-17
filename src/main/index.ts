@@ -83,7 +83,6 @@ import { asksForCurrentTime, buildToolRouterGuide, useStandaloneDiagram } from '
 import { addMistake, listMistakes } from './learn/mistakes'
 import { lessonEvidence } from './learn/evidence'
 import { resumeLesson } from './learn/resume'
-import { buildSessionReportHtml } from './learn/report'
 import { listPoints } from './learn/points'
 import { formatDeclaredForPrompt, readDeclaredProfile, saveDeclaredProfile } from './learn/profile-form'
 import {
@@ -850,44 +849,6 @@ ipcMain.handle('learn:overview', (_event, scope?: string) => {
         }
       : null,
   }
-})
-
-/**
- * 学习报告：把这一节课的状态渲染成一份自包含 HTML 并打开。
- *
- * 走"导出文件"而不是改界面渲染：报告能打印、能截图、能直接进比赛材料，
- * 也不用去改原型 UI 的 MutationObserver 逻辑。
- */
-ipcMain.handle('learn:report', async (_e, id?: string) => {
-  const meta = id ? listSessions(config.dataDir).find((item) => item.id === id) : currentSession(config.dataDir)
-  if (!meta?.count) return { ok: false, error: '先在这段对话中完成一轮伴学，再生成学习报告。' }
-  const session = loadSessionState(config.dataDir, meta, config.stage)
-  const scope = activeStudyPlanRef(config.dataDir) ?? null
-  const { due, evidence, mistakes: written, practice } = lessonEvidence(config.dataDir, meta.id, scope)
-  const stage = scope && getActivePlan(config.dataDir)?.stages.find(s => s.id === scope.stageId)
-  const mixedSession = loadMessages(config.dataDir, meta.id).some(m => m.role === 'assistant' && !inScope(m.studyPlan, scope))
-  const mistakes = [...written, ...practice.rows.map(r => ({
-    point: r.point, errorType: r.stage === 'passed' ? '复测通过' : r.stage === 'retest' ? '待复测' : '待订正',
-    wrongStep: r.question, recurrences: r.history.filter(h => h.kind === '复测' && !h.correct).length,
-    lastSeenAt: r.history.at(-1)?.at ?? '',
-  }))].sort((a,b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
-    .slice(0,5)
-    .map((m) => ({
-      point: m.point,
-      errorType: m.errorType,
-      wrongStep: m.wrongStep,
-      recurrences: m.recurrences,
-    }))
-  const file = join(config.dataDir, '学习报告-' + session.id + '.html')
-  try {
-    writeFileSync(file, buildSessionReportHtml({ session, due, mistakes, evidence, practice, mixedSession, scopeLabel: stage?.title || (scope ? "当前教材阶段" : "自主学习") }), 'utf8')
-  } catch (err) {
-    return { ok: false, error: (err as Error).message }
-  }
-  const openError = await shell.openPath(file).catch(() => '无法打开文件')
-  return openError
-    ? { ok: false, path: file, error: '报告已保存。可从学习数据目录打开：' + file }
-    : { ok: true, path: file }
 })
 
 /* ---------- IPC：TTS（引擎实现搬自 Cyrene-Agent，MIT） ---------- */
@@ -3377,7 +3338,7 @@ if (isCardViewTest || isChatWorkTest) {
           }))()`))
 
           /* ---------- 死按钮是否接上真实行为 ---------- */
-          // 学习成果已集中到首页。
+          // 学习成果已集中到账号菜单。
           await run("window.__costudyOpenOverview()")
           await new Promise((r) => setTimeout(r, 700))
           const ov = (await run(`(() => {

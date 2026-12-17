@@ -1,6 +1,6 @@
 import { boostRequest, calcPlanProgress, practiceEvidence, practiceProgress } from '../../../shared/study-plan'
 /**
- * 教材学习方案侧栏与实时学习报告卡片。
+ * 教材学习方案侧栏与学习总结卡片。
  *
  * 与 companion.js / learn-ui.ts 解耦，通过 MutationObserver 自动挂载到 `.v-comp .learn-wrap`。
  * 已完成项和练习记录分别展示，保留既有勾选与完成阶段流程。
@@ -142,7 +142,6 @@ const CSS = `
 .sp-kp-bar { height: 5px; border-radius: 999px; background: #ece8e0; overflow: hidden; }
 .sp-kp-bar i { display: block; height: 100%; border-radius: 999px; background: #2f4d41; transition: width 260ms ease; }
 .sp-kp-meta { font-size: 11px; color: #8c877f; display: flex; align-items: center; justify-content: space-between; }
-.sp-report-actions { display: flex; flex-direction: column; gap: 7px; }
 .sp-secondary-btn {
   width: 100%; height: 32px; border-radius: 999px; border: 1px solid #dcd7ce;
   background: #ffffff; color: #2f4d41; font: inherit; font-size: 12.5px; font-weight: 600;
@@ -206,7 +205,7 @@ const CSS = `
 }
 .sp-empty b { color: #1c1917; font-size: 15px; }
 
-/* 对话流里的阶段学习报告卡片 */
+/* 对话流里的阶段学习总结卡片 */
 .sp-sum-card {
   flex-basis: 100%;
   margin: 6px 0 10px;
@@ -340,11 +339,7 @@ function buildSummaryInnerHtml(
     <div class="sp-sum-head">
       <div>
         <span class="sp-sum-badge">${
-          isDone
-            ? summary.isGraduation
-              ? '本阶段练习进度已满'
-              : '本阶段练习进度已满 · 学习报告'
-            : `📊 阶段实时学习报告 · 核验练习进度 ${stagePct}%`
+          isDone ? '本阶段练习进度已满' : '核验练习进度 ' + stagePct + '%'
         }</span>
         <h3 class="sp-sum-title">${esc(stage.title)}</h3>
       </div>
@@ -459,7 +454,7 @@ function bindSummaryButtons(
     navigator.clipboard
       ?.writeText(summary.markdown)
       .then(
-        () => window.__toast?.('已复制学习报告 Markdown'),
+        () => window.__toast?.('已复制学习总结 Markdown'),
         () => window.__toast?.('复制失败，请手动选中复制'),
       )
   })
@@ -481,8 +476,8 @@ function bindSummaryButtons(
   })
 }
 
-function openSummaryModal(plan: StudyPlan, stage: StudyStage, reportOnly = false): void {
-  const summary = reportOnly ? stage.progressReport : stage.summary
+function openSummaryModal(plan: StudyPlan, stage: StudyStage): void {
+  const summary = stage.summary
   if (!summary) return
   ensureStyle()
   const mask = document.createElement('div')
@@ -581,13 +576,13 @@ async function switchStage(planId: string, stageId: string): Promise<void> {
   paintAll()
 }
 
-async function handleCompleteStage(planId: string, stageId: string, reportOnly = false): Promise<void> {
+async function handleCompleteStage(planId: string, stageId: string): Promise<void> {
   const api = window.costudy?.studyPlan
   if (!api || completingStageId) return
   completingStageId = stageId
   paintAll()
   try {
-    const res = await api.completeStage({ planId, stageId, reportOnly })
+    const res = await api.completeStage({ planId, stageId })
     if (!res.ok || !res.plan || !res.completedStage || !res.summary) {
       window.__toast?.(res.error || '生成阶段总结失败')
       return
@@ -597,7 +592,7 @@ async function handleCompleteStage(planId: string, stageId: string, reportOnly =
     cachedPlan = active
     appendSummaryCardToThread(res.plan, res.completedStage, res.summary, res.nextStage ?? null)
     window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: active }))
-    const nextSt = reportOnly ? null : active.stages[active.activeStageIndex]
+    const nextSt = active.stages[active.activeStageIndex]
     if (nextSt) {
       window.dispatchEvent(
         new CustomEvent('costudy:topic-changed', {
@@ -609,7 +604,7 @@ async function handleCompleteStage(planId: string, stageId: string, reportOnly =
         }),
       )
     }
-    window.__toast?.(reportOnly ? '已生成当前学习报告' : '已完成本阶段并生成学习总结')
+    window.__toast?.('已完成本阶段并生成学习总结')
   } catch (err) {
     window.__toast?.('生成总结出错：' + (err instanceof Error ? err.message : String(err)))
   } finally {
@@ -706,11 +701,6 @@ function buildPlanHtml(plan: StudyPlan | null): string {
           : `<button class="sp-complete-btn" type="button" data-sp-complete="${esc(activeStage.id)}" ${isBusy ? 'disabled' : ''}>
               ${isBusy ? '正在生成…' : '完成本阶段并生成总结'}
             </button>`}
-        <div class="sp-report-actions">
-          <button class="sp-icon-btn" type="button" data-sp-report="${esc(activeStage.id)}" ${isBusy ? 'disabled' : ''}>生成当前学习报告</button>
-          ${activeStage.progressReport
-            ? `<button class="sp-icon-btn" type="button" data-sp-view-report="${esc(activeStage.id)}">查看上次学习报告</button>` : ''}
-        </div>
       </div>
 
       ${
@@ -799,15 +789,6 @@ function bindPlanEvents(container: HTMLElement, plan: StudyPlan | null): void {
         })
         if (updated) window.dispatchEvent(new CustomEvent('costudy:plan-changed', { detail: updated }))
       })()
-    }),
-  )
-  container.querySelectorAll<HTMLElement>('[data-sp-report]').forEach((button) =>
-    button.addEventListener('click', () => void handleCompleteStage(plan.id, button.dataset.spReport ?? '', true)),
-  )
-  container.querySelectorAll<HTMLElement>('[data-sp-view-report]').forEach((button) =>
-    button.addEventListener('click', () => {
-      const stage = plan.stages.find((item) => item.id === button.dataset.spViewReport)
-      if (stage) openSummaryModal(plan, stage, true)
     }),
   )
   container.querySelectorAll<HTMLElement>('[data-sp-src]').forEach((b) =>

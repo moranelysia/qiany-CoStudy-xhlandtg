@@ -1,5 +1,5 @@
 /**
- * 阶段实时学习报告（严格基于系统监测到的真实学习进度与做题数据生成）。
+ * 阶段学习总结（严格基于系统监测到的真实学习进度与做题数据生成）。
  *
  * 规则：
  *   - 绝不强制将未掌握阶段标为 completed；
@@ -101,7 +101,7 @@ function buildSummaryMarkdown(
 ): string {
   const stagePct = summary.stageProgressPercent ?? calcStageProgress(stage)
   const lines: string[] = [
-    `# ${summary.stageCompleted ? '阶段通关学习报告' : '阶段实时学习报告'} · ${stage.title}`,
+    `# 阶段学习总结 · ${stage.title}`,
     `> 所属方案：《${plan.title}》 · 生成时间：${summary.generatedAt.slice(0, 16).replace('T', ' ')} · 本阶段核验练习进度：${stagePct}%`,
     '',
     '## 一、当前阶段进展',
@@ -221,7 +221,6 @@ export async function completeStageWithSummary(options: {
   dataDir: string
   planId: string
   stageId: string
-  reportOnly?: boolean
   client: LlmClient | null
   card: CharacterCard
   recentMessages: Array<{ role: string; text: string }>
@@ -233,7 +232,6 @@ export async function completeStageWithSummary(options: {
   if (idx < 0) return { ok: false, error: '找不到指定的学习阶段。' }
 
   const stage = plan.stages[idx]
-  const reportOnly = options.reportOnly === true
   const nextStage = plan.stages[idx + 1] ?? null
   const stagePct = calcStageProgress(stage)
   const stageCompleted = stage.keyPoints.length > 0 && stage.keyPoints.every((k) => (k.progress || 0) >= 100)
@@ -256,7 +254,7 @@ export async function completeStageWithSummary(options: {
 
     const sys = [
       `你是伴学角色「${card.name}」（称呼对方「${card.cosplay.address || '同学'}」）。`,
-      '请严格基于系统监测到的【真实学习进度与做题数据】生成一份「阶段实时学习报告」。',
+      '请严格基于系统监测到的【真实学习进度与做题数据】生成一份「阶段学习总结」。',
       '练习进度与独立掌握程度不同，不要把手动完成或对话次数当作掌握证据。',
       '1. 严禁虚构学习进度！每个知识点的 progress 必须严格等于系统给出的核验练习进度，从未学习过的知识点进度就是 0%，评语必须如实说明尚未学习。',
       '2. 对于核验练习进度 < 100% 的知识点：必须给出具体、可执行的 improvementPlan（说明要提升到 100% 还需要掌握哪些更高级的公式/思路、多做哪类题、如何提高准确率），并指定 boostAction（"teach"=先讲思路与公式，"quiz"=直接出题练习提准确率，"both"=先补讲再出题），encouragement 留空串。',
@@ -400,10 +398,9 @@ export async function completeStageWithSummary(options: {
       ...ev, delayedCheck: currentStage.keyPoints.find(k => k.id === ev.pointId)?.delayedCheck,
     })),
   }
-  if (reportOnly) currentStage.progressReport = updatedReport
-  else currentStage.summary = updatedReport
+  currentStage.summary = updatedReport
   const now = new Date().toISOString()
-  if (!reportOnly && currentStage.status !== 'completed') {
+  if (currentStage.status !== 'completed') {
     currentStage.status = 'completed'
     currentStage.completedAt = currentStage.completedAt ?? now
     for (const kp of currentStage.keyPoints) {
@@ -437,7 +434,7 @@ export async function completeStageWithSummary(options: {
     completedStage: saved.stages[currentStage.index],
     summary: updatedReport,
     stageCompleted: currentStage.status === 'completed',
-    nextStage: !reportOnly && saved.activeStageIndex !== currentStage.index && activePlan?.id === current.id
+    nextStage: saved.activeStageIndex !== currentStage.index && activePlan?.id === current.id
       ? saved.stages[saved.activeStageIndex] ?? null : null,
   }
 }

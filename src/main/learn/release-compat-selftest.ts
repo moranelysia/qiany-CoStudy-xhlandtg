@@ -8,8 +8,6 @@ import { writeAgentState } from './profile-auto'
 import { selectDecision, type Decision } from './adaptive'
 import { lessonEvidence } from './evidence'
 import { listPoints } from './points'
-import { buildSessionReportHtml } from './report'
-import { createSession as newLesson } from './session'
 import { practiceView, recordPractice, reviewPractice } from './practice'
 import { quizIntent } from '../../shared/quiz-set'
 import { inclineDrawing, drawInclineReply } from './incline-diagram'
@@ -160,8 +158,8 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert(ref)
   let finish!: (body: string) => void
   const waiting = new Promise<string>((resolve) => { finish = resolve })
-  const report = completeStageWithSummary({
-    dataDir: root, ...ref, reportOnly: true,
+  const stageCompletion = completeStageWithSummary({
+    dataDir: root, ...ref,
     card: normalizeCard({}, ''),
     recentMessages: [],
     client: { name: 'local-test', model: 'test', complete: () => waiting },
@@ -170,14 +168,20 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(tracked?.stages[1].keyPoints[0].quizTotal, 1)
   assert.equal(trackStudyPlanProgress(root, { ...ref, stageId: 'stage-1', kind: 'quiz', question: '开口方向', correct: true }), null)
   finish('{}')
-  assert.equal((await report).ok, true)
+  assert.equal((await stageCompletion).ok, true)
   const updated = readPlanById(root, legacy.id)
   assert(updated)
   assert.deepEqual(updated.stages[0], legacy.stages[0])
   assert.equal(updated.stages[1].keyPoints[0].quizTotal, 1)
   assert.equal(updated.stages[1].keyPoints[0].done, true)
   assert.equal(updated.stages[1].keyPoints[0].mastery, 1 / 3)
-  assert.equal(updated.stages[1].progressReport?.pointEvaluations[0].quizTotal, 1)
+  assert.equal(updated.stages[1].summary?.pointEvaluations[0].quizTotal, 1)
+  // Simulate an older plan with a saved progress snapshot before completion.
+  updated.stages[1].progressReport = updated.stages[1].summary
+  delete updated.stages[1].summary
+  updated.stages[1].status = 'active'
+  delete updated.stages[1].completedAt
+  updated.activeStageIndex = 1
   assert.equal(updated.stages[1].summary, undefined)
   assert.equal(updated.stages[1].status, 'active')
   assert.equal(updated.activeStageIndex, 1)
@@ -310,8 +314,6 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert(recordPractice(root, vocab, [verified], [1]))
   assert(!recordPractice(root, vocab, [verified], [0]))
   assert.equal(listPoints(root).find(p => p.name === 'eager')?.mastery, 0.35)
-  const htmlReport = buildSessionReportHtml({ session: newLesson('初中'), practice: practiceView(root, 'local') })
-  assert(htmlReport.includes('首答正确 2 / 3') && htmlReport.includes('复测通过 1') && htmlReport.includes('本地核验 1 题'))
   const trail = learningTrail(lessonEvidence(root, 'local').evidence.find(e => e.name === '词汇')!)
   assert.deepEqual(trail, {first:'1 / 2',correction:'1 / 1',retest:'1 / 1',status:'复测通过'})
   const roleA = createSession(root, '', { cardId: 'role-test-A' })
@@ -360,11 +362,9 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert(resume.pending.includes('一道题'))
   appendMessage(root, roleA.id, 'assistant', '角色讲解样例', undefined, {studyPlan:scope,explains:'one'})
   const traced = lessonEvidence(root, roleA.id, scope)
-  const traceHtml = buildSessionReportHtml({session:newLesson('高中'),evidence:traced.evidence,practice:traced.practice})
-  assert(traceHtml.includes('角色讲解样例') && traceHtml.includes('测试教材.pdf p.3') &&
-    traceHtml.includes('词汇原文') && !traceHtml.includes('<script>测试'))
+  assert(traced.evidence.some(e => e.attempts.some(a => a.material)))
   assert(!lessonEvidence(root,roleB.id,scope).evidence[0].attempts[0].material)
-  console.log('[QUIZTEST] PASS source snapshots, escaped report, role isolation, yesterday and retest counts')
+  console.log('[QUIZTEST] PASS source snapshots, role isolation, yesterday and retest counts')
   const unrelated = { ...scope, stageId:'other' }
   appendMessage(root,roleA.id,'assistant','其他阶段原文',undefined,{studyPlan:unrelated,observed:{seen:[],taught:['其他阶段']}})
   appendMessage(root,roleA.id,'user','怎样分解这个式子？')
@@ -374,14 +374,8 @@ export async function verifyReleaseCompatibility(): Promise<void> {
     {studyPlan:scope,observed:{seen:[],taught:['新概念甲','新概念乙']},adaptivePoint:'新概念甲',
       adaptiveStep:'visual',teaching:{label:'换种方式看',reason:'上次读图出现困难'}})
   const scoped = lessonEvidence(root,roleA.id,scope)
-  const pdf = buildSessionReportHtml({session:newLesson('高中'), scopeLabel:'当前阶段', mixedSession:true,
-    evidence:scoped.evidence,practice:scoped.practice})
-  assert(pdf.includes('同次讲解') && pdf.includes('上次读图出现困难') && pdf.includes('尚无后续作答'))
-  assert(pdf.includes('怎样分解这个式子') && pdf.includes('建议先学') && pdf.includes('同源 · 测试教材'))
-  assert(!pdf.includes('其他阶段原文') && !pdf.includes('<script>测试') && pdf.includes('暂无核验首答'))
-  const targets = [...pdf.matchAll(/href="#proof-(\d+)"/g)]
-  assert(targets.length >= 3 && targets.every(m => pdf.includes('id="proof-'+m[1]+'"')))
-  console.log('[QUIZTEST] PASS knowledge map, prerequisite links, scoped lesson, safe export and evidence anchors')
+  assert(scoped.evidence.some(e => e.name === '因式分解'))
+  assert(!scoped.evidence.some(e => e.name === '其他阶段'))
   const decisions: Decision[] = []
   const later = new Date(Date.now() + 25 * 3600000)
   const tomorrow = lessonEvidence(root, 'local', undefined, decisions, later)
@@ -412,7 +406,7 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   assert.equal(dailyCounts(root).total, 0)
   assert(loadMessages(root, roleA.id).length > 0)
   console.log('[QUIZTEST] PASS unassessed, scoped mistakes, roles, stage and all subjects')
-  console.log('[QUIZTEST] PASS verified mastery and session report')
+  console.log('[QUIZTEST] PASS verified mastery and session evidence')
   console.log('[QUIZTEST] PASS first attempts, replay and session isolation')
   const unbound = createSession(root)
   assert(appendMessage(root, unbound.id, 'user', '这是一段未标记角色的旧会话。').ok)
@@ -424,5 +418,5 @@ export async function verifyReleaseCompatibility(): Promise<void> {
   bindSessionCard(root, unbound.id, 'role-first')
   assert.equal(collectChunks(root, 'role-first')[0]?.sessionId, unbound.id)
   assert.equal(collectChunks(root, 'role-second').length, 0)
-  console.log('[GENUITEST] PASS v1.0.29 history, legacy completion, concurrent report and role ownership')
+  console.log('[GENUITEST] PASS v1.0.29 history, legacy completion, concurrent stage completion and role ownership')
 }
