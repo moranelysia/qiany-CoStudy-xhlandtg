@@ -1039,10 +1039,6 @@
       S.plugins.forEach(function (p) { if (p.id === id && p.kind === 'teaching') p.enabled = Boolean(on) })
       save(); return S.plugins
     },
-    workspaceGet: async function () {
-      return { root: '（浏览器版没有本地工作区）', fallback: '（不可用）' }
-    },
-
     // 统计
     studyToday: async function () {
       var seconds = S.studyByDay[dayKey(now())] || 0

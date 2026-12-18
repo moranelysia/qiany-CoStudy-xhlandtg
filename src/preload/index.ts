@@ -231,10 +231,6 @@ const api = {
   profileState: (): Promise<unknown> => ipcRenderer.invoke('profile:state'),
   profileSetEnabled: (enabled: boolean): Promise<unknown> => ipcRenderer.invoke('profile:set-enabled', enabled),
   profileUndo: (): Promise<unknown> => ipcRenderer.invoke('profile:undo'),
-  /** 代码工作区：范围之外的写入会弹窗要人点头 */
-  workspaceGet: (): Promise<unknown> => ipcRenderer.invoke('workspace:get'),
-  workspaceSet: (root: string): Promise<unknown> => ipcRenderer.invoke('workspace:set', root),
-  workspacePick: (): Promise<unknown> => ipcRenderer.invoke('workspace:pick'),
   healthCheck: (): Promise<unknown> => ipcRenderer.invoke('health:check'),
   chartsGet: (id: string): Promise<string | null> => ipcRenderer.invoke('charts:get', id),
   /** 选一张照片：主进程弹对话框、复制进 记忆/图片/，返回 id */
@@ -453,6 +449,13 @@ const api = {
   } satisfies CardsApi,
 }
 
-contextBridge.exposeInMainWorld('costudy', api)
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('costudy', api)
+  window.addEventListener('click', event => {
+    if (event.isTrusted && event.target instanceof Element && event.target.closest('.v-comp .dock [data-asr-mic]:not([data-on])')) {
+      ipcRenderer.send('mic:gesture')
+    }
+  }, true)
+}
 
 export type CostudyApi = typeof api

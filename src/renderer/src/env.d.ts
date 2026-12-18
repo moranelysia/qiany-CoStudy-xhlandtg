@@ -166,10 +166,6 @@ declare global {
       profileState: () => Promise<{ enabled: boolean; lastAt: string; lastCount: number; history: number }>
       profileSetEnabled: (enabled: boolean) => Promise<unknown>
       profileUndo: () => Promise<{ ok: boolean; at?: string; error?: string }>
-      /** 代码工作区：范围之外的写入会弹窗要人点头 */
-      workspaceGet: () => Promise<{ root: string; fallback: string }>
-      workspaceSet: (root: string) => Promise<{ root: string }>
-      workspacePick: () => Promise<{ canceled: boolean; root: string }>
       healthCheck: () => Promise<{ at: string; degraded: boolean; items: Array<{ id: string; label: string; ok: boolean; detail: string }> }>
       chartsGet: (id: string) => Promise<string | null>
   /** 选照片：主进程弹对话框、复制进 记忆/图片/ */

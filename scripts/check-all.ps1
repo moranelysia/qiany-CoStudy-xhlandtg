@@ -26,7 +26,6 @@ $modes = @(
   '--memsearchtest',
   '--permtest',
   '--codetest',
-  '--workspacetest',
   '--autoanalyzetest',
   '--layertest',
   '--cleartest',

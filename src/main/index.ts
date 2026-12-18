@@ -2,11 +2,12 @@ import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressSt
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE } from '../shared/learn-response'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, GeneratedActivity, UiRepair } from '../shared/generative-ui'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, shell, type IpcMainInvokeEvent } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { trustedIpc as ipcMain, protectWindow } from './window-policy'
 import { LEGACY_NAMES, ensureDirs, loadConfig } from './config'
 import type { CostudyConfig } from './config'
 import { CardStore } from './cards'
@@ -135,10 +136,9 @@ import { clearOutbox, listOutbox, pushOutbox, removeOutbox } from './outbox'
 import { withRetry } from './retry'
 import { formatRecall, searchSessions } from './learn/retrieval'
 import { buildAnalysisPrompt, historyCount, mergeProfile, parseAnalysis, readAgentState, undoLastMerge, writeAgentState } from './learn/profile-auto'
-import { runTool, setChartDataDir, setCodeWorkspace, currentCodeWorkspace, setNoteDataDir, toolNames, toolSchemas } from './tools'
+import { runTool, setChartDataDir, setNoteDataDir, toolNames, toolSchemas } from './tools'
 import { approvalFor } from './action-approval'
 import type { ToolPermission } from './tools'
-import { readWorkspace, setWorkspace } from './workspace'
 import { activateProfile, describeModels, removeProfile, upsertProfile } from './models'
 import { pushAsrAudio, startAsr, stopAsr } from './asr/costudy-service'
 import { synthesize as synthesizeSpeech } from './tts/costudy-service'
@@ -184,10 +184,9 @@ const isApplyTest = process.argv.includes('--applytest')
 const isDraftTest = process.argv.includes('--drafttest')
 const isChatWorkTest = process.argv.includes('--modetest')
 const isPermTest = process.argv.includes('--permtest')
+if (isPermTest) app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 /** 代码执行自检：真的把一段 JS 跑起来（走 runTool 这条和模型完全相同的路） */
 const isCodeTest = process.argv.includes('--codetest')
-/** 工作区自检：里面的写放行、外面的写要审批，拒绝就真的写不进去 */
-const isWorkspaceTest = process.argv.includes('--workspacetest')
 const isCardViewTest = process.argv.includes('--cardviewtest')
 /** 顶栏图层自检：保障条与灵动岛不能叠在一起（见 --layertest 的注释） */
 const isLayerTest = process.argv.includes('--layertest')
@@ -258,8 +257,6 @@ if (process.platform === 'win32') app.setAppUserModelId(config.appId)
   setBillingDataDir(config.dataDir)
   setChartDataDir(config.dataDir)
   setNoteDataDir(config.learningDir)
-  // 代码工作区：写操作只在这个目录里免审批，外面一律弹窗问人
-  setCodeWorkspace(readWorkspace(config.dataDir, config.codeWorkspaceDir))
 
   // 主进程异常兜底。
   // Electron 默认会弹"JavaScript error occurred in the main process"的模态框，
@@ -498,7 +495,7 @@ function createWindow(): BrowserWindow {
       preload: join(__dirnameEsm, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   })
 
@@ -545,13 +542,13 @@ function createWindow(): BrowserWindow {
     if (!isSmoke) win.show()
   })
 
-  const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (isDev && devUrl) {
-
-    void win.loadURL(devUrl)
-  } else {
-    void win.loadFile(join(__dirnameEsm, '../renderer/index.html'))
+  const devUrl = isDev && process.env.NODE_ENV === 'development' && process.env['ELECTRON_RENDERER_URL']
+  const entry = devUrl ? new URL(devUrl) : pathToFileURL(join(__dirnameEsm, '../renderer/index.html'))
+  if (devUrl && (!['localhost', '127.0.0.1', '[::1]'].includes(entry.hostname) || !['http:', 'https:'].includes(entry.protocol))) {
+    throw new Error('仅允许本机开发服务')
   }
+  protectWindow(win.webContents, entry.href)
+  void win.loadURL(entry.href)
 
   installDiag(win)
 
@@ -951,12 +948,15 @@ ipcMain.handle('charts:rerender', (_e, kind: string, args: unknown) =>
 ipcMain.handle('charts:meta', (_e, id: string) => readChartMeta(config.dataDir, String(id ?? '')))
 
 // 存 PNG：渲染端把 SVG 画到 canvas 转成 PNG 再传过来（Electron 主进程没有 SVG 光栅化能力）
+let testExportTarget: string | undefined
 ipcMain.handle('file:savePng', async (_e, payload: { base64?: string; name?: string; path?: string }) => {
   try {
     const b64 = String(payload?.base64 ?? '')
     if (!b64) return { ok: false, error: '没有图片数据' }
     const data = Buffer.from(b64.replace(/^data:image\/png;base64,/, ''), 'base64')
-    let target = String(payload?.path ?? '')
+    let target = testExportTarget || ''
+    testExportTarget = undefined
+    if (payload?.path && payload.path !== target) return { ok: false, error: '请通过保存对话框选择位置' }
     if (!target) {
       const picked = await dialog.showSaveDialog(BrowserWindow.getAllWindows()[0], {
         title: '保存 PNG',
@@ -1031,7 +1031,9 @@ ipcMain.handle('file:saveAs', async (_e, payload: { source?: string; id?: string
       data = Buffer.from(svg, 'utf8')
       suggested = '图-' + id + '.svg'
     }
-    let target = String(payload?.path ?? '')
+    let target = testExportTarget || ''
+    testExportTarget = undefined
+    if (payload?.path && payload.path !== target) return { ok: false, error: '请通过保存对话框选择位置' }
     if (!target) {
       const picked = await dialog.showSaveDialog(BrowserWindow.getAllWindows()[0], {
         title: '保存图片',
@@ -1063,31 +1065,6 @@ ipcMain.handle('outbox:drop', (_e, id: string) => removeOutbox(config.dataDir, S
 ipcMain.handle('outbox:clear', () => {
   clearOutbox(config.dataDir)
   return []
-})
-
-/* ---------- IPC：代码工作区 ---------- */
-ipcMain.handle('workspace:get', () => ({
-  root: readWorkspace(config.dataDir, config.codeWorkspaceDir),
-  fallback: config.codeWorkspaceDir,
-}))
-ipcMain.handle('workspace:set', (_e, root: string) => {
-  const next = setWorkspace(config.dataDir, String(root ?? ''), config.codeWorkspaceDir)
-  setCodeWorkspace(next)
-  return { root: next }
-})
-ipcMain.handle('workspace:pick', async () => {
-  const win = BrowserWindow.getAllWindows()[0]
-  const picked = await dialog.showOpenDialog(win, {
-    title: '选择代码工作区',
-    properties: ['openDirectory', 'createDirectory'],
-    defaultPath: readWorkspace(config.dataDir, config.codeWorkspaceDir),
-  })
-  if (picked.canceled || !picked.filePaths[0]) {
-    return { canceled: true, root: readWorkspace(config.dataDir, config.codeWorkspaceDir) }
-  }
-  const next = setWorkspace(config.dataDir, picked.filePaths[0], config.codeWorkspaceDir)
-  setCodeWorkspace(next)
-  return { canceled: false, root: next }
 })
 
 /* ---------- IPC：自动画像 ---------- */
@@ -1122,10 +1099,11 @@ ipcMain.handle('asr:use-local', () => {
 
 /* ---------- IPC：用系统浏览器打开链接（联网结果的出处） ---------- */
 ipcMain.handle('shell:openExternal', (_e, url: string) => {
-  const target = String(url ?? '').trim()
-  // 只放行 http(s)：别让界面里任何字符串变成 file:// 或自定义协议的执行入口
-  if (!/^https?:\/\//i.test(target)) return false
-  void shell.openExternal(target)
+  if (typeof url !== 'string' || url.length > 4096) return false
+  let target: URL
+  try { target = new URL(url) } catch { return false }
+  if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password) return false
+  void shell.openExternal(target.href).catch(() => {})
   return true
 })
 
@@ -3467,7 +3445,7 @@ if (isCardViewTest || isChatWorkTest) {
           setNoteDataDir(config.learningDir)
           rmSync(noteDir, { recursive: true, force: true })
         }
-        const win = new BrowserWindow({ show: false, webPreferences: { preload: join(__dirnameEsm, '../preload/index.js'), contextIsolation: true, sandbox: false } })
+        const win = new BrowserWindow({ show: false, webPreferences: { preload: join(__dirnameEsm, '../preload/index.js'), contextIsolation: true, sandbox: true } })
         try {
           await win.loadURL('data:text/html,<body></body>')
           const wc = win.webContents
@@ -3484,6 +3462,26 @@ if (isCardViewTest || isChatWorkTest) {
             const result = await Promise.race([pending, new Promise<null>(resolve => setTimeout(() => resolve(null), 1500))])
             checks.push({ name: '单次确认 ' + yes, ok: result === yes && !await gate.approve(preview) })
           }
+          const fixture = mkdtempSync(join(app.getPath('temp'), 'policy-'))
+          try {
+            const page = join(fixture, 'index.html')
+            writeFileSync(page, '<div class="v-comp"><div class="dock"><button data-asr-mic>Audio</button></div></div>')
+            protectWindow(wc, pathToFileURL(page).href)
+            await win.loadFile(page)
+            const run = (js: string) => wc.executeJavaScript(js)
+            checks.push({ name: '主页面通信', ok: await run("typeof require === 'undefined' && !('workspaceSet' in costudy) && costudy.info().then(Boolean)") })
+            checks.push({ name: '禁止弹窗与本地外链', ok: await run("window.open('about:blank') === null && costudy.openExternal('file:///test').then(v => !v)") })
+            checks.push({ name: '卡片隔离', ok: await run("new Promise(resolve=>{const f=document.createElement('iframe'); f.sandbox='allow-scripts'; addEventListener('message',e=>resolve(e.source===f.contentWindow && e.data==='undefined'),{once:true}); f.srcdoc='<script>parent.postMessage(typeof window.costudy, \"*\")</script>';document.body.append(f);setTimeout(()=>resolve(false),1500)})") })
+            const media = (kind: string) => run("navigator.mediaDevices.getUserMedia({" + kind + ":true}).then(s=>{s.getTracks().forEach(t=>t.stop());return true},()=>false)")
+            checks.push({ name: '默认禁止录音', ok: !await media('audio') })
+            wc.debugger.attach()
+            for (const type of ['mousePressed', 'mouseReleased']) await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 16, y: 16, button: 'left', clickCount: 1 })
+            wc.debugger.detach()
+            checks.push({ name: '点击语音后仅授权一次模拟录音', ok: await media('audio') && !await media('audio') })
+            checks.push({ name: '禁止摄像头', ok: !await media('video') })
+            await win.loadURL('data:text/html,<body></body>')
+            checks.push({ name: '非授权页面拒绝通信', ok: await run("costudy.info().then(()=>false,()=>true)") })
+          } finally { rmSync(fixture, { recursive: true, force: true }) }
         } finally { win.destroy() }
         const failed = checks.filter((c) => !c.ok).length
         for (const c of checks) console.log('[PERMTEST] ' + (c.ok ? 'ok  ' : 'FAIL') + '  ' + c.name + (c.detail ? '  (' + c.detail + ')' : ''))
@@ -3651,26 +3649,7 @@ if (isCardViewTest || isChatWorkTest) {
 
             const pts = await jsx.callTool('plot_points', { points: [[1, 2], [2, 1]] })
 
-            // 第三个服务：代码执行
-            const code = createAppMcpClient('mcp-yuancode-server.mjs', {
-              timeoutMs: 20000,
-              env: { COSTUDY_DATA_DIR: config.dataDir },
-            })
-            try {
-              await code.start()
-              const codeTools = await code.listTools()
-              checks.push({ name: 'yuancode tools/list', ok: codeTools.length === 1, detail: codeTools.map((t) => t.name).join(',') })
-              const ran = await code.callTool('run_code', { code: 'console.log(1+2+3)' })
-              checks.push({ name: 'run_code 能算出 6', ok: ran.ok && ran.text.trim() === '6', detail: ran.text.trim() })
-              const bad = await code.callTool('run_code', { code: 'throw new Error("boom")' })
-              checks.push({ name: '报错能被捕获', ok: bad.text.includes('boom'), detail: bad.text.slice(0, 40) })
-            } catch (err) {
-              checks.push({ name: 'yuancode 异常', ok: false, detail: err instanceof Error ? err.message : String(err) })
-            } finally {
-              code.stop()
-            }
-
-            // 第四个服务：英语练习
+            // 英语练习
             const eng = createAppMcpClient('mcp-easyenglish-server.mjs', { timeoutMs: 15000 })
             try {
               await eng.start()
@@ -5354,6 +5333,7 @@ if (isCardViewTest || isChatWorkTest) {
 
           // PNG 导出：走真实 IPC（传 path 跳过保存框；光栅化仍在页面里做）
           const pngPath = join(app.getPath('temp'), 'labshot-png-test.png')
+          testExportTarget = pngPath
           const pngOut = (await run(`(async () => {
             const canvas = document.createElement('canvas')
             canvas.width = 240
@@ -6144,19 +6124,11 @@ if (isCardViewTest || isChatWorkTest) {
         }
       })
     }
-    /* ---------- 代码执行自检：真的跑一段 JS ----------
-     * 为什么要单独一项：`--toolprobe` 只测了画电路，`--permtest` 只测"清单里有没有"。
-     * 从来没有任何自检真正执行过 run_code，所以「权限写死成只读」这种错误能一路全绿。
-     * 这里走的是模型调用的同一条路：runTool → MCP 子进程 → 沙箱目录。
-     * 沙箱指到临时目录，跑完就删，不碰真实 记忆/代码沙箱。
-     */
+    // 通过实际 runTool 路径核对 QuickJS 计算及资源限制。
     if (isCodeTest) {
       app.whenReady().then(async () => {
         const checks: Array<{ name: string; ok: boolean; detail?: string }> = []
-        const dir = mkdtempSync(join(app.getPath('temp'), 'codetest-'))
-        const realDir = config.dataDir
         try {
-          setChartDataDir(dir)
           const work: ToolPermission[] = ['read','write','exec']
           const chat: ToolPermission[] = ['read']
 
@@ -6179,82 +6151,19 @@ if (isCardViewTest || isChatWorkTest) {
           const noCode = await runTool('run_code', JSON.stringify({ code: '   ' }), work, async () => true)
           checks.push({ name: '空代码给提示而不是崩', ok: noCode.content.includes('缺少'), detail: noCode.content.slice(0, 20) })
 
-          // 跑完不该在沙箱里留临时文件
-          const left = existsSync(join(dir, '代码沙箱')) ? readdirSync(join(dir, '代码沙箱')).length : 0
-          checks.push({ name: '临时脚本跑完就删', ok: left === 0, detail: '剩 ' + left + ' 个' })
+          const run = (code: string) => runTool('run_code', JSON.stringify({ code }), work, async () => true)
+          const caps = await run('console.log([typeof process,typeof require,typeof fetch,typeof WebSocket,typeof document,typeof window].join(","))')
+          checks.push({ name: '无系统、网络及页面接口', ok: caps.content === Array(6).fill('undefined').join(',') })
+          checks.push({ name: '输出限长', ok: (await run('console.log("a".repeat(20000))')).content.includes('截断') })
+          checks.push({ name: '内存限制', ok: (await run('new ArrayBuffer(64000000)')).content.includes('有错误') })
+          checks.push({ name: '死循环中断', ok: (await run('while(true){}')).content.includes('时间限制') })
+          checks.push({ name: '中断后恢复', ok: (await run('console.log(7*6)')).content === '42' })
         } catch (err) {
           checks.push({ name: '自检本身没崩', ok: false, detail: err instanceof Error ? err.message : String(err) })
-        } finally {
-          setChartDataDir(realDir)
-          rmSync(dir, { recursive: true, force: true })
         }
         const failed = checks.filter((c) => !c.ok).length
         for (const c of checks) console.log('[CODETEST] ' + (c.ok ? 'ok  ' : 'FAIL') + '  ' + c.name + (c.detail ? '  (' + c.detail + ')' : ''))
         console.log('[CODETEST] result: ' + (failed === 0 ? 'PASS' : 'FAIL (' + failed + ')'))
-        app.exit(failed === 0 ? 0 : 1)
-      })
-    }
-    /* ---------- 工作区自检：里面的写放行、外面的写要审批 ----------
-     * 验的是**真**隔离：拒绝之后文件确实没生成，不是"界面说拒绝了"。
-     * 弹窗用 COSTUDY_APPROVE=allow/deny 旁路，自检里没人点按钮。
-     */
-    if (isWorkspaceTest) {
-      app.whenReady().then(async () => {
-        const checks: Array<{ name: string; ok: boolean; detail?: string }> = []
-        const push = (name: string, ok: boolean, detail?: string): void => {
-          checks.push({ name, ok, detail })
-        }
-        const ws = mkdtempSync(join(app.getPath('temp'), 'wstest-ws-'))
-        const outside = mkdtempSync(join(app.getPath('temp'), 'wstest-out-'))
-        const realWs = currentCodeWorkspace()
-        const prevAuto = process.env['COSTUDY_APPROVE']
-        const work: ToolPermission[] = ['read','write','exec']
-        const writeCode = (file: string): string =>
-          "import fs from 'node:fs'\nfs.writeFileSync(" + JSON.stringify(file) + ", 'x')\nconsole.log('written')\n"
-        try {
-          setCodeWorkspace(ws)
-          process.env['COSTUDY_APPROVE'] = 'deny'
-
-          const inWs = await runTool(
-            'run_code',
-            JSON.stringify({ code: "import fs from 'node:fs'\nfs.writeFileSync('rel.txt','hi')\nconsole.log('ok-rel')" }),
-            work, async () => true,
-          )
-          push('工作区内相对路径直接放行', inWs.content.includes('ok-rel') && existsSync(join(ws, 'rel.txt')), inWs.content.replace(/\s+/g, ' ').slice(0, 40))
-
-          const denyOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'deny.txt')) }), work, async () => true)
-          push('工作区外写入被拒且文件真没生成', denyOut.content.includes('已被拒绝') && !existsSync(join(outside, 'deny.txt')), denyOut.content.replace(/\s+/g, ' ').slice(0, 46))
-
-          process.env['COSTUDY_APPROVE'] = 'allow'
-          const allowOut = await runTool('run_code', JSON.stringify({ code: writeCode(join(outside, 'allow.txt')) }), work, async () => true)
-          push('批准后能写到工作区外', existsSync(join(outside, 'allow.txt')), allowOut.content.replace(/\s+/g, ' ').slice(0, 40))
-
-          process.env['COSTUDY_APPROVE'] = 'deny'
-          const readOut = await runTool(
-            'run_code',
-            JSON.stringify({ code: "import fs from 'node:fs'\nconsole.log('read:' + fs.readFileSync(" + JSON.stringify(join(outside, 'allow.txt')) + ", 'utf8'))" }),
-            work, async () => true,
-          )
-          push('工作区外读取不受限', readOut.content.includes('read:x'), readOut.content.replace(/\s+/g, ' ').slice(0, 30))
-
-          const cmd = await runTool(
-            'run_code',
-            JSON.stringify({ code: "import cp from 'node:child_process'\nconsole.log(cp.execSync('echo hi').toString())" }),
-            work, async () => true,
-          )
-          push('起外部程序也要审批（默认拒）', cmd.content.includes('已被拒绝'), cmd.content.replace(/\s+/g, ' ').slice(0, 40))
-        } catch (err) {
-          push('自检本身没崩', false, err instanceof Error ? err.message : String(err))
-        } finally {
-          if (prevAuto === undefined) delete process.env['COSTUDY_APPROVE']
-          else process.env['COSTUDY_APPROVE'] = prevAuto
-          setCodeWorkspace(realWs)
-          rmSync(ws, { recursive: true, force: true })
-          rmSync(outside, { recursive: true, force: true })
-        }
-        const failed = checks.filter((c) => !c.ok).length
-        for (const c of checks) console.log('[WSTEST] ' + (c.ok ? 'ok  ' : 'FAIL') + '  ' + c.name + (c.detail ? '  (' + c.detail + ')' : ''))
-        console.log('[WSTEST] result: ' + (failed === 0 ? 'PASS' : 'FAIL (' + failed + ')'))
         app.exit(failed === 0 ? 0 : 1)
       })
     }
@@ -6596,6 +6505,7 @@ if (isCardViewTest || isChatWorkTest) {
           const hasSave = (await run("!!document.querySelector('.v-comp .img-box [data-save]')")) as boolean
           check('图上有「下载」按钮', hasSave === true)
           const target = join(app.getPath('temp'), 'phototest-saved.svg')
+          testExportTarget = target
           const savedFile = (await run(
             `window.costudy.saveAs({ source: 'photo', id: ${JSON.stringify(saved.id)}, path: ${JSON.stringify(target)} })`,
           )) as { ok: boolean; path?: string; bytes?: number; error?: string }
@@ -6605,29 +6515,26 @@ if (isCardViewTest || isChatWorkTest) {
             savedFile,
           )
 
-          // 7) 粘贴：往输入框里塞一个图片剪贴板，应该自动发出去并渲染成图片
-          const beforeCount = (await run("document.querySelectorAll('.v-comp .img-box').length")) as number
-          const pasted = (await run(`(() => {
+          // 离线时发送失败会撤回气泡。观察新增图片，并核对实际入库内容。
+          const pastedId = await run(`new Promise(resolve => {
             const input = document.querySelector('.v-comp .dock input.input')
-            if (!input) return { ok: false, why: 'no-input' }
+            if (!input) return resolve('')
+            const observer = new MutationObserver(records => {
+              for (const record of records) for (const node of record.addedNodes) {
+                const id = node.querySelector?.('.img-box')?.dataset.imgId
+                if (id) { observer.disconnect(); resolve(id); return }
+              }
+            })
+            observer.observe(document.body, {childList:true, subtree:true})
+            setTimeout(() => {observer.disconnect();resolve('')}, 2000)
             input.focus()
             const dt = new DataTransfer()
-            dt.items.add(new File([${JSON.stringify(svg)}], 'pasted.svg', { type: 'image/svg+xml' }))
+            dt.items.add(new File([${JSON.stringify(svg + ' ')}], 'pasted.svg', { type: 'image/svg+xml' }))
             input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-            return { ok: true }
-          })()`)) as { ok: boolean; why?: string }
-          await wait(1600)
-          const afterCount = (await run("document.querySelectorAll('.v-comp .img-box').length")) as number
-          check('输入框能粘贴图片', pasted.ok === true && afterCount > beforeCount, {
-            before: beforeCount,
-            after: afterCount,
-            why: pasted.why,
-          })
-          // 粘贴出来的那张图也是测试产物，记下来一起清掉
-          const pastedIds = (await run(`(() => {
-            return [...document.querySelectorAll('.v-comp .img-box')].map((el) => el.dataset.imgId || '').filter(Boolean)
-          })()`)) as string[]
-          for (const pid of pastedIds) if (!cleanupIds.includes(pid)) cleanupIds.push(pid)
+          })`) as string
+          if (pastedId) cleanupIds.push(pastedId)
+          check('输入框粘贴图片并保存', !!pastedId && pastedId !== saved.id &&
+            readImage(config.dataDir, pastedId)?.bytes === Buffer.byteLength(svg + ' '), pastedId)
 
           // 截一张"悬停时的小按钮"：鼠标停在最新的图上，下载按钮和复制按钮才会显示
           const hoverRect = (await run(`(() => {

@@ -32,7 +32,6 @@ export interface PluginItem {
 /** 能力插件 → 它依赖的 MCP 服务脚本 */
 const SERVER_FILE: Record<string, string> = {
   'mcp-jsxgraph': 'mcp-jsxgraph-server.mjs',
-  'mcp-yuancode': 'mcp-yuancode-server.mjs',
   'mcp-easy-english': 'mcp-easyenglish-server.mjs',
   'mcp-open-lab': 'mcp-lab-server.mjs',
 }
@@ -90,7 +89,7 @@ const DEFAULTS: PluginItem[] = [
   {
     id: 'mcp-yuancode',
     name: '代码执行',
-    desc: '跑一段代码看结果（沙箱，需确认）',
+    desc: '运行 JavaScript 教学计算，需单次确认',
     kind: 'capability',
     enabled: true,
     permission: 'exec',

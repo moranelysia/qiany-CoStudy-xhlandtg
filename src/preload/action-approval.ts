@@ -26,7 +26,7 @@ if (process.isMainFrame) {
     }
     add('strong', saved ? '笔记已保存' : note ? '保存这份笔记？' : '仅本次运行 JavaScript？')
     if (!saved) {
-      add('small', (note ? '' : '可读写代码工作区 · ') + preview.target)
+      add('small', preview.target)
       add('pre', preview.body || '')
     }
     const cancel = add('button', saved ? '关闭' : '取消')

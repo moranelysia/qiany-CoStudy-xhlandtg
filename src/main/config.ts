@@ -39,8 +39,6 @@ export interface CostudyConfig {
   projectRoot: string
   /** 用户的长期数据根目录：学习资料、记忆、角色卡都在这下面 */
   workspaceRoot: string
-  /** 默认代码工作区，已有的旧版默认目录优先沿用 */
-  codeWorkspaceDir: string
   /** 实际生效的配置文件路径（可能指向旧的 elysia.config.json） */
   configFile: string
   /** 配置文件解析出来的原始对象（给调试 / 迁移用） */
@@ -128,7 +126,6 @@ export function loadConfig(options: ConfigOptions): CostudyConfig {
   }
 
   const dataDir = pathValue('DATA_DIR', ['dataDir'], path.join(projectRoot, '记忆'))
-  const oldCodeWorkspace = path.join(projectRoot, '工作区')
   const stageRaw = envBoth('STAGE') ?? textOf(fileConfig, ['stage'])
   const stage: Stage = (STAGES as readonly string[]).includes(stageRaw ?? '')
     ? (stageRaw as Stage)
@@ -137,7 +134,6 @@ export function loadConfig(options: ConfigOptions): CostudyConfig {
   return {
     projectRoot,
     workspaceRoot,
-    codeWorkspaceDir: fs.existsSync(oldCodeWorkspace) ? oldCodeWorkspace : path.join(workspaceRoot, '工作区'),
     configFile,
     fileConfig,
     dataDir,

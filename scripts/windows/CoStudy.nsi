@@ -32,7 +32,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "CoStudy"
 !define MUI_ABORTWARNING
 !define MUI_ICON "${PAYLOAD}\${APP_ICON}"
 !define MUI_UNICON "${PAYLOAD}\${APP_ICON}"
-!define MUI_WELCOMEPAGE_TEXT "欢迎安装或升级伴学 CoStudy。升级会继续使用原有的学习数据和工作区。"
+!define MUI_WELCOMEPAGE_TEXT "欢迎安装或升级伴学 CoStudy。升级会继续使用原有的学习数据。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -53,6 +53,8 @@ FunctionEnd
 Section "安装 ${APP_NAME}"
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}\*.*"
+  Delete "$INSTDIR\app\scripts\mcp-yuancode-server.mjs"
+  Delete "$INSTDIR\app\scripts\lib\code-guard.mjs"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; CreateShortCut 使用 $OUTDIR 作为快捷方式的启动目录。

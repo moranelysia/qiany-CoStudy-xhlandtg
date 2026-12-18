@@ -5,7 +5,8 @@
  *   1. 启动时调用 `registerStudyPlanIpc({ ... })` 注册全部 `plan:*` IPC；
  *   2. 伴学回复拼装系统提示词时调用 `buildStudyPlanPromptBlock(dataDir, userText)`。
  */
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
+import { trustedIpc as ipcMain } from '../window-policy'
 import { isAbsolute } from 'node:path'
 import type { CharacterCard } from '../character'
 import type { LlmClient } from '../llm/client'

@@ -4,10 +4,10 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['quickjs-emscripten-core', '@jitl/quickjs-singlefile-browser-release-sync', '@jitl/quickjs-ffi-types'] })],
     build: {
       rollupOptions: {
-        input: resolve(__dirname, 'src/main/index.ts'),
+        input: { index: resolve(__dirname, 'src/main/index.ts'), 'calculation-worker': resolve(__dirname, 'src/main/calculation-worker.ts') },
       },
     },
   },

@@ -1,14 +1,7 @@
 /**
  * 工具注册表（P1 最小闭环）。
  *
- * 只放**不需要外部进程**的工具：查时间、算数这类。画图/代码执行会走 MCP（P2），
- * 不在这里，否则 P1 的调试会同时被权限、进程、协议三件事干扰。
- *
- * 权限按"副作用"分三档（见方案 P5），这里的工具都是 read：
- *   read  —— 只读，永远允许
- *   write —— 改工作区，需确认
- *   exec  —— 执行代码，仅 work 模式
- *
+ * 只读工具按需调用。笔记写入与教学计算需逐次确认。
  * 图表：工具执行 → SVG 存文件 → 只回 `[chart:xxxx]` 标记（见 charts.ts）。
  * 写盘失败会抛，绝不返回一个打不开的 id。
  */
@@ -17,8 +10,7 @@ import { createAppMcpClient } from './mcp-host/app-client'
 import { saveChart, saveChartMeta } from './charts'
 import { pluginUsable } from './plugins'
 import type { LabPreviewRequest, LabPreviewResult } from '../shared/lab-preview'
-import { beginApprovalSession, endApprovalSession } from './workspace-approval'
-import { ensureWorkspace } from './workspace'
+import { calculate } from './calculation'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -276,82 +268,13 @@ const saveNote: ToolDef = {
   },
 }
 
-/**
- * 跑代码（yuancode，走独立 MCP 服务）。
- *
- * 权限 exec —— 只有 work 模式可见。这是"分模式"最有价值的一条：
- * chat 里模型连这个工具的存在都不知道。
- */
-let codeClient: McpClient | null = null
-let codeClientKey = ''
-/** 代码工作区：index.ts 启动时 / 用户改设置时灌进来 */
-let codeWorkspace = ''
-
-/** 改工作区：env 只在子进程启动时给一次，所以必须重启 MCP 客户端 */
-export function setCodeWorkspace(root: string): void {
-  const next = String(root ?? '').trim()
-  if (next === codeWorkspace) return
-  codeWorkspace = next
-  codeClient?.stop()
-  codeClient = null
-  codeClientKey = ''
-}
-
-export function currentCodeWorkspace(): string {
-  return codeWorkspace
-}
-
-function ensureCodeClient(approval: string): McpClient {
-  const key = codeWorkspace + '|' + approval
-  if (codeClient && codeClient.running && codeClientKey === key) return codeClient
-  codeClient?.stop()
-  codeClient = createAppMcpClient('mcp-yuancode-server.mjs', {
-    timeoutMs: 20000,
-    env: {
-      COSTUDY_DATA_DIR: chartDataDir,
-      // 工作区 + 审批目录：守卫靠这两个变量决定"哪些写要问人"
-      COSTUDY_WORKSPACE: codeWorkspace,
-      COSTUDY_APPROVAL_DIR: approval,
-    },
-  })
-  codeClientKey = key
-  return codeClient
-}
-
 const runCode: ToolDef = {
   name: 'run_code',
   pluginId: 'mcp-yuancode',
-  description:
-    '运行一段 JavaScript（Node）并返回输出，适合验证算法或算数值。限制：3 秒超时、128MB 内存、不支持 Python。',
-  parameters: {
-    type: 'object',
-    properties: {
-      code: { type: 'string', description: '要运行的 JS 代码，用 console.log 输出结果' },
-      timeoutMs: { type: 'number', description: '超时毫秒，默认 3000' },
-    },
-    required: ['code'],
-  },
+  description: '单次确认后运行纯 JavaScript 教学计算。只支持同步计算，用 console.log 输出。无 Node.js、文件、网络、命令或模块。',
+  parameters: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] },
   permission: 'exec',
-  run: async (args) => {
-    const code = typeof args.code === 'string' ? args.code : ''
-    if (!code.trim()) return '缺少要运行的代码'
-    try {
-      const workspace = ensureWorkspace(codeWorkspace)
-      // 每轮开一次审批会话：清场、开始轮询子进程的写入请求
-      const approval = beginApprovalSession(workspace)
-      try {
-        const client = ensureCodeClient(approval)
-        if (!client.running) await client.start()
-        // 超时给到 2 分钟：等人在弹窗上点头的时间也算在里面（子进程那边等审批时不计时）
-        const res = await client.callTool('run_code', { code, timeoutMs: args.timeoutMs }, { timeoutMs: 120000 })
-        return res.ok ? res.text : '运行结束（有错误）：\n' + res.text
-      } finally {
-        endApprovalSession()
-      }
-    } catch (err) {
-      return '跑代码失败：' + (err instanceof Error ? err.message : String(err))
-    }
-  },
+  run: args => calculate(String(args.code)),
 }
 
 /**
@@ -1186,10 +1109,10 @@ export async function runTool(
       if (body.length > 50000) return { ok: false, content: '内容过长，未执行。' }
       const title = typeof args.title === 'string' ? args.title.trim() : ''
       if (note && !title) return { ok: false, content: '缺少笔记标题' }
-      const target = note ? noteTarget(title) : codeWorkspace
+      const target = note ? noteTarget(title) : '仅限计算，不可访问文件、网络或系统命令'
       if ((!note && name !== 'run_code') || !target || !approve || !await approve({ kind: note ? 'note' : 'code', target, body }))
         return { ok: false, content: note ? '未授权，笔记未保存。' : '未授权，代码未运行。' }
-      if (target !== (note ? noteTarget(title) : codeWorkspace)) return { ok: false, content: '目标已变化，未执行。' }
+      if (note && target !== noteTarget(title)) return { ok: false, content: '目标已变化，未执行。' }
       if (tool.pluginId && chartDataDir && !pluginUsable(chartDataDir, tool.pluginId)) return { ok: false, content: '代码执行已关闭。' }
     }
     const content = await tool.run(args)

@@ -97,7 +97,6 @@ try {
 程序和 MCP 工具：app\out 和 app\scripts
 会话、角色卡及设置：app\记忆（或已有配置指向的数据目录）
 学习资料：学习
-代码工作区：工作区（已选过的工作区或旧版已有工作区会继续使用）
 "@ | Set-Content -LiteralPath (Join-Path $payload '使用说明.txt') -Encoding utf8
 
     if ($verified) {
