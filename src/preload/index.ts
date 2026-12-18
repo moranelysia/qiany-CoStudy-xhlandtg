@@ -152,6 +152,8 @@ const api = {
 
   /** P1：会话 */
   sessionEnsure: (): Promise<unknown> => ipcRenderer.invoke('session:ensure'),
+  privacyOpen: (kind: 'notes' | 'chat' | 'data'): Promise<boolean> => ipcRenderer.invoke('privacy:open', kind),
+  privacyClear: (scope: 'chat' | 'all'): Promise<string> => ipcRenderer.invoke('privacy:clear', scope),
   sessionList: (): Promise<unknown[]> => ipcRenderer.invoke('session:list'),
   sessionMessages: (id: string): Promise<unknown[]> => ipcRenderer.invoke('session:messages', id),
   sessionCreate: (title: string): Promise<unknown> => ipcRenderer.invoke('session:create', title),

@@ -1672,6 +1672,7 @@ option,
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
+.acc-logout.acc-clear-data { color: #b42318; }
 .acc-logout:hover {
   background: #fef2f2;
   border-color: #fecaca;

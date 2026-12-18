@@ -1,3 +1,4 @@
+import { DRAFT_PREFIX } from '../../shared/learn-progress'
 import type { WebAttachment } from '../../shared/web-attachment'
 import { readChatStream } from '../../shared/chat-stream'
 import { transitionActivity, type GeneratedActivity, type UiRepair } from '../../shared/generative-ui'
@@ -100,7 +101,6 @@ window.addEventListener('costudy:review-point', event => {
   if (typeof point === 'string') reviewPoint = point.slice(0, 120)
 })
 const drafts = new Map<string, string>()
-const DRAFT_PREFIX = 'costudy.learn-draft.'
 const PROGRESS_LABEL: Record<LearnProgressStage, string> = {
   preparing: '正在读取这段对话…',
   searching: '正在查找资料…',

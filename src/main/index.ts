@@ -1,10 +1,11 @@
+import { clearLearningData, removeDrafts } from './learning-data'
 import { serviceFetch, serviceUrl, redact } from './privacy'
 import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressStage } from '../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE } from '../shared/learn-response'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
 import type { ActivityAction, GeneratedActivity, UiRepair } from '../shared/generative-ui'
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, type IpcMainInvokeEvent } from 'electron'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -149,6 +150,7 @@ import { synthesize as synthesizeSpeech } from './tts/costudy-service'
 Menu.setApplicationMenu(null)
 
 const isDev = !app.isPackaged
+const isDataTest = process.argv.includes('--datatest')
 const isSmoke = process.argv.includes('--smoke')
 const isSelfTest = process.argv.includes('--selftest')
 const isUiTest = process.argv.includes('--uitest')
@@ -224,7 +226,7 @@ const isAsrTest = process.argv.includes('--asrtest')
  * 配置在 app 就绪前就要读一部分（应用名要早于窗口创建）。
  * Electron 在 ready 之前就允许调用 getAppPath()。
  */
-if (isQuizTest || isGeneratedUiTest) {
+if (isQuizTest || isGeneratedUiTest || isDataTest) {
   const sandbox = mkdtempSync(join(tmpdir(), 'costudy-interactions-'))
   app.setPath('userData', sandbox)
   process.env.COSTUDY_WORKSPACE_ROOT = sandbox
@@ -485,7 +487,7 @@ function createWindow(): BrowserWindow {
     height: 800,
     minWidth: 900,
     minHeight: 640,
-    show: !isSmoke,
+    show: !isSmoke && !isDataTest,
     title: config.appName,
     icon: join(config.projectRoot, 'resources', 'costudy.ico'),
     transparent,
@@ -540,7 +542,7 @@ function createWindow(): BrowserWindow {
   })
 
   win.on('ready-to-show', () => {
-    if (!isSmoke) win.show()
+    if (!isSmoke && !isDataTest) win.show()
   })
 
   const devUrl = isDev && process.env.NODE_ENV === 'development' && process.env['ELECTRON_RENDERER_URL']
@@ -1514,6 +1516,44 @@ ipcMain.handle('card:chat-apply', (_e, payload: {
 /* ---------- 网页取文：本地抓取（兜底）---------- */
 // DeepSeek 现在有官方 Search / Fetch 了（见 deepseek-web.ts）。这里只留本地抓取做兜底：没配 Key、或站点拒绝官方抓取时用。
 /* ---------- P1：会话（消息落盘 + 多会话 + 阶段）---------- */
+ipcMain.handle('privacy:open', async (_event, kind: unknown) => {
+  const folder = kind === 'notes' ? join(config.learningDir, '笔记')
+    : kind === 'chat' ? join(config.dataDir, '会话')
+    : kind === 'data' ? config.dataDir : null
+  if (!folder) return false
+  try {
+    mkdirSync(folder, { recursive: true })
+    if (!lstatSync(folder).isDirectory()) return false
+    return !(await shell.openPath(folder))
+  } catch { return false }
+})
+
+let clearingData = false
+ipcMain.handle('privacy:clear', async ({ sender }, scope: unknown) => {
+  if (scope !== 'chat' && scope !== 'all') return '请选择清理范围。'
+  const chatOnly = scope === 'chat'
+  const win = BrowserWindow.fromWebContents(sender)
+  if (!win || clearingData || learningInFlight) return '请等当前操作完成后重试。'
+  clearingData = true
+  try {
+    const answer = dialog.showMessageBoxSync(win, {
+      type: 'warning', title: '数据与隐私', message: chatOnly ? '永久清除本机所有聊天记录？' : '永久清除本机学习数据？',
+      detail: (chatOnly ? '清除所有昵称的聊天、摘要、附件缓存和对话备份。学习成果、方案与长期记忆会保留。' : '所有本地昵称共用的学习数据都会清除，包括历史备份和旧版学习报告。原始教材、学习笔记、角色、账单和设置保留。') + '操作无法撤销，完成后应用会重启。',
+      buttons: ['取消', '永久清除'], defaultId: 0, cancelId: 0, noLink: true,
+    })
+    if (answer !== 1) return ''
+    await removeDrafts(sender)
+    if (learningInFlight) return '正在回复，请稍后重试。'
+    clearLearningData(config.dataDir, chatOnly)
+    // Terminate outstanding tasks and in-memory retrieval caches before re-opening.
+    app.relaunch()
+    app.exit(0)
+    return ''
+  } catch {
+    return '清理未完成，请检查目录权限或文件占用后重试。'
+  } finally { clearingData = false }
+})
+
 ipcMain.handle('session:list', () => listSessions(config.dataDir))
 ipcMain.handle('session:current', () => currentSession(config.dataDir))
 
@@ -1938,7 +1978,7 @@ ipcMain.handle('learn:activity', (event, sessionId: string, moduleId: string, ac
 })
 
 async function runLearnReply(sender: Electron.WebContents, payload: LearnRequest, retryMessages?: ReturnType<typeof loadMessages>, progress?: LearnProgress) {
-  if (learningInFlight) return { ok: false, busy: true, error: '上一条消息还在处理，草稿已保留。' }
+  if (learningInFlight || clearingData) return { ok: false, busy: true, error: '上一条消息还在处理，草稿已保留。' }
   learningInFlight = true
   try {
     return await completeLearnReply(sender, payload, retryMessages, progress)
@@ -2596,7 +2636,16 @@ ipcMain.handle('draft:get', (_e, id: string) => readDraft(config.dataDir, String
 ipcMain.handle('draft:drop', (_e, id: string) => ({ ok: dropDraft(config.dataDir, String(id ?? '')) }))
 /* ---------- 启动 ---------- */
 
-if (process.argv.includes('--privacytest')) {
+if (isDataTest) {
+  app.whenReady().then(async () => {
+    const { learningDataTest } = await import('./learning-data-selftest')
+    const win = createWindow()
+    await new Promise<void>(resolve => win.webContents.once('did-finish-load', () => resolve()))
+    await learningDataTest(win.webContents)
+    win.destroy()
+    app.quit()
+  }).catch(err => { console.error(err); app.exit(1) })
+} else if (process.argv.includes('--privacytest')) {
   app.whenReady().then(async () => {
     const { privacyTest } = await import('./privacy-selftest')
     await privacyTest()

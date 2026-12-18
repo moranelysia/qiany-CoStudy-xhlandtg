@@ -98,6 +98,8 @@ declare global {
       config: () => Promise<{ appName: string; stage: string }>
       /** P1：会话 */
       sessionEnsure: () => Promise<unknown>
+      privacyOpen?: (kind: 'notes' | 'chat' | 'data') => Promise<boolean>
+      privacyClear?: (scope: 'chat' | 'all') => Promise<string>
       sessionList: () => Promise<unknown[]>
       sessionMessages: (id: string) => Promise<unknown[]>
       sessionCreate: (title: string) => Promise<unknown>

@@ -1,3 +1,4 @@
+export const DRAFT_PREFIX = 'costudy.learn-draft.'
 import { hideActivityNotes } from './quiz-set'
 import { splitActivityFences } from './genui-protocol'
 import { stripLearnToolTraces } from './learn-response'

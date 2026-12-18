@@ -1,3 +1,4 @@
+import { openStudyPlanDialog } from './study-plan/dialog'
 import { openSettings } from './settings-ui'
 import { openOverview } from './overview'
 import { openModelsPanel } from './models-ui'
@@ -110,6 +111,78 @@ export function installAccountEntry(): void {
     document.removeEventListener('keydown', onKey)
   }
 
+  const showPrivacy = (): void => {
+    const panel = mask?.querySelector<HTMLElement>('.acc-panel')
+    if (!panel) return
+    const row = (action: string, label: string, verb: string) =>
+      `<button type="button" class="acc-item" data-local="${action}"><span class="acc-item-body acc-item-title">${label}</span><span class="acc-item-desc">${verb} →</span></button>`
+    panel.innerHTML = `
+      <div class="acc-auth">
+        <div class="acc-user-row">
+          <button class="acc-logout" type="button" data-local="back">← 返回</button>
+          <strong>数据与隐私</strong>
+        </div>
+        <p class="acc-item-desc">本机昵称共用学习数据，退出登录不会删除记录。</p>
+      </div>
+      <div class="acc-list">
+        ${row('chat', '聊天记录', '管理')}
+        ${row('profile', '学习记录', '查看成果')}
+        ${row('plans', '教材与学习方案', '管理')}
+        ${row('memory', '长期记忆', '管理')}
+        ${row('notes', '学习笔记', '打开目录')}
+        ${row('data', '本机数据', '打开目录')}
+      </div>
+      <p class="acc-item-desc">使用 AI 时，消息、所选附件和相关教材片段、记忆及学习记录可能发送至当前模型服务。云端语音功能会发送音频或朗读文本。</p>
+      <button type="button" class="acc-logout acc-clear-data" data-local="clear">清除本机学习数据</button>
+      <div hidden data-clear-scope>
+        <div hidden data-chat-scope>
+          <button type="button" class="acc-logout" data-local="folder">打开聊天目录</button>
+          <p class="acc-item-desc">清除全部聊天、输入草稿、待发送消息、图片、图表及交互状态。学习成果、方案和长期记忆中仍可能保留对话摘录。</p>
+        </div>
+        <p class="acc-item-desc" data-all-scope>将清除所有对话、输入草稿、待发送消息、图片和图表、学情、练习、方案、教材摘录及长期记忆。保留原始教材、笔记、角色、账单和设置。</p>
+        <button class="acc-logout" data-local="cancel" type="button">取消</button>
+        <button class="acc-logout acc-clear-data" data-local="confirm" type="button">继续清除</button>
+      </div>`
+    panel.scrollTop = 0
+    const clear = panel.querySelector<HTMLButtonElement>('[data-local="clear"]')!
+    let chatOnly = false
+    const scope = panel.querySelector<HTMLElement>('[data-clear-scope]')!
+    panel.querySelector<HTMLButtonElement>('[data-local="back"]')?.focus()
+    panel.querySelectorAll<HTMLButtonElement>('[data-local]').forEach(btn => {
+      btn.onclick = async () => {
+        const action = btn.dataset.local
+        if (action === 'back') {
+          renderPanel()
+          panel.querySelector<HTMLButtonElement>('[data-acc-act="privacy"]')?.focus()
+        } else if (action === 'chat' || action === 'clear' || action === 'cancel') {
+          chatOnly = action === 'chat'
+          scope.querySelector<HTMLElement>('[data-chat-scope]')!.hidden = !chatOnly
+          scope.querySelector<HTMLElement>('[data-all-scope]')!.hidden = chatOnly
+          scope.querySelector<HTMLButtonElement>('[data-local="confirm"]')!.textContent = chatOnly ? '清除聊天记录' : '继续清除'
+          clear.hidden = action !== 'cancel'
+          scope.hidden = !clear.hidden
+          const focus = clear.hidden ? scope.querySelector<HTMLButtonElement>('[data-local="cancel"]') : clear
+          focus?.focus()
+          if (clear.hidden) scope.scrollIntoView({ block: 'nearest' })
+        } else if (action === 'confirm') {
+          btn.disabled = true
+          try {
+            const error = await window.costudy!.privacyClear!(chatOnly ? 'chat' : 'all')
+            if (error) window.__toast?.(error)
+          } catch { window.__toast?.('清理未完成，请重试。') }
+          finally { btn.disabled = false; showPrivacy() }
+        } else if (action === 'folder' || action === 'data' || action === 'notes') {
+          if (!await window.costudy?.privacyOpen?.(action === 'folder' ? 'chat' : action)) window.__toast?.('目录无法打开，请检查访问权限。')
+        } else {
+          closeMenu()
+          if (action === 'plans') void openStudyPlanDialog()
+          else if (action === 'profile') void openOverview()
+          else if (action === 'memory') void openMemoryLibrary()
+        }
+      }
+    })
+  }
+
   const renderPanel = (): void => {
     if (!mask) return
     const user = readUser()
@@ -120,7 +193,7 @@ export function installAccountEntry(): void {
         <div class="acc-user-meta">
           <div class="acc-user-name">${esc(user.name)}</div>
         </div>
-        <button type="button" class="acc-logout" data-acc-logout>注销</button>
+        <button type="button" class="acc-logout" data-acc-logout>退出登录</button>
       </div>`
       : `
       <form class="acc-login-form" data-acc-form>
@@ -169,6 +242,7 @@ export function installAccountEntry(): void {
           <span class="acc-item-arr">→</span>
         </button>` : ''}
         ${document.documentElement.dataset.platform === 'web' ? '' : '<button type="button" class="acc-item" data-acc-act="permissions"><span class="acc-item-ico" aria-hidden="true">⚙</span><span class="acc-item-body"><span class="acc-item-title">能力与权限</span></span><span class="acc-item-arr">→</span></button>'}
+        ${window.costudy?.privacyClear ? '<button type="button" class="acc-item" data-acc-act="privacy"><span class="acc-item-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2M8 10v1"/></svg></span><span class="acc-item-body"><span class="acc-item-title">数据与隐私</span></span><span class="acc-item-arr">→</span></button>' : ''}
         <button type="button" class="acc-item" data-acc-act="models">
           <span class="acc-item-ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6 6h4v4H6z"/></svg></span>
           <span class="acc-item-body">
@@ -208,12 +282,13 @@ export function installAccountEntry(): void {
       writeUser(null)
       renderTrigger()
       renderPanel()
-      window.__toast?.('已注销')
+      window.__toast?.('已退出登录，学习记录保留在本机。')
     })
 
     panel.querySelectorAll<HTMLButtonElement>('[data-acc-act]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.accAct
+        if (act === 'privacy') return showPrivacy()
         closeMenu()
         if (act === 'api') void openSettings()
         else if (act === 'profile') void openOverview()
