@@ -3,7 +3,7 @@
  *
  * 能做的：
  *   · 角色卡 / 会话 / 设置 / 插件 / 模式 / 记忆库 / 统计 —— 全部存 localStorage
- *   · 对话 —— 浏览器直连 OpenAI 兼容接口（Key 只存在你自己的浏览器里）
+ *   · 对话 —— 浏览器直连 OpenAI 兼容接口（Key 仅存当前页面内存）
  *   · 朗读 —— Web Speech API（speechSynthesis）
  *
  * 做不到的（桌面版才有的能力）：
@@ -16,7 +16,7 @@
   var KEY = 'costudy.web.v1'
 
   /* 构建标记：用于确认浏览器加载的是哪一版桥接层 */
-  var BUILD = '20261210-web-study'
+  var BUILD = '20261218-privacy'
   try { window.__COSTUDY_WEB_BUILD = BUILD; console.info('[CoStudy] web bridge ' + BUILD) } catch (e) {}
   /* 角色卡默认值：字段与桌面端 CardDetail 对齐（src/preload 的 CardSummary / CardDetail）。
      dims / teaching / catchphrase 是角色工坊还在用的历史字段，保留以免旧数据丢失。 */
@@ -118,7 +118,7 @@
     return {
       cards: [DEFAULT_CARD],
       activeCardId: DEFAULT_CARD.id,
-      settings: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: '' },
+      settings: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
       mode: 'chat',
       plugins: defaultPlugins(),
       sessions: [{ id: 's-1', title: '第一次对话', createdAt: Date.now(), messages: [] }],
@@ -144,6 +144,11 @@
   }
 
   var S = load()
+  var sessionKey = ''
+  if (S.settings && 'apiKey' in S.settings) {
+    delete S.settings.apiKey
+    try { localStorage.setItem(KEY, JSON.stringify(S)) } catch (_) { console.warn('旧密钥未能清除，请清理本站存储。') }
+  }
   if (!Array.isArray(S.cards) || !S.cards.length) S.cards = [DEFAULT_CARD]
   // 旧版复制卡沿用原 ID。保留第一个 ID，给其余副本分配新 ID。
   var reservedCardIds = new Set(S.cards.map(function (card) { return card.id }))
@@ -295,6 +300,16 @@
   }
 
   // ---------- 模型调用 ----------
+  function connectionError(base, reuse) {
+    try {
+      var url = new URL(base)
+      if (!/^https?:\/\//i.test(base) || /[\\?#\s]/.test(base) || url.username || url.password) return '请填写不含账号、参数或片段的服务地址。'
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '远程服务需要使用 HTTPS。'
+      if (reuse && sessionKey && url.origin !== new URL(S.settings.baseUrl).origin) return '更换服务时，请重新填写对应密钥。'
+    } catch (_) { return '服务地址格式不正确。' }
+    return ''
+  }
+
   function endpoint(baseUrl) {
     var base = (baseUrl || '').replace(/\/+$/, '')
     if (!base) return ''
@@ -312,20 +327,15 @@
   }
 
   async function callModel(messages, settings, learning = false, onText) {
-    var s = settings || S.settings
+    var s = settings || Object.assign({}, S.settings, {apiKey:sessionKey})
+    var error = connectionError(s.baseUrl, false)
+    if (error) return {ok:false,error:error}
     if (!s.apiKey && !isProxy(s.baseUrl)) {
       return { ok: false, error: '还没填 API Key。可打开「模型设置」配置后重试。' }
     }
     var url = endpoint(s.baseUrl)
     if (!url) return { ok: false, error: 'Base URL 没填' }
-    var modelUrl
-    try { modelUrl = new URL(url) } catch (_) {
-      return { ok: false, error: 'Base URL 格式不正确。' }
-    }
-    var local = ['localhost', '127.0.0.1', '[::1]'].includes(modelUrl.hostname)
-    if (modelUrl.protocol !== 'https:' && !(local && modelUrl.protocol === 'http:')) {
-      return { ok: false, error: '模型地址须使用 HTTPS，本机模型可使用 HTTP。' }
-    }
+    var modelUrl = new URL(url)
     var model = s.model || 'deepseek-chat'
     var deepSeek = learning && modelUrl.origin === 'https://api.deepseek.com' &&
       /^deepseek-(?:v4(?:\.1)?-)?(?:flash|pro)$/.test(model)
@@ -343,7 +353,7 @@
     try {
       var request = function (streaming) {
         return fetch(url, {
-          method: 'POST',
+          redirect: 'error', credentials: 'omit', method: 'POST',
           headers: s.apiKey
             ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.apiKey }
             : { 'Content-Type': 'application/json' },
@@ -514,29 +524,33 @@
     // 设置
     settingsGet: async function () {
       return {
-        hasKey: Boolean(S.settings.apiKey),
+        hasKey: Boolean(sessionKey),
         baseUrl: S.settings.baseUrl,
         model: S.settings.model,
-        source: S.settings.apiKey ? 'stored' : 'none',
-        encryption: { available: false, backend: '浏览器 localStorage（未加密，仅存本机）' }
+        source: sessionKey ? 'stored' : 'none',
+        encryption: { available: false, backend: '仅当前页面有效' }
       }
     },
     settingsSave: async function (patch) {
-      if (patch && patch.apiKey) S.settings.apiKey = String(patch.apiKey)
+      var error = connectionError(String(patch?.baseUrl || S.settings.baseUrl).trim(), !patch?.apiKey)
+      if (error) return {ok:false,error:error}
+      if (patch && patch.apiKey) sessionKey = String(patch.apiKey)
       if (patch && patch.baseUrl) S.settings.baseUrl = String(patch.baseUrl).trim()
       if (patch && patch.model) S.settings.model = String(patch.model).trim()
       save()
       return { ok: true }
     },
     settingsClear: async function () {
-      S.settings.apiKey = ''
+      sessionKey = ''
       save()
       return { ok: true }
     },
     settingsTest: async function (patch) {
       var start = now()
       var draft = Object.assign({}, S.settings, patch)
-      if (draft.apiKey === undefined) draft.apiKey = S.settings.apiKey
+      var error = connectionError(draft.baseUrl, !draft.apiKey)
+      if (error) return {ok:false,error:error,ms:0}
+      if (!draft.apiKey) draft.apiKey = sessionKey
       var r = await callModel([{ role: 'user', content: '只回两个字：通了' }], draft)
       return { ok: r.ok, ms: now() - start, client: draft.model, snippet: r.reply, error: r.error }
     },
@@ -704,7 +718,7 @@
           if (payload?.interactive) instructions += '\n本轮请直接生成 costudy-ui 交互演示。'
         }
       }
-      var settings = Object.assign({}, S.settings)
+      var settings = Object.assign({}, S.settings, {apiKey:sessionKey})
       var provider = endpoint(settings.baseUrl) + '|' + settings.model
       var priorAttachment = !files.length && recent.findLast(function (message) {
         return message.role === 'user' && message.attachmentProvider === provider && message.attachments?.length

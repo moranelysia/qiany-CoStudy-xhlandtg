@@ -1,3 +1,4 @@
+import { serviceFetch } from '../privacy'
 // 自定义云端 TTS 引擎
 // 固定 HTTP 合约：POST endpointUrl，返回音频二进制或 JSON base64。
 
@@ -62,7 +63,6 @@ export async function synthesize(opts: CustomCloudSynthesizeOptions): Promise<Cu
 
   log({
     phase: "request.begin",
-    endpoint: endpointUrl,
     textChars: Array.from(text).length,
     format,
     timeoutMs,
@@ -70,7 +70,7 @@ export async function synthesize(opts: CustomCloudSynthesizeOptions): Promise<Cu
 
   let resp: Response;
   try {
-    resp = await fetch(endpointUrl, {
+    resp = await serviceFetch(endpointUrl, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -95,9 +95,9 @@ export async function synthesize(opts: CustomCloudSynthesizeOptions): Promise<Cu
   }
 
   if (!resp.ok) {
-    const preview = (await resp.text().catch(() => "")).slice(0, 200);
-    log({ phase: "error", status: resp.status, bodyPreview: preview, durationMs: Date.now() - startedAt });
-    throw new Error(`自定义云端 TTS 合成失败: ${resp.status} ${preview}`.trim());
+    await resp.body?.cancel().catch(() => {});
+    log({ phase: "error", status: resp.status, durationMs: Date.now() - startedAt });
+    throw new Error(`自定义云端 TTS 合成失败: ${resp.status}`.trim());
   }
 
   const contentType = resp.headers.get("Content-Type") ?? "";

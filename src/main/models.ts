@@ -8,9 +8,11 @@
  * 兼容：第一次读时如果只有老的 `记忆/settings.json`，自动把它迁移成一条 profile，
  * 老的密钥加密数据原样搬过来（`enc:` 前缀，safeStorage 解）。
  */
-import fs from 'node:fs'
+
+export { decKey }
+import { checkChange } from './privacy'
 import path from 'node:path'
-import { safeStorage } from 'electron'
+import { readPrivate, writePrivate, seal as enc, unseal as decKey } from './secrets'
 
 export interface ModelProfile {
   id: string
@@ -46,31 +48,10 @@ function modelsFile(dataDir: string): string {
   return path.join(dataDir, FILE)
 }
 
-function enc(plain: string): string {
-  if (!plain) return ''
-  try {
-    if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(plain).toString('base64')
-  } catch {
-    /* 退回明文 */
-  }
-  return 'raw:' + Buffer.from(plain, 'utf8').toString('base64')
-}
-
-export function decKey(keyRef: string): string {
-  if (!keyRef) return ''
-  try {
-    if (keyRef.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(keyRef.slice(4), 'base64'))
-    if (keyRef.startsWith('raw:')) return Buffer.from(keyRef.slice(4), 'base64').toString('utf8')
-  } catch {
-    /* 换机器解不开 */
-  }
-  return ''
-}
-
 /** 老 settings.json 里的密钥字段叫 key（同样是 enc: 前缀） */
 function migrateLegacy(dataDir: string): ModelsFile | null {
   try {
-    const raw = fs.readFileSync(path.join(dataDir, LEGACY_DIR, LEGACY), 'utf8').replace(/^\uFEFF/, '')
+    const raw = readPrivate(path.join(dataDir, LEGACY_DIR, LEGACY))
     const old = JSON.parse(raw) as { baseUrl?: string; model?: string; key?: string } | null
     if (!old || typeof old !== 'object') return null
     const profile: ModelProfile = {
@@ -91,7 +72,7 @@ function migrateLegacy(dataDir: string): ModelsFile | null {
 
 export function readSavedProfiles(dataDir: string): ModelsFile | null {
   try {
-    const raw = fs.readFileSync(modelsFile(dataDir), 'utf8').replace(/^\uFEFF/, '')
+    const raw = readPrivate(modelsFile(dataDir))
     const parsed = JSON.parse(raw) as ModelsFile | null
     if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length) {
       const profiles = parsed.profiles.filter((p) => p && typeof p.id === 'string' && p.id)
@@ -111,11 +92,7 @@ export function readModels(dataDir: string): ModelsFile {
 }
 
 function write(dataDir: string, file: ModelsFile): void {
-  fs.mkdirSync(dataDir, { recursive: true })
-  const target = modelsFile(dataDir)
-  const temp = target + '.tmp'
-  fs.writeFileSync(temp, JSON.stringify(file, null, 2), 'utf8')
-  fs.renameSync(temp, target)
+  writePrivate(modelsFile(dataDir), file)
 }
 
 /** 修改已有配置的连接字段。密钥由调用方加密。 */
@@ -151,7 +128,7 @@ export function describeModels(dataDir: string): { active: string; profiles: Mod
       label: p.label,
       baseUrl: p.baseUrl,
       model: p.model,
-      hasKey: Boolean(p.keyRef),
+      hasKey: Boolean(decKey(p.keyRef)),
       useFor: Array.isArray(p.useFor) ? p.useFor : [],
       active: p.id === file.active,
     })),
@@ -171,9 +148,11 @@ export function upsertProfile(
     label: (input.label ?? existing?.label ?? '未命名配置').trim() || '未命名配置',
     baseUrl: (input.baseUrl ?? existing?.baseUrl ?? DEFAULT_PROFILE.baseUrl).trim() || DEFAULT_PROFILE.baseUrl,
     model: (input.model ?? existing?.model ?? DEFAULT_PROFILE.model).trim() || DEFAULT_PROFILE.model,
-    keyRef: input.apiKey === undefined ? (existing?.keyRef ?? '') : enc(input.apiKey),
+    keyRef: existing?.keyRef ?? '',
     useFor: Array.isArray(input.useFor) ? input.useFor : (existing?.useFor ?? ['chat']),
   }
+  checkChange(next.baseUrl, existing?.baseUrl, !!existing?.keyRef && input.apiKey === undefined)
+  if (input.apiKey !== undefined) next.keyRef = enc(input.apiKey)
   const profiles = existing ? file.profiles.map((p) => (p.id === id ? next : p)) : [...file.profiles, next]
   const result: ModelsFile = { active: file.active || id, profiles }
   write(dataDir, result)

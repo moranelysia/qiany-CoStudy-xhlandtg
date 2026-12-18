@@ -18,6 +18,7 @@ $modes = @(
   '--compresstest',
   '--llmtest',
   '--safetest',
+  '--privacytest',
   '--uitest',
   '--smoke',
   '--wintest',

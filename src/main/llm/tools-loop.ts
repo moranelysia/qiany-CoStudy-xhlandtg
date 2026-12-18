@@ -1,3 +1,4 @@
+import { serviceFetch } from '../privacy'
 /**
  * 带工具调用的对话（P1）。
  *
@@ -266,7 +267,7 @@ export async function completeWithTools(
     const deadline = setTimeout(() => controller.abort(), Math.max(150000, cfg.timeoutMs))
     let data: { choices?: RawChoice[]; usage?: ChatStreamUsage }
     try {
-      const requestRound = (stream: boolean, includeUsage = true) => fetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+      const requestRound = (stream: boolean, includeUsage = true) => serviceFetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.apiKey },
         body: JSON.stringify({
@@ -295,8 +296,8 @@ export async function completeWithTools(
         res = await requestRound(false, false)
       }
       if (!res.ok) {
-        const body = await res.text().catch(() => '')
-        return { ok: false, reply: '', used, error: `模型返回 ${res.status}：${body.slice(0, 160)}` }
+        await res.body?.cancel().catch(() => {})
+        return { ok: false, reply: '', used, error: `模型返回 ${res.status}` }
       }
       if (res.headers.get('content-type')?.includes('text/event-stream')) {
         const streamed = await readChatStream(res, (text) => options.onText?.(joinReply(text)), () => timer.refresh())

@@ -1,3 +1,4 @@
+import { serviceFetch } from '../privacy'
 // GPT-SoVITS 本地 TTS 引擎
 // 接口：官方 api_v2 (POST /api/tts)，返回 wav 字节
 // 参考：https://github.com/RVC-Boss/GPT-SoVITS
@@ -72,9 +73,7 @@ export async function synthesize(opts: GptsovitsSynthesizeOptions): Promise<Gpts
 
   log({
     phase: "request.begin",
-    endpoint: url,
     textChars: Array.from(opts.text).length,
-    refAudioPath: opts.refAudioPath,
     format,
   });
 
@@ -84,7 +83,7 @@ export async function synthesize(opts: GptsovitsSynthesizeOptions): Promise<Gpts
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await serviceFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
@@ -103,10 +102,9 @@ export async function synthesize(opts: GptsovitsSynthesizeOptions): Promise<Gpts
 
   // 4) 响应处理
   if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    const preview = text.slice(0, 200);
-    log({ phase: "error", status: resp.status, bodyPreview: preview, durationMs: Date.now() - startedAt });
-    throw new Error(`GPT-SoVITS 合成失败: ${resp.status} ${preview}`);
+    await resp.body?.cancel().catch(() => {});
+    log({ phase: "error", status: resp.status, durationMs: Date.now() - startedAt });
+    throw new Error(`GPT-SoVITS 合成失败: ${resp.status}`);
   }
 
   const audio = Buffer.from(await resp.arrayBuffer());

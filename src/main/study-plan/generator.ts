@@ -1,3 +1,4 @@
+import { privateText, materialText } from '../privacy'
 /**
  * DeepTutor 风格「分阶段学习方案（Mastery Path）」生成器。
  *
@@ -54,16 +55,8 @@ function mergeMaterials(materials: ParsedMaterialFile[]): {
 
 /** 构造给大模型的教材目录与抽样摘要（控制 token 预算在 ~6000 字内） */
 function buildMaterialDigest(materials: ParsedMaterialFile[], chunks: MaterialChunk[]): string {
-  const lines: string[] = []
-  lines.push(
-    '【上传资料列表】',
-    ...materials.map(
-      (m) =>
-        `· ${m.fileName}（${m.chars} 字${m.pages ? `，${m.pages} 页` : ''}，${m.chunks.length} 个分块）`,
-    ),
-    '',
-    '【资料分块大纲与摘录】',
-  )
+  const labels = new Map(materials.map((m, i) => [m.fileName, '资料' + (i + 1)]))
+  const lines = ['【资料分块大纲与摘录】']
   const maxSample = Math.min(chunks.length, 32)
   const step = chunks.length > maxSample ? chunks.length / maxSample : 1
   const pickedIndices = new Set<number>()
@@ -73,9 +66,9 @@ function buildMaterialDigest(materials: ParsedMaterialFile[], chunks: MaterialCh
   let budget = 5800
   for (const idx of pickedIndices) {
     const c = chunks[idx]
-    const loc = c.page ? `${c.fileName} p.${c.page}` : c.fileName
-    const snippet = c.text.replace(/\s+/g, ' ').slice(0, 180)
-    const row = `[${c.id}] (${loc} · ${c.sectionTitle}) ${snippet}`
+    const loc = (labels.get(c.fileName) || '资料') + (c.page ? ' p.' + c.page : '')
+    const snippet = privateText(c.text).replace(/\s+/g, ' ').slice(0, 180)
+    const row = `[${c.id}] (${loc} · ${privateText(c.sectionTitle.replaceAll(c.fileName, loc))}) ${snippet}`
     if (budget - row.length < 0) break
     lines.push(row)
     budget -= row.length
@@ -265,7 +258,7 @@ export async function generateStudyPlanDraft(
     const raw = await client.complete(
       [
         { role: 'system', content: system },
-        { role: 'user', content: user },
+        { role: 'user', content: materialText(user, req.materials) },
       ],
       { maxTokens: 2400, temperature: 0.35 },
     )

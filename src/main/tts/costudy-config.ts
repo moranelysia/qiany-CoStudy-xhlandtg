@@ -1,12 +1,12 @@
+import { checkChange } from '../privacy'
 /**
  * TTS 配置（引擎选择 + 各家密钥/音色）。
  *
  * 存在 `记忆/tts.json`；密钥字段用 Electron safeStorage 加密后再落盘（`enc:` 前缀）。
- * safeStorage 不可用时退回明文（`raw:` 前缀）—— 和 settings.ts 对模型 Key 的处理一致。
  */
-import fs from 'node:fs'
+
 import path from 'node:path'
-import { safeStorage } from 'electron'
+import { readPrivate, writePrivate, seal as encryptSecret, unseal as decryptSecret } from '../secrets'
 import type { TtsEngine } from './types'
 
 export interface TtsVendorMinimax {
@@ -69,38 +69,11 @@ function configFile(dataDir: string): string {
   return path.join(dataDir, FILE)
 }
 
-function encryptSecret(plain: string): string {
-  if (!plain) return ''
-  try {
-    if (safeStorage.isEncryptionAvailable()) {
-      return 'enc:' + safeStorage.encryptString(plain).toString('base64')
-    }
-  } catch {
-    /* 落回明文 */
-  }
-  return 'raw:' + Buffer.from(plain, 'utf8').toString('base64')
-}
-
-function decryptSecret(stored: string): string {
-  if (!stored) return ''
-  try {
-    if (stored.startsWith('enc:')) {
-      return safeStorage.decryptString(Buffer.from(stored.slice(4), 'base64'))
-    }
-    if (stored.startsWith('raw:')) {
-      return Buffer.from(stored.slice(4), 'base64').toString('utf8')
-    }
-  } catch {
-    /* 换机器解不开时当作没配 */
-  }
-  return ''
-}
-
 /** 读配置（密钥已解密，只给主进程内部用） */
 export function readTtsConfig(dataDir: string): TtsConfig {
   const base: TtsConfig = JSON.parse(JSON.stringify(DEFAULT_TTS_CONFIG)) as TtsConfig
   try {
-    const raw = fs.readFileSync(configFile(dataDir), 'utf8').replace(/^\uFEFF/, '')
+    const raw = readPrivate(configFile(dataDir))
     const parsed = JSON.parse(raw) as Partial<TtsConfig> | null
     if (!parsed || typeof parsed !== 'object') return base
     const engine = parsed.engine
@@ -180,6 +153,9 @@ export function saveTtsConfig(dataDir: string, patch: Partial<TtsConfig>): TtsCo
     }
   }
 
+  if (patch.gptsovits) checkChange(next.gptsovits.baseUrl)
+  if (!next.customCloud.endpointUrl) next.customCloud.apiKey = ''
+  if (patch.customCloud && next.customCloud.endpointUrl) checkChange(next.customCloud.endpointUrl, current.customCloud.endpointUrl, !!current.customCloud.apiKey && !patch.customCloud.apiKey)
   const onDisk = {
     engine: next.engine,
     minimax: { ...next.minimax, apiKey: encryptSecret(next.minimax.apiKey) },
@@ -188,12 +164,7 @@ export function saveTtsConfig(dataDir: string, patch: Partial<TtsConfig>): TtsCo
     customCloud: { ...next.customCloud, apiKey: encryptSecret(next.customCloud.apiKey) },
     mimo: { ...next.mimo, apiKey: encryptSecret(next.mimo.apiKey) },
   }
-  try {
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.writeFileSync(configFile(dataDir), JSON.stringify(onDisk, null, 2), 'utf8')
-  } catch {
-    /* 写不进去返回内存值 */
-  }
+  writePrivate(configFile(dataDir), onDisk)
   return next
 }
 

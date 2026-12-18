@@ -1,3 +1,4 @@
+import { materialText } from '../privacy'
 /**
  * 阶段学习总结（严格基于系统监测到的真实学习进度与做题数据生成）。
  *
@@ -284,7 +285,7 @@ export async function completeStageWithSummary(options: {
       const raw = await client.complete(
         [
           { role: 'system', content: sys },
-          { role: 'user', content: userPrompt },
+          { role: 'user', content: materialText(userPrompt, plan.sourceFiles) },
         ],
         { maxTokens: 1600, temperature: 0.35 },
       )

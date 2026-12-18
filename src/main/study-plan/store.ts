@@ -1,3 +1,4 @@
+import { privateText, materialText } from '../privacy'
 /**
  * 学习方案持久化、实时进度监测与上下文注入（存 `<dataDir>/学习方案/`）。
  *
@@ -505,11 +506,11 @@ export function buildStudyPlanPromptBlock(dataDir: string, userMessage: string,
     for (const c of hits) {
       const loc = c.page ? `${c.fileName} p.${c.page} · ${c.sectionTitle}` : `${c.fileName} · ${c.sectionTitle}`
       // Save exactly the retrieved excerpt, not a later search against a changed plan.
-      const text = c.text
+      const text = privateText(c.text).slice(0, 1200)
       excerpts?.push({ location: loc, text })
-      lines.push(`--- [${loc}] ---`, text)
+      lines.push('--- [' + (c.page ? 'p.' + c.page + ' · ' : '') + c.sectionTitle + '] ---', text)
     }
   }
 
-  return lines.filter(Boolean).join('\n')
+  return materialText(lines.filter(Boolean).join('\n'), plan.sourceFiles)
 }

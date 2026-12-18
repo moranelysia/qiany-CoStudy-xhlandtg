@@ -1,3 +1,4 @@
+import { serviceFetch } from './privacy'
 /**
  * 依赖健康检查（P3 保障层）。
  *
@@ -48,7 +49,7 @@ async function probeModel(input: ProbeInput['model']): Promise<HealthItem> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), Math.min(6000, input.timeoutMs))
   try {
-    const res = await fetch(base + '/models', {
+    const res = await serviceFetch(base + '/models', {
       headers: { authorization: 'Bearer ' + input.apiKey },
       signal: controller.signal,
     })
@@ -81,7 +82,7 @@ async function probeTts(tts: ProbeInput['tts']): Promise<HealthItem> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 4000)
   try {
-    const res = await fetch(base + '/', { signal: controller.signal })
+    const res = await serviceFetch(base + '/', { signal: controller.signal })
     // GPT-SoVITS 根路径返回 404 也算"服务在"，只要 TCP 通并回了 HTTP
     return { id: 'tts', label, ok: true, detail: 'GPT-SoVITS 已就绪' + (res.ok ? '' : '（HTTP ' + res.status + '）') }
   } catch (err) {

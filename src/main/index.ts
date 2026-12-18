@@ -1,3 +1,4 @@
+import { serviceFetch, serviceUrl, redact } from './privacy'
 import { createLearnStreamPreview, type LearnProgressEvent, type LearnProgressStage } from '../shared/learn-progress'
 import { LAB_FALLBACK_NOTICE, QUIET_LEARN_GUIDE, VISUAL_FALLBACK_GUIDE } from '../shared/learn-response'
 import { quizOptionLabel, quizQuestionText, type LearnQuiz, type QuizSubmission } from '../shared/learn-quiz'
@@ -267,7 +268,7 @@ if (process.platform === 'win32') app.setAppUserModelId(config.appId)
     } catch {
       /* 诊断失败就只打控制台 */
     }
-    console.error('[MAIN:uncaught] ' + String((err as Error)?.stack ?? err))
+    console.error(redact('[MAIN:uncaught] ' + String((err as Error)?.stack ?? err)))
   })
   process.on('unhandledRejection', (reason) => {
     try {
@@ -275,7 +276,7 @@ if (process.platform === 'win32') app.setAppUserModelId(config.appId)
     } catch {
       /* 同上 */
     }
-    console.error('[MAIN:reject] ' + String((reason as Error)?.stack ?? reason))
+    console.error(redact('[MAIN:reject] ' + String((reason as Error)?.stack ?? reason)))
   })
 
 /**
@@ -312,7 +313,7 @@ const DIAG_FILE = process.env['COSTUDY_DIAG_FILE'] || 'C:/costudy/诊断.jsonl'
 
 function diagAppend(rec: Record<string, unknown>): void {
   try {
-    appendFileSync(DIAG_FILE, JSON.stringify({ at: Date.now(), ...rec }) + '\n', 'utf8')
+    appendFileSync(DIAG_FILE, JSON.stringify({ at: Date.now(), ...rec }, (key, v) => /^(?:authorization|apiKey|token|password|accessKeySecret)$/i.test(key) ? '[已隐藏]' : typeof v === 'string' ? redact(v) : v) + '\n', 'utf8')
   } catch {
     /* 写不进去就算了，绝不能影响主流程 */
   }
@@ -869,7 +870,7 @@ ipcMain.handle('models:probe', async (_e, baseUrl: string, apiKey: string) => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const res = await fetch(base + '/models', {
+    const res = await serviceFetch(base + '/models', {
       headers: apiKey ? { Authorization: 'Bearer ' + apiKey } : {}
       , signal: controller.signal,
     })
@@ -1246,13 +1247,9 @@ ipcMain.handle('settings:test', async (_e, draft?: { apiKey?: string; baseUrl?: 
 
   let origin: string
   try {
-    const url = new URL(baseUrl)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-      return fail('请填写模型服务的 HTTP 或 HTTPS 地址。')
-    }
-    origin = url.origin
-  } catch {
-    return fail('Base URL 格式不正确。')
+    origin = serviceUrl(baseUrl).origin
+  } catch (err) {
+    return fail((err as Error).message)
   }
 
   let apiKey = draft?.apiKey?.trim()
@@ -1301,12 +1298,12 @@ async function runCapabilityProbe(): Promise<number> {
   }
 
   const post = async (body: unknown): Promise<{ status: number; json: any; text: string }> => {
-    const res = await fetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+    const res = await serviceFetch(cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.apiKey },
       body: JSON.stringify(body),
     })
-    const text = await res.text()
+    const text = res.ok ? redact(await res.text()) : 'HTTP ' + res.status
     let json: any = null
     try { json = JSON.parse(text) } catch { /* keep text */ }
     return { status: res.status, json, text }
@@ -2599,7 +2596,13 @@ ipcMain.handle('draft:get', (_e, id: string) => readDraft(config.dataDir, String
 ipcMain.handle('draft:drop', (_e, id: string) => ({ ok: dropDraft(config.dataDir, String(id ?? '')) }))
 /* ---------- 启动 ---------- */
 
-if (isCardViewTest || isChatWorkTest) {
+if (process.argv.includes('--privacytest')) {
+  app.whenReady().then(async () => {
+    const { privacyTest } = await import('./privacy-selftest')
+    await privacyTest()
+    app.exit(0)
+  }).catch(err => { console.error(err); app.exit(1) })
+} else if (isCardViewTest || isChatWorkTest) {
   app.whenReady().then(() => {
     const win = createWindow()
     win.webContents.once("did-finish-load", () => {

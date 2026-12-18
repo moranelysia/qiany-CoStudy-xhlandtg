@@ -1,3 +1,4 @@
+import { serviceFetch } from './privacy'
 /**
  * DeepSeek 官方 Search / Fetch API 接入。
  *
@@ -46,13 +47,7 @@ function api(baseUrl: string, path: string): string {
 
 /** 把接口返回的 error 对象翻译成一句人话 */
 async function describeFailure(res: Response): Promise<string> {
-  let detail = ''
-  try {
-    const body = (await res.json()) as { error?: { message?: string } }
-    detail = body?.error?.message ?? ''
-  } catch {
-    /* 响应不是 JSON，忽略 */
-  }
+  await res.body?.cancel().catch(() => {})
   const hint: Record<number, string> = {
     400: '请求不合法',
     401: 'API Key 无效',
@@ -66,7 +61,7 @@ async function describeFailure(res: Response): Promise<string> {
     504: '下游超时',
   }
   const base = hint[res.status] ?? `HTTP ${res.status}`
-  return detail ? `${base}：${detail}` : base
+  return base
 }
 
 async function post(
@@ -81,7 +76,7 @@ async function post(
   const timeout = Math.max(8000, cfg.timeoutMs)
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
-    const res = await fetch(api(cfg.baseUrl, path), {
+    const res = await serviceFetch(api(cfg.baseUrl, path), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + cfg.apiKey,

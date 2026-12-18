@@ -362,7 +362,7 @@ export async function openStudyPlanDialog(options?: {
       <div class="spd-head">
         <div>
           <h2 class="spd-title">添加学习资料</h2>
-          <p class="spd-sub">上传教材、课件或讲义，自动拆解分阶段学习方案并在伴学中按进度推进。</p>
+          <p class="spd-sub">资料在本机解析，生成方案和伴学时会将相关片段发送至当前 AI 服务。</p>
         </div>
         <button class="spd-close" type="button" data-close aria-label="关闭">×</button>
       </div>
@@ -556,7 +556,8 @@ export async function openStudyPlanDialog(options?: {
         b.addEventListener('click', () => {
           const id = b.dataset.delPlan || ''
           void (async () => {
-            await api.remove(id)
+            if (!window.confirm('删除此方案、阶段进度和本地教材摘录？原文件和已有对话会保留。')) return
+            if (!await api.remove(id)) { window.__toast?.('删除失败，请重试'); return }
             savedList = await api.list()
             const active = await api.active()
             notifyPlanUpdated(active)

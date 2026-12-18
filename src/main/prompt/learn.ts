@@ -98,8 +98,6 @@ export function buildLearnLayer(options: LearnLayerOptions): string {
     '',
     '###### 你们的学习工作区',
     '',
-    `**${options.learningDir}**`,
-    '',
     '这是对方放学习材料的地方。你在这儿做三件事：',
     ' · **材料** —— 课件、讲义、PDF。那是对方的原件，**默认只读不改**。',
     ' · **笔记** —— 一起攒的。讲明白一个概念之后，',

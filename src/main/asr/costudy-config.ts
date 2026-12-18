@@ -7,9 +7,9 @@
  * 注意：`asr-config.ts` 里那套 `setAsrConfig/getAsrConfig` 是引擎们读取配置的入口，
  * 这里在每次读写时把它刷新，保证 dispatcher 拿到的和界面看到的是同一份。
  */
-import fs from 'node:fs'
+
 import path from 'node:path'
-import { safeStorage } from 'electron'
+import { readPrivate, writePrivate, seal as enc, unseal as dec } from '../secrets'
 import { setAsrConfig, type AsrConfig } from './asr-config'
 
 export type AsrEngine = 'off' | 'local' | 'aliyun' | 'mossland' | 'minimax'
@@ -42,27 +42,6 @@ const DEFAULTS: AsrSettings = {
 
 function file(dataDir: string): string {
   return path.join(dataDir, FILE)
-}
-
-function enc(plain: string): string {
-  if (!plain) return ''
-  try {
-    if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(plain).toString('base64')
-  } catch {
-    /* 退回明文 */
-  }
-  return 'raw:' + Buffer.from(plain, 'utf8').toString('base64')
-}
-
-function dec(stored: string): string {
-  if (!stored) return ''
-  try {
-    if (stored.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(stored.slice(4), 'base64'))
-    if (stored.startsWith('raw:')) return Buffer.from(stored.slice(4), 'base64').toString('utf8')
-  } catch {
-    /* 换机器解不开 */
-  }
-  return ''
 }
 
 /** 把当前配置喂给引擎们 */
@@ -99,7 +78,7 @@ function sync(asr: AsrSettings): void {
 export function readAsrSettings(dataDir: string): AsrSettings {
   const next: AsrSettings = JSON.parse(JSON.stringify(DEFAULTS)) as AsrSettings
   try {
-    const raw = fs.readFileSync(file(dataDir), 'utf8').replace(/^\uFEFF/, '')
+    const raw = readPrivate(file(dataDir))
     const parsed = JSON.parse(raw) as Record<string, unknown> | null
     if (parsed && typeof parsed === 'object') {
       const engine = parsed['engine']
@@ -147,12 +126,7 @@ export function saveAsrSettings(dataDir: string, patch: Partial<AsrSettings>): A
     mossland: { apiKey: enc(next.mossland.apiKey) },
     minimax: { apiKey: enc(next.minimax.apiKey) },
   }
-  try {
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.writeFileSync(file(dataDir), JSON.stringify(onDisk, null, 2), 'utf8')
-  } catch {
-    /* 写不进去返回内存值 */
-  }
+  writePrivate(file(dataDir), onDisk)
   sync(next)
   return next
 }

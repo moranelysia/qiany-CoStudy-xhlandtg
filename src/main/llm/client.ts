@@ -1,3 +1,4 @@
+import { serviceFetch } from '../privacy'
 ﻿/**
  * 模型调用层 —— 一个可替换的薄接口。
  *
@@ -88,7 +89,7 @@ class OpenAiCompatClient implements LlmClient {
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs)
     const deadline = options.onText ? setTimeout(() => controller.abort(), Math.max(150000, this.config.timeoutMs)) : undefined
     try {
-      const request = (stream: boolean, includeUsage = true) => fetch(this.config.baseUrl + '/chat/completions', {
+      const request = (stream: boolean, includeUsage = true) => serviceFetch(this.config.baseUrl + '/chat/completions', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -120,8 +121,8 @@ class OpenAiCompatClient implements LlmClient {
       }
 
       if (!response.ok) {
-        const body = await response.text().catch(() => '')
-        throw new Error(`模型返回 ${response.status}：${body.slice(0, 200)}`)
+        await response.body?.cancel().catch(() => {})
+        throw new Error(`模型返回 ${response.status}`)
       }
 
       if (options.onText && response.headers.get('content-type')?.includes('text/event-stream')) {

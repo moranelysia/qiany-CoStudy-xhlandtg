@@ -232,10 +232,11 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
   if (mask?.isConnected) return
   const isWeb = document.documentElement.dataset.platform === 'web'
   const subText = (source: SettingsInfo['source']) => {
+    if (source !== 'env' && !isWeb && !info.encryption.available) return '系统加密不可用，新密钥仅本次运行有效。'
     if (source === 'env') return '当前使用环境变量中的密钥（优先级最高），界面不会显示明文'
     if (source === 'stored') {
       return isWeb
-        ? '当前使用浏览器内保存的密钥，连接时会发给下方 Base URL'
+        ? '密钥仅当前页面有效，刷新或关闭后需重新填写。'
         : `当前使用系统加密保存的密钥（${info.encryption.backend}），界面不会显示明文`
     }
     return isWeb
@@ -251,7 +252,7 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
         <div class="set-head-l">
           ${onBack ? '<button class="set-btn ghost" type="button" data-welcome-back>‹　上一步</button>' : ''}
           <span id="set-title" class="set-title">${onFinish ? '连接你的模型' : '模型设置'}</span>
-          <p class="set-sub" data-set-source>${esc(onFinish && !info.hasKey ? (isWeb ? '密钥保存在当前浏览器。' : '密钥将加密保存在本机。') + '测试连接时会将密钥发送至下方服务地址。' : subText(info.source))}</p>
+          <p class="set-sub" data-set-source>${esc(onFinish && !info.hasKey && (isWeb || info.encryption.available) ? (isWeb ? '密钥仅当前页面有效。' : '密钥将加密保存在本机。') + '测试连接时会将密钥发送至下方服务地址。' : subText(info.source))}</p>
         </div>
         <button class="set-close" type="button" data-set-close aria-label="关闭">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
@@ -316,9 +317,6 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
     status.dataset['tone'] = tone
   }
 
-  if (!isWeb && !info.encryption.available) {
-    say('这台机器上系统加密不可用，将无法保存密钥', 'err')
-  }
 
   let saving = false
   const dismiss = () => {
@@ -352,7 +350,7 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
       await api.settingsClear()
       keyInput.value = ''
       await refreshKeyStatus()
-      say(isWeb ? '已清除此浏览器里保存的密钥。' : '已清除本机保存的密钥。', '')
+      say(isWeb ? '已清除当前页面的密钥。' : '已清除本机保存的密钥。', '')
     })()
   })
 
@@ -403,7 +401,7 @@ export async function openSettings(onFinish?: (connected: boolean) => void, onBa
         onFinish(true)
       } else {
         await refreshKeyStatus()
-        say('已保存。可以点「测试连接」确认能否连接。', 'ok')
+        say('设置已更新。', 'ok')
       }
     } catch {
       say(saving ? '暂时无法保存设置，请重试。' : '暂时无法连接模型，请重试。', 'err')
