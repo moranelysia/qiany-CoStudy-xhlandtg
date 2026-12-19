@@ -191,7 +191,7 @@ if (isPermTest) app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 /** 代码执行自检：真的把一段 JS 跑起来（走 runTool 这条和模型完全相同的路） */
 const isCodeTest = process.argv.includes('--codetest')
 const isCardViewTest = process.argv.includes('--cardviewtest')
-/** 顶栏图层自检：保障条与灵动岛不能叠在一起（见 --layertest 的注释） */
+/** 右下角浮动提醒自检 */
 const isLayerTest = process.argv.includes('--layertest')
 /** 清空聊天记录自检：存储层用临时目录，界面层用临时会话，跑完都收干净 */
 const isClearTest = process.argv.includes('--cleartest')
@@ -1053,14 +1053,15 @@ ipcMain.handle('file:saveAs', async (_e, payload: { source?: string; id?: string
 })
 
 /* ---------- IPC：依赖健康检查（模型 / 语音 / 搜索） ---------- */
-ipcMain.handle('health:check', async () => {
+ipcMain.handle('health:check', async (_event, force) => {
+  if (isLayerTest) return { items: [{ id: 'tts', ok: force === true }] }
   const cfg = resolveLlmConfig(config.dataDir)
   const tts = readTtsConfig(config.dataDir)
   return checkHealth({
     model: { apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, timeoutMs: cfg.timeoutMs },
     tts: { engine: String(tts?.engine ?? ''), gptsovitsBaseUrl: String((tts as { gptsovits?: { baseUrl?: string } })?.gptsovits?.baseUrl ?? '') },
     hasSearchKey: Boolean(cfg.apiKey),
-  })
+  }, force === true)
 })
 /* ---------- IPC：未发送消息队列 ---------- */
 ipcMain.handle('outbox:list', () => listOutbox(config.dataDir))
@@ -4159,76 +4160,45 @@ if (isDataTest) {
       }, 2600)
     }
 
-    /* 验证服务提示出现时保持顶栏高度，且胶囊之间有足够空间。 */
+    // 在隔离数据目录中模拟语音断连，覆盖真实通知、重试和上下文点击路径。
     if (isLayerTest) {
       setTimeout(async () => {
-        const run = (js: string): Promise<unknown> => win.webContents.executeJavaScript(js)
         try {
-          const m = (await run(`(() => {
-            const b = document.querySelector('.health-banner')
-            const p = document.querySelector('.proto-picker')
-            const header = document.querySelector('.app-header')
-            const controls = document.querySelector('.wincontrols')
-            if (!b || !p || !header || !controls) return { error: '顶栏未挂载' }
-            b.removeAttribute('data-show')
-            const collapsedHeight = header.offsetHeight
-            b.setAttribute('data-show', '')
-            b.setAttribute('data-kind', 'health')
-            const t = b.querySelector('.health-text')
-            if (t) t.textContent = '语音合成：服务没起来：http://localhost:9880'
-            const rb = b.getBoundingClientRect()
-            const rp = p.getBoundingClientRect()
-            const dot = b.querySelector('.health-dot')
-            const btn = b.querySelector('.health-btn')
-            return {
-              banner: { x: Math.round(rb.x), y: Math.round(rb.y), w: Math.round(rb.width), h: Math.round(rb.height) },
-              picker: { x: Math.round(rp.x), y: Math.round(rp.y), w: Math.round(rp.width), h: Math.round(rp.height) },
-              layoutStable: collapsedHeight === header.offsetHeight
-                && rb.right <= controls.getBoundingClientRect().left + 1
-                && getComputedStyle(header).backgroundColor === 'rgba(0, 0, 0, 0)',
-              bannerBg: getComputedStyle(b).backgroundColor,
-              dotBg: dot ? getComputedStyle(dot).backgroundColor : null,
-              btnBg: btn ? getComputedStyle(btn).backgroundColor : null,
-              zBanner: getComputedStyle(b).zIndex,
-              zPicker: getComputedStyle(p).zIndex,
-              display: getComputedStyle(b).display,
+          const result = await win.webContents.executeJavaScript(`(async () => {
+            const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+            const cards = () => Array.from(document.querySelectorAll('#toasts .toast'))
+            const find = text => cards().find(el => el.textContent.includes(text))
+            for (let i = 0; i < 40 && !find('语音合成'); i++) await wait(100)
+            window.__costudySetActive(2)
+            await wait(300)
+            const voice = find('语音合成服务未连接')
+            const ring = document.querySelector('.ctx-ring')
+            if (!voice || !ring) throw Error('voice=' + !!voice + ', ring=' + !!ring)
+            window.__toast('   ')
+            ring.click()
+            ring.click()
+            await wait(500)
+            const context = find('上下文已使用')
+            if (!context || context.getBoundingClientRect().bottom > ring.getBoundingClientRect().top ||
+                !context.textContent.includes('tokens') ||
+                cards().filter(el => el.textContent.includes('上下文')).length !== 1) throw Error('context')
+            for (const el of cards()) {
+              const style = getComputedStyle(el)
+              const box = el.getBoundingClientRect()
+              if (!el.textContent.trim() || style.backgroundColor !== 'rgb(255, 253, 248)' ||
+                  getComputedStyle(el.firstChild).color !== 'rgb(17, 17, 17)' ||
+                  box.right < innerWidth - 32 || box.right > innerWidth || box.bottom < innerHeight - 250 ||
+                  box.bottom > innerHeight || el.scrollWidth > el.clientWidth + 1) throw Error('layout ' + JSON.stringify(box))
             }
-          })()`)) as {
-            error?: string
-            banner?: { x: number; y: number; w: number; h: number }
-            picker?: { x: number; y: number; w: number; h: number }
-            [k: string]: unknown
-          }
-          if (m.error || !m.banner || !m.picker) {
-            console.log('[LAYERTEST] result: FAIL (' + String(m.error ?? '量不到矩形') + ')')
-            app.exit(1)
-            return
-          }
-          // 等一帧再截图：capturePage 拿的是"上一帧已合成"的画面，
-          // 刚 setAttribute 完立刻截会截到保障条还没出现的那一帧（曾经因此误判成"没显示"）。
-          await new Promise((r) => setTimeout(r, 600))
-          const a = m.banner
-          const b = m.picker
-          // 只要一块压在另一块上就算重叠（矩形相交即可，不要求完全包含）
-          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-          console.log('[LAYERTEST] banner = ' + JSON.stringify(a))
-          console.log('[LAYERTEST] picker = ' + JSON.stringify(b))
-          console.log('[LAYERTEST] bannerBg = ' + String(m.bannerBg) + ', dotBg = ' + String(m.dotBg) + ', display = ' + String(m.display))
-          console.log('[LAYERTEST] zIndex banner/picker = ' + String(m.zBanner) + ' / ' + String(m.zPicker))
-          console.log('[LAYERTEST] overlap = ' + overlap + ', header remains compact = ' + m.layoutStable)
-
-          // 截一张顶部 240px，留给人眼确认（PNG 落在临时目录，不进仓库）
-          const png = join(app.getPath('temp'), 'costudy-layertest.png')
-          try {
-            const img = await win.webContents.capturePage({ x: 0, y: 0, width: 1180, height: 240 })
-            writeFileSync(png, img.toPNG())
-            console.log('[LAYERTEST] screenshot: ' + png)
-          } catch (e) {
-            console.log('[LAYERTEST] screenshot failed: ' + String(e))
-          }
-          const ok = !overlap && m.layoutStable === true
-          console.log('[LAYERTEST] result: ' + (ok ? 'PASS' : 'FAIL'))
-          app.exit(ok ? 0 : 2)
+            voice.querySelector('button').click()
+            await wait(500)
+            if (voice.isConnected || !find('服务已恢复连接')) throw Error('retry')
+            await wait(5400)
+            if (context.isConnected || find('服务已恢复连接')) throw Error('timeout')
+            return 'PASS'
+          })()`)
+          console.log('[LAYERTEST] result: ' + result)
+          app.exit(0)
         } catch (err) {
           console.log('[LAYERTEST] FAIL ' + String(err))
           app.exit(1)

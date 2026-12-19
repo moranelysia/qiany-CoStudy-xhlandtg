@@ -1,49 +1,4 @@
-/**
- * 顶部保障条（P3）：依赖异常 + 未发送消息。
- *
- * 两类问题都用同一条窄提示解决，因为它们性质一样 —— "有东西坏了，但你不该靠猜"：
- *   1. 外部依赖挂了（模型 / 语音 / 搜索）
- *   2. 有消息没发出去（断网时攒下来的）
- *
- * 刷新策略：启动 2.5 秒后探一次，之后每 60 秒一次（主进程里有 60 秒缓存，不会真打网络）。
- *
- * 【2026-11-02 用户要求】依赖类的提示别一直挂着：
- *   · 弹出来 10 秒后自动消失
- *   · 本次运行**不再重复**（哪怕 60 秒一次的探活又失败）
- *   · 下次打开应用重新弹一次（状态只在内存里，重启即清）
- * 手动点「重试」不算"重复提醒"，所以会解除静默再探一次 —— 否则按钮点了没反应。
- *
- * 未发送消息那条**同样**纳入静默：怕丢数据是理由，但用户明确说了"这种提示性标语
- * 全部改成 10 秒后自动消失、重开才再出现" —— 数据本身在 `记忆/待发送.json` 里不会丢，
- * 点「重发」也随时能补，所以不必一直挂在屏幕上。
- */
-const STYLE_ID = 'health-banner-style'
-
-/** 依赖类提示挂了多久自动消失 */
-const HIDE_AFTER_MS = 10_000
-
-const CSS = `
-.health-banner {
-  display: none; align-items: center; gap: 10px;
-  flex: 0 1 auto; min-width: 0; max-width: 100%;
-  padding: 7px 14px; border-radius: 999px;
-  font-size: 12px; line-height: 1.4;
-  color: #8a5a00; background: rgba(255, 244, 224, 0.94);
-  box-shadow: 0 6px 20px rgba(30, 44, 62, 0.14), inset 0 0 0 1px rgba(214, 158, 46, 0.28);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  -webkit-app-region: no-drag;
-}
-.health-banner[data-show] { display: flex; }
-.health-banner[data-kind='queue'] { color: #0a4a8f; background: rgba(232, 242, 255, 0.95); box-shadow: 0 6px 20px rgba(30, 44, 62, 0.14), inset 0 0 0 1px rgba(10, 132, 255, 0.26); }
-.health-dot { width: 7px; height: 7px; border-radius: 50%; background: #d69e2e; flex: none; }
-.health-banner[data-kind='queue'] .health-dot { background: #0a84ff; }
-.health-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.health-btn {
-  flex: none; border: 0; padding: 3px 10px; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 11.5px; font-weight: 600; color: inherit; background: rgba(120, 148, 178, 0.18);
-}
-.health-btn:hover { background: rgba(120, 148, 178, 0.3); }
-`
+import { notify, dismissNotice } from './notice'
 
 interface HealthReport {
   degraded: boolean
@@ -57,55 +12,29 @@ interface OutboxItem {
 }
 
 interface Api {
-  healthCheck?: () => Promise<HealthReport>
+  healthCheck?: (force: boolean) => Promise<HealthReport>
   outboxList?: () => Promise<OutboxItem[]>
   outboxRetry?: (id: string) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
 }
 
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return
-  const el = document.createElement('style')
-  el.id = STYLE_ID
-  el.textContent = CSS
-  document.head.appendChild(el)
-}
-
-let banner: HTMLElement | null = null
 let timer = 0
 let busy = false
 /** 本次运行已经提醒过的依赖项（重启清空 —— 下次进来要再提醒一次） */
 const muted = new Set<string>()
 /** 未发送消息那条是否已经提过（同样的：只在内存里，重启即清） */
 let queueMuted = false
-let autoHideTimer = 0
 
-function setBanner(kind: 'health' | 'queue', text: string, action: string): void {
-  if (!banner) return
-  banner.setAttribute('data-show', '')
-  banner.setAttribute('data-kind', kind)
-  const label = banner.querySelector<HTMLElement>('.health-text')
-  if (label) {
-    label.textContent = text
-    label.title = text
-  }
-  const btn = banner.querySelector<HTMLButtonElement>('[data-health-action]')
-  if (btn) btn.textContent = action
-  /* 两类提示一视同仁：10 秒后自己收起来。
-   * （2026-11-02 用户要求 —— 原来"消息没发出去"那条是我特意留着不自动收的，
-   *  用户明确说"这种提示性标语全部改成 10 秒后自动消失"。） */
-  window.clearTimeout(autoHideTimer)
-  autoHideTimer = window.setTimeout(() => hideBanner(), HIDE_AFTER_MS)
+function setBanner(kind: 'health' | 'queue', text: string, label: string): void {
+  notify(text, {
+    key: 'service',
+    duration: 10_000,
+    action: { label, run: () => kind === 'queue' ? flushQueue() : refresh(true) },
+  })
 }
 
-function hideBanner(): void {
-  window.clearTimeout(autoHideTimer)
-  autoHideTimer = 0
-  banner?.removeAttribute('data-show')
-}
-
-async function refresh(): Promise<void> {
+async function refresh(manual = false): Promise<void> {
   const api = window.costudy as unknown as Api | undefined
-  if (!api || !banner || busy) return
+  if (!api || busy) return
 
   // 未发送消息优先显示：它比"某个服务挂了"更急
   try {
@@ -119,31 +48,30 @@ async function refresh(): Promise<void> {
       return
     }
     // 队列清了：解除静默，以后真再发不出去还能提醒一次
+    if (queueMuted) dismissNotice('service')
     queueMuted = false
   } catch {
     /* 队列读不到就当没有 */
   }
 
   try {
-    const report = await api.healthCheck?.()
-    if (!report) return
+    const report = await api.healthCheck?.(manual)
+    if (!report) throw new Error('health unavailable')
     const bad = report.items.filter((i) => !i.ok)
     if (!bad.length) {
       // 全好了：静默名单也该清掉，下次真的又挂了还能提醒一次
       muted.clear()
-      hideBanner()
+      dismissNotice('service')
+      if (manual) notify('服务已恢复连接')
       return
     }
     // 本次运行已经提醒过的就不再弹（重启后 muted 是空的，会重新提醒一次）
-    const fresh = bad.filter((i) => !muted.has(i.id))
-    if (!fresh.length) {
-      hideBanner()
-      return
-    }
+    const fresh = manual ? bad : bad.filter((i) => !muted.has(i.id))
+    if (!fresh.length) return
     for (const i of fresh) muted.add(i.id)
-    setBanner('health', fresh.map((i) => i.label + '：' + i.detail).join(' · '), '重试')
+    setBanner('health', fresh.map((i) => i.id === 'tts' ? '语音合成服务未连接' : i.label + '：' + i.detail).join(' · '), '重试')
   } catch {
-    /* 探活本身失败不打扰用户 */
+    if (manual) setBanner('health', '暂时无法检查服务连接', '重试')
   }
 }
 
@@ -204,25 +132,8 @@ async function flushQueue(recovery?: string): Promise<void> {
 }
 
 export function installHealthBanner(): void {
+  if (timer) return
   installAutoFlush()
-  ensureStyle()
-  if (banner) return
-  banner = document.createElement('div')
-  banner.className = 'health-banner'
-  banner.innerHTML =
-    '<span class="health-dot" aria-hidden="true"></span><span class="health-text" role="status"></span>' +
-    '<button class="health-btn" data-health-action>重试</button>'
-  banner.querySelector('[data-health-action]')?.addEventListener('click', () => {
-    const kind = banner?.getAttribute('data-kind')
-    if (kind === 'queue') {
-      void flushQueue()
-      return
-    }
-    // 手动重试 = 用户主动想看结果，解除静默再探一次（否则点了没反应）
-    muted.clear()
-    void refresh()
-  })
-  ;(document.querySelector('.app-titlebar-status') ?? document.body).prepend(banner)
   window.setTimeout(() => void refresh(), 2500)
   timer = window.setInterval(() => void refresh(), 60_000)
   window.addEventListener('beforeunload', () => window.clearInterval(timer), { once: true })

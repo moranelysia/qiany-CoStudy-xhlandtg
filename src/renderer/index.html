@@ -27,26 +27,67 @@
         min-height: 100vh;
       }
 
-      /* 提示条（原型里是 window.__toast，这里给它一个落点） */
       #toasts {
         position: fixed;
-        right: 20px;
-        bottom: 28px;
-        display: grid;
-        gap: 8px;
-        z-index: 9999;
+        right: clamp(12px, 2vw, 22px);
+        bottom: max(18px, env(safe-area-inset-bottom));
+        width: min(420px, calc(100vw - 36px));
+        z-index: 2147483646;
         pointer-events: none;
+        -webkit-app-region: no-drag;
       }
+      #stage:has(.ctx-ring) + #toasts { bottom: max(82px, calc(74px + env(safe-area-inset-bottom))); }
+      #toasts .notice-row {
+        display: grid;
+        grid-template-rows: 1fr;
+        transition: grid-template-rows 190ms ease, opacity 160ms ease, transform 190ms ease;
+      }
+      #toasts .leaving { grid-template-rows: 0fr; opacity: 0; transform: translateY(6px); }
+      @starting-style {
+        #toasts .notice-row { grid-template-rows: 0fr; opacity: 0; transform: translateY(8px); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #toasts .notice-row { transition: none; }
+      }
+      #toasts .notice-row > div { min-height: 0; min-width: 0; overflow: clip; overflow-clip-margin: 20px; }
       #toasts .toast {
-        padding: 9px 14px;
-        border-radius: 999px;
-        background: rgba(28, 28, 32, 0.86);
-        -webkit-backdrop-filter: blur(16px) saturate(180%);
-        backdrop-filter: blur(16px) saturate(180%);
-        color: #fff;
-        font-size: 13px;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: fit-content;
+        max-width: 100%;
+        box-sizing: border-box;
+        margin: 8px 0 0 auto;
+        padding: 11px 16px;
+        border-radius: 17px;
+        background: #fffdf8;
+        border: 1px solid #e8e3da;
+        color: #111;
+        font: 500 14px/1.55 system-ui, sans-serif;
+        overflow-wrap: anywhere;
+        box-shadow: 0 5px 16px #30271814;
       }
+      #toasts .toast span {
+        min-width: 0;
+        max-height: 16vh;
+        overflow-y: auto;
+        color: inherit;
+        white-space: pre-line;
+      }
+      #toasts .toast span.scrollable { pointer-events: auto; }
+      #toasts .toast button {
+        pointer-events: auto;
+        flex: none;
+        border: 1px solid #e5dfd4;
+        border-radius: 999px;
+        color: #111;
+        background: #f5f1e9;
+        font: inherit;
+        font-weight: 600;
+        padding: 4px 12px;
+        cursor: pointer;
+      }
+      #toasts .toast button:hover { background: #eee8dd; }
     </style>
   </head>
   <body>

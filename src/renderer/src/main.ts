@@ -9,6 +9,7 @@ import { installParamsToggle } from './params-ui'
 import { installWindowControls } from './window-controls'
 import { disableNativeTooltips } from './tooltip'
 import { motionAllowed, pageTransition, type Dir } from './page-transition'
+import { notify } from './notice'
 import { installHealthBanner } from './health-ui'
 import { installChartZoom } from './chart-zoom'
 import { installStudyPlanUi } from './study-plan'
@@ -73,20 +74,6 @@ function installAppHeader(stage: HTMLElement): void {
   }
   measure()
   new ResizeObserver(measure).observe(document.documentElement.dataset.platform === 'web' ? header : titlebar)
-}
-
-/** 原型里的提示条依赖 window.__toast，这里补一个最小实现。 */
-function installToast(): void {
-  const host = document.getElementById('toasts')
-  if (!host) return
-  ;(window as unknown as Record<string, unknown>).__toast = (msg: string): void => {
-    const el = document.createElement('div')
-    el.className = 'toast'
-    el.textContent = msg
-    host.appendChild(el)
-    setTimeout(() => el.style.opacity = '0', 2000)
-    setTimeout(() => el.remove(), 2240)
-  }
 }
 
 /**
@@ -430,7 +417,7 @@ function boot(): void {
   // 大背景：窗口透明（Windows 上是系统亚克力），这层色雾给玻璃提供折射内容
   document.body.dataset.backdrop = 'mesh'
 
-  installToast()
+  window.__toast = notify
   installAppHeader(stage)
 
   ;(window as unknown as Record<string, unknown>).__costudyOpenOverview = (ids?: string[]) => void openOverview('current', ids)

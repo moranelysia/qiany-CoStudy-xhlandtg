@@ -168,7 +168,7 @@ declare global {
       profileState: () => Promise<{ enabled: boolean; lastAt: string; lastCount: number; history: number }>
       profileSetEnabled: (enabled: boolean) => Promise<unknown>
       profileUndo: () => Promise<{ ok: boolean; at?: string; error?: string }>
-      healthCheck: () => Promise<{ at: string; degraded: boolean; items: Array<{ id: string; label: string; ok: boolean; detail: string }> }>
+      healthCheck: (force?: boolean) => Promise<{ at: string; degraded: boolean; items: Array<{ id: string; label: string; ok: boolean; detail: string }> }>
       chartsGet: (id: string) => Promise<string | null>
   /** 选照片：主进程弹对话框、复制进 记忆/图片/ */
   imagePick: () => Promise<{ ok: boolean; canceled?: boolean; id?: string; name?: string; bytes?: number; vision?: boolean; error?: string }>

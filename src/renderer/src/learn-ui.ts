@@ -1,3 +1,4 @@
+import { notify } from './notice'
 import { DRAFT_PREFIX } from '../../shared/learn-progress'
 import type { WebAttachment } from '../../shared/web-attachment'
 import { readChatStream } from '../../shared/chat-stream'
@@ -1197,19 +1198,19 @@ export function installLearnSession(): void {
   const ctxRing = document.createElement('button')
   ctxRing.type = 'button'
   ctxRing.className = 'ctx-ring'
-  ctxRing.title = '上下文占用（估算）'
+  ctxRing.setAttribute('aria-label', '查看上下文用量')
   ctxRing.innerHTML =
     '<span>上下文</span><svg viewBox="0 0 36 36" aria-hidden="true">' +
     '<circle cx="18" cy="18" r="15" fill="none" stroke="rgba(120,148,178,.28)" stroke-width="4"/>' +
     '<circle class="ctx-arc" cx="18" cy="18" r="15" fill="none" stroke="#0a7ae6" stroke-width="4" ' +
     'stroke-linecap="round" stroke-dasharray="0 94.25" transform="rotate(-90 18 18)"/>' +
     '</svg><span class="ctx-pct">0%</span>'
-  const refreshCtx = async (): Promise<void> => {
+  const refreshCtx = async (): Promise<string | undefined> => {
     const api2 = window.costudy as unknown as {
       contextStats?: () => Promise<{ percent: number; usedTokens: number; windowTokens: number; messages: number; compressed: number; hasSummary: boolean; real?: boolean }>
     } | undefined
-    const s = await api2?.contextStats?.()
-    if (!s) return
+    const s = await api2?.contextStats?.().catch(() => undefined)
+    if (!s || ![s.percent, s.usedTokens, s.windowTokens].every(Number.isFinite) || s.windowTokens <= 0 || s.usedTokens < 0) return
     const arc = ctxRing.querySelector('.ctx-arc') as SVGCircleElement | null
     const pct = ctxRing.querySelector('.ctx-pct')
     const len = 2 * Math.PI * 15
@@ -1219,12 +1220,15 @@ export function installLearnSession(): void {
       arc.setAttribute('stroke', p >= 90 ? '#b42318' : p >= 60 ? '#b45309' : '#0a7ae6')
     }
     if (pct) pct.textContent = Math.round(p) + '%'
-    ctxRing.title =
-      '上下文约 ' + p + '%（' + (s.real ? '真实用量' : '估算') + ' ' + s.usedTokens.toLocaleString() + ' / ' + s.windowTokens.toLocaleString() + ' tokens）\n' +
-      '会话 ' + s.messages + ' 条，已压缩 ' + s.compressed + ' 条' + (s.hasSummary ? '（有摘要）' : '') +
-      '\n压缩按 token 触发：未压缩部分超窗口 60% 才压，压到最近部分 ≤25%'
+    const summary = '上下文已使用 ' + p + '%（' + (s.real ? '' : '估算 ') +
+      s.usedTokens.toLocaleString() + ' / ' + s.windowTokens.toLocaleString() + ' tokens）'
+    ctxRing.setAttribute('aria-label', summary)
+    return summary
   }
-  ctxRing.addEventListener('click', () => { void refreshCtx().then(() => window.__toast?.(ctxRing.title.split('\n')[0])) })
+  ctxRing.addEventListener('click', async () => {
+    const summary = await refreshCtx()
+    notify(summary ?? '暂时无法获取上下文用量，请稍后重试。', { key: 'context' })
+  })
   // 真实学习时长：在伴学页里每 20 秒记一次，窗口不在前台就不记
   window.setInterval(() => {
     const apiTick = (window.costudy as unknown as { studyTick?: (s: number) => Promise<number> } | undefined)?.studyTick

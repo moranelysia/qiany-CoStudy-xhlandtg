@@ -104,10 +104,10 @@ function probeSearch(hasKey: boolean): HealthItem {
   return { id: 'search', label, ok: true, detail: '与模型共用 Key' }
 }
 
-export async function checkHealth(input: ProbeInput): Promise<HealthReport> {
+export async function checkHealth(input: ProbeInput, force = false): Promise<HealthReport> {
   const signature = JSON.stringify(input)
   const now = Date.now()
-  if (cache && now - cache.at < CACHE_MS && cache.input === signature) return cache.report
+  if (!force && cache && now - cache.at < CACHE_MS && cache.input === signature) return cache.report
 
   const [model, tts] = await Promise.all([probeModel(input.model), probeTts(input.tts)])
   const search = probeSearch(input.hasSearchKey)

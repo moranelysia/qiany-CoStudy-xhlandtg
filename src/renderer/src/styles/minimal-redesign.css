@@ -1383,31 +1383,14 @@ option,
   }
 }
 
-/* Toast：之前完全没有过渡，弹出/消失都是硬切 */
-#toasts .toast {
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-@starting-style {
-  #toasts .toast {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
 /* 减少动效：保留透明度（帮助理解），去掉位移 */
 @media (prefers-reduced-motion: reduce) {
   .ov-mask,
-  .ov-panel,
-  #toasts .toast {
+  .ov-panel {
     transition-duration: 1ms;
   }
   @starting-style {
     .ov-panel { transform: none; }
-    #toasts .toast { transform: none; }
   }
 }
 

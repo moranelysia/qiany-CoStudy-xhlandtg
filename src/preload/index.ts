@@ -233,7 +233,7 @@ const api = {
   profileState: (): Promise<unknown> => ipcRenderer.invoke('profile:state'),
   profileSetEnabled: (enabled: boolean): Promise<unknown> => ipcRenderer.invoke('profile:set-enabled', enabled),
   profileUndo: (): Promise<unknown> => ipcRenderer.invoke('profile:undo'),
-  healthCheck: (): Promise<unknown> => ipcRenderer.invoke('health:check'),
+  healthCheck: (force = false): Promise<unknown> => ipcRenderer.invoke('health:check', force === true),
   chartsGet: (id: string): Promise<string | null> => ipcRenderer.invoke('charts:get', id),
   /** 选一张照片：主进程弹对话框、复制进 记忆/图片/，返回 id */
   imagePick: (): Promise<{ ok: boolean; canceled?: boolean; id?: string; name?: string; bytes?: number; vision?: boolean; error?: string }> =>
